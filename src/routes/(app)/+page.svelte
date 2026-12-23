@@ -13,7 +13,10 @@
 	<title>{t.overview.title} – Stuiver</title>
 </svelte:head>
 
-<h1>{data.name ? t.overview.greeting[data.partOfDay](data.name) : t.overview.title}</h1>
+<div class="page-head">
+	<h1>{data.name ? t.overview.greeting[data.partOfDay](data.name) : t.overview.title}</h1>
+	<a class="button" href="/invoices/new">{t.invoices.add}</a>
+</div>
 
 {#if !data.companyComplete}
 	<Notice kind="warn">
@@ -31,11 +34,9 @@
 			<a href="/invoices">{t.overview.allInvoices}</a>
 		</div>
 		<InvoiceList invoices={data.recentInvoices} today={data.today} />
-		<a class="button" href="/invoices/new">{t.invoices.add}</a>
 	</section>
 {:else}
 	<p class="muted">{t.overview.nothingYet}</p>
-	<a class="button" href="/invoices/new">{t.invoices.add}</a>
 {/if}
 
 <style>
@@ -44,9 +45,5 @@
 		/* minmax(0, …): a long client name is cut off instead of widening the page. */
 		grid-template-columns: minmax(0, 1fr);
 		gap: 12px;
-	}
-	/* The button keeps its own width in the grid of the page. */
-	.button {
-		justify-self: start;
 	}
 </style>

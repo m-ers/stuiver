@@ -73,4 +73,5 @@ de bouwdatum.
 ## Licentie
 
 [MIT](LICENSE). Het lettertype Figtree valt onder de
-[SIL Open Font License](licenses/Figtree-OFL.txt).
+[SIL Open Font License](licenses/Figtree-OFL.txt), de pictogrammen van Lucide onder de
+[ISC-licentie](licenses/Lucide-ISC.txt).

@@ -73,7 +73,7 @@
 	}
 
 	.shell {
-		--top: 61px;
+		--top: 53px;
 		min-height: 100dvh;
 		display: grid;
 		grid-template-rows: auto 1fr;
@@ -113,17 +113,15 @@
 
 	main {
 		width: 100%;
-		max-width: 44rem;
+		/* Pages use the width of the screen, up to where lines of a table get too long to
+		   follow. They can ask how much room they got: see "@container page". */
+		max-width: 88rem;
+		container: page / inline-size;
 		padding: 24px 16px calc(104px + env(safe-area-inset-bottom));
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: 20px;
 		align-content: start;
-	}
-
-	/* A form with a table in it, such as the lines of an invoice, gets more room. */
-	main:has(:global(form.wide)) {
-		max-width: 64rem;
 	}
 
 	/* Phone: the menu sits under your thumb. */
@@ -193,7 +191,7 @@
 			gap: 4px;
 			border-top: 0;
 			border-right: 1px solid var(--rule);
-			padding: 20px 14px;
+			padding: 16px 12px;
 		}
 		nav a {
 			flex: none;
@@ -208,7 +206,7 @@
 			background: var(--paper);
 		}
 		main {
-			padding: 36px 40px 64px;
+			padding: 28px 32px 56px;
 		}
 	}
 </style>

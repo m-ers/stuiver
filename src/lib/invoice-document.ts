@@ -92,6 +92,10 @@ export function invoiceDocument(invoice: Invoice, t: Texts): InvoiceDocument {
 	const place = (postcode: string, city: string) => [postcode, city].filter(Boolean).join(' ');
 	const filled = (lines: string[]) => lines.filter((line) => line !== '');
 
+	// The day of delivery is always stated, also when it is the day of the invoice: the
+	// Belastingdienst lists "de datum waarop de goederen of diensten zijn geleverd, of de
+	// datum van een vooruitbetaling" among what an invoice has to say (read 23 December 2026,
+	// "Aan welke eisen moeten facturen voldoen voor uw btw-administratie?").
 	const facts = [
 		{ label: d.number, value: invoice.number ?? d.draft },
 		{ label: d.invoiceDate, value: date(invoice.invoiceDate) },

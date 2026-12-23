@@ -10,6 +10,15 @@ export const nl = {
 
 	save: 'Opslaan',
 	cancel: 'Annuleren',
+	/** Behind the label of a field that may stay empty. */
+	optional: '(optioneel)',
+	dates: {
+		/** How a date is typed: day, month, year. */
+		placeholder: 'dd-mm-jjjj',
+		openCalendar: 'Kalender',
+		previousMonth: 'Vorige maand',
+		nextMonth: 'Volgende maand'
+	},
 
 	error: {
 		notFound: 'Pagina niet gevonden',
@@ -35,7 +44,7 @@ export const nl = {
 			afternoon: (name: string) => `Goedemiddag, ${name}`,
 			evening: (name: string) => `Goedenavond, ${name}`
 		},
-		companyIncomplete: 'Je bedrijfsgegevens zijn nog niet compleet.',
+		companyIncomplete: 'Uw bedrijfsgegevens zijn nog niet compleet.',
 		completeCompany: 'Bedrijfsgegevens invullen',
 		nothingYet: 'Nog geen facturen of kosten.',
 		recentInvoices: 'Laatste facturen',
@@ -47,7 +56,7 @@ export const nl = {
 		explanation: (configured: string, actual: string): Rich => [
 			'Stuiver is ingesteld op ',
 			code(configured),
-			', maar je gebruikt ',
+			', maar u gebruikt ',
 			code(actual),
 			'. Pas ',
 			code('ORIGIN'),
@@ -117,12 +126,12 @@ export const nl = {
 		title: 'Naam wijzigen',
 		saved: 'Naam gewijzigd.',
 		name: 'Naam',
-		nameMissing: 'Vul je naam in.'
+		nameMissing: 'Vul uw naam in.'
 	},
 
 	changePassword: {
 		title: 'Wachtwoord wijzigen',
-		changed: 'Wachtwoord gewijzigd. Je bent op andere apparaten uitgelogd.',
+		changed: 'Wachtwoord gewijzigd. U bent op andere apparaten uitgelogd.',
 		current: 'Huidig wachtwoord',
 		next: 'Nieuw wachtwoord',
 		repeat: 'Nieuw wachtwoord herhalen',
@@ -170,16 +179,16 @@ export const nl = {
 	vatSchemes: {
 		standard: {
 			label: 'Btw-plichtig',
-			description: 'Je berekent btw en doet btw-aangifte.'
+			description: 'U berekent btw en doet btw-aangifte.'
 		},
 		kor: {
 			label: 'Kleineondernemersregeling (KOR)',
-			description: 'Je berekent geen btw en doet geen btw-aangifte.'
+			description: 'U berekent geen btw en doet geen btw-aangifte.'
 		},
 		exempt: {
 			label: 'Vrijgesteld van btw',
 			description:
-				'Je levert alleen vrijgestelde goederen of diensten, bijvoorbeeld zorg, onderwijs of verzekeringen.'
+				'U levert alleen vrijgestelde goederen of diensten, bijvoorbeeld zorg, onderwijs of verzekeringen.'
 		}
 	},
 
@@ -212,7 +221,7 @@ export const nl = {
 		invoices: 'Facturen',
 		noInvoices: 'Nog geen facturen.',
 		delete: 'Klant verwijderen',
-		deleteQuestion: 'Weet je zeker dat je deze klant wilt verwijderen?',
+		deleteQuestion: 'Weet u zeker dat u deze klant wilt verwijderen?',
 		deleteConfirm: 'Ja, verwijderen',
 		hasInvoices: 'Een klant met facturen kan niet worden verwijderd.',
 		/** How a detail is named in the sentence that lists what is still missing. */
@@ -226,11 +235,11 @@ export const nl = {
 	invoiceNumber: {
 		title: 'Volgend factuurnummer',
 		explanation:
-			'Een factuur krijgt zijn nummer als je hem aanmaakt. Elk jaar begint de nummering opnieuw bij 1.',
+			'Een factuur krijgt zijn nummer als u hem aanmaakt. Elk jaar begint de nummering opnieuw bij 1.',
 		lastUsed: (number: string) => `Laatst gebruikt: ${number}.`,
 		noneUsed: (year: number) => `Nog geen facturen in ${year}.`,
 		warning:
-			'Factuurnummers moeten doorlopen. Kies alleen een ander nummer als je dit jaar al facturen in een ander programma hebt gemaakt.',
+			'Factuurnummers moeten doorlopen. Kies alleen een ander nummer als u dit jaar al facturen in een ander programma hebt gemaakt.',
 		invalid: 'Vul een nummer in van 1 tot en met 999999.',
 		tooLow: (number: string) => `Kies een nummer na ${number}, het laatste nummer dat is gebruikt.`,
 		saved: (number: string) => `Opgeslagen. De volgende factuur krijgt nummer ${number}.`
@@ -250,6 +259,14 @@ export const nl = {
 			paid: 'Betaald'
 		},
 		outstanding: 'Openstaand',
+		columns: {
+			number: 'Nummer',
+			client: 'Klant',
+			date: 'Datum',
+			due: 'Vervaldatum',
+			state: 'Status',
+			amount: 'Bedrag'
+		},
 		lateAmount: (amount: string) => `waarvan ${amount} te laat`,
 		states: {
 			draft: 'Concept',
@@ -264,12 +281,12 @@ export const nl = {
 		editCredit: 'Creditfactuur wijzigen',
 		checkFields: 'Controleer de gemarkeerde velden.',
 		client: 'Klant',
-		chooseClient: 'Kies een klant',
+		searchClient: 'Zoek een klant',
+		noClientFound: 'Geen klant gevonden.',
 		invoiceDate: 'Factuurdatum',
 		deliveryDate: 'Leverdatum',
 		dueDate: 'Vervaldatum',
 		reference: 'Referentie',
-		referenceHint: 'Niet verplicht. Bijvoorbeeld het ordernummer van je klant.',
 		number: 'Factuurnummer',
 		clientVatId: 'Btw-id klant',
 		lines: 'Regels',
@@ -280,6 +297,7 @@ export const nl = {
 		pricesExVat: 'Prijzen zijn exclusief btw.',
 		vat: 'Btw',
 		amount: 'Bedrag',
+		moveLine: (n: number) => `Regel ${n} verplaatsen`,
 		addLine: 'Regel toevoegen',
 		removeLine: (n: number) => `Regel ${n} verwijderen`,
 		note: 'Opmerking',
@@ -312,37 +330,41 @@ export const nl = {
 		changed: 'De wijzigingen zijn opgeslagen.',
 		editIssued: (number: string) => `Factuur ${number} wijzigen`,
 		editIssuedCredit: (number: string) => `Creditfactuur ${number} wijzigen`,
+		changeConfirm: 'Ja, wijzigen',
 		alreadyIssued:
-			'Deze factuur is al aangemaakt. Heb je hem al naar je klant gestuurd? Stuur dan ook de gewijzigde factuur. De vorige versie blijft bewaard.',
+			'Deze factuur is al aangemaakt. Hebt u hem al naar uw klant gestuurd? Stuur dan ook de gewijzigde factuur. De vorige versie blijft bewaard.',
 		changedMeanwhile:
-			'Deze factuur is intussen gewijzigd, in een ander venster of op een ander apparaat. Je wijzigingen zijn niet opgeslagen.',
+			'Deze factuur is intussen gewijzigd, in een ander venster of op een ander apparaat. Uw wijzigingen zijn niet opgeslagen.',
 		openAgain: 'Factuur opnieuw openen',
 		changedBeforeIssue:
 			'Deze factuur is intussen gewijzigd en nog niet aangemaakt. Controleer hem en maak hem daarna aan.',
-		notSent: 'Opslaan is niet gelukt. Controleer je verbinding en probeer het opnieuw.',
+		notSent: 'Opslaan is niet gelukt. Controleer uw verbinding en probeer het opnieuw.',
 		earlierVersions: 'Eerdere versies',
 		earlierVersion: 'eerdere versie',
 		pdfOf: (moment: string) => `Pdf van ${moment}`,
 		hasCreditNote: 'Deze factuur heeft een creditfactuur en kan daarom niet meer worden gewijzigd.',
 		deleteDraft: 'Concept verwijderen',
-		deleteQuestion: 'Weet je zeker dat je dit concept wilt verwijderen?',
+		deleteQuestion: 'Weet u zeker dat u dit concept wilt verwijderen?',
 		deleteConfirm: 'Ja, verwijderen',
+		removed: (number: string) => `Factuur ${number} is verwijderd.`,
+		draftRemoved: 'Het concept is verwijderd.',
+		creditRemoved: 'De creditfactuur is verwijderd.',
 		deleteInvoice: 'Factuur verwijderen',
 		deleteCredit: 'Creditfactuur verwijderen',
 		deleteInvoiceQuestion: (number: string) =>
-			`Weet je zeker dat je factuur ${number} wilt verwijderen? Dit kan niet ongedaan worden gemaakt.`,
+			`Weet u zeker dat u factuur ${number} wilt verwijderen? Dit kan niet ongedaan worden gemaakt.`,
 		deleteCreditQuestion: (number: string) =>
-			`Weet je zeker dat je creditfactuur ${number} wilt verwijderen? Dit kan niet ongedaan worden gemaakt.`,
+			`Weet u zeker dat u creditfactuur ${number} wilt verwijderen? Dit kan niet ongedaan worden gemaakt.`,
 		deleteSent:
-			'Heb je hem al verstuurd? Maak dan een creditfactuur. Verstuurde facturen moet je 7 jaar bewaren.',
-		deleteCreditSent: 'Heb je hem al verstuurd? Verstuurde facturen moet je 7 jaar bewaren.',
+			'Hebt u hem al verstuurd? Maak dan een creditfactuur. Verstuurde facturen moet u 7 jaar bewaren.',
+		deleteCreditSent: 'Hebt u hem al verstuurd? Verstuurde facturen moet u 7 jaar bewaren.',
 		deleteLeavesGap:
 			'Het factuurnummer wordt niet opnieuw gebruikt. Er ontbreekt daarna een nummer.',
 		notReady: 'Deze factuur kan nog niet worden aangemaakt.',
 		notSaved: 'De wijzigingen zijn niet opgeslagen.',
 		blockers: {
 			company: (missing: string) =>
-				`Je bedrijfsgegevens zijn niet compleet. Ontbreekt: ${missing}.`,
+				`Uw bedrijfsgegevens zijn niet compleet. Ontbreekt: ${missing}.`,
 			completeCompany: 'Bedrijfsgegevens invullen',
 			client: (missing: string) =>
 				`De gegevens van de klant zijn niet compleet. Ontbreekt: ${missing}.`,
@@ -359,7 +381,7 @@ export const nl = {
 				`De datum van de creditfactuur ligt vóór de datum van factuur ${number}.`
 		},
 		korLimit: (limit: string) =>
-			`Met deze factuur kom je dit jaar boven ${limit} omzet. Dan vervalt de kleineondernemersregeling en moet je over deze factuur btw berekenen. Meld je af voor de KOR bij de Belastingdienst en pas daarna je btw-regeling aan bij de bedrijfsgegevens.`,
+			`Met deze factuur komt u dit jaar boven ${limit} omzet. Dan vervalt de kleineondernemersregeling en moet u over deze factuur btw berekenen. Meld u af voor de KOR bij de Belastingdienst en pas daarna uw btw-regeling aan bij de bedrijfsgegevens.`,
 
 		markPaid: 'Markeer als betaald',
 		paidOn: 'Betaald op',
@@ -371,6 +393,8 @@ export const nl = {
 		dateTooEarly: 'Deze datum ligt meer dan een jaar voor de factuurdatum.',
 		makeCredit: 'Creditfactuur maken',
 		creditedBy: (number: string) => `Gecrediteerd met creditfactuur ${number}.`,
+		creditDraftExplained: (number: string) =>
+			`Deze creditfactuur neemt factuur ${number} helemaal terug. Wilt u een deel terugnemen? Kies dan Wijzigen en pas de regels aan. Met Creditfactuur aanmaken krijgt hij zijn nummer.`,
 		creditDraftWaiting: 'Er staat een creditfactuur in concept klaar.',
 		openCreditDraft: 'Concept bekijken',
 		creditFor: (number: string) => `Creditfactuur bij factuur ${number}.`,

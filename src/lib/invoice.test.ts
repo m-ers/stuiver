@@ -568,15 +568,35 @@ describe('readInvoiceForm', () => {
 		expect(result.errors.lines).toBe(nl.invoices.invalid.tooManyLines(100));
 	});
 
-	it.each(['', '01-03-2026', '2026-3-1', '2026-02-29', '2026-13-01', '2026-04-31'])(
+	it.each(['', 'morgen', '2026-3-1', '2026-02-29', '29-02-2026', '2026-13-01', '2026-04-31'])(
 		'refuses the date "%s"',
 		(date) => {
 			const result = read(form({ invoiceDate: date, deliveryDate: date }));
 			expect(result.errors.invoiceDate).toBe(nl.invoices.invalid.date);
-			expect(result.errors.deliveryDate).toBe(nl.invoices.invalid.date);
+			// An empty delivery date is fine: it is the day of the invoice.
+			expect(result.errors.deliveryDate).toBe(date === '' ? undefined : nl.invoices.invalid.date);
 			expect(result.draft).toBeUndefined();
 		}
 	);
+
+	it('reads dates the way they are typed', () => {
+		const { draft, errors } = read(form({ invoiceDate: '01-03-2026', deliveryDate: '28/2/2026' }));
+		expect(errors).toEqual({ line: [{}] });
+		expect(draft).toMatchObject({ invoiceDate: '2026-03-01', deliveryDate: '2026-02-28' });
+	});
+
+	it('takes this year for a date that was typed without one', () => {
+		const data = form({ invoiceDate: '1-3', deliveryDate: '' });
+		const { draft } = readInvoiceForm(data, standard, nl, undefined, '2026-12-23');
+		expect(draft).toMatchObject({ invoiceDate: '2026-03-01' });
+	});
+
+	it('takes the invoice date for a delivery date that was left empty', () => {
+		const result = read(form({ invoiceDate: '2026-03-01', deliveryDate: '' }));
+		expect(result.errors.deliveryDate).toBeUndefined();
+		expect(result.draft?.deliveryDate).toBe('2026-03-01');
+		expect(result.values.deliveryDate).toBe('');
+	});
 
 	it('refuses an invoice date in a year without rules, but not such a delivery date', () => {
 		const result = read(form({ invoiceDate: '2031-01-01' }));
@@ -616,10 +636,10 @@ describe('readInvoiceForm', () => {
 	});
 
 	it('does not measure the delivery date against an invoice date that is no date', () => {
-		const result = read(form({ invoiceDate: '01-03-2026', deliveryDate: '1926-02-28' }));
+		const result = read(form({ invoiceDate: '31-02-2026', deliveryDate: '1926-02-28' }));
 		expect(result.errors.invoiceDate).toBe(nl.invoices.invalid.date);
 		expect(result.errors.deliveryDate).toBeUndefined();
-		const neither = read(form({ invoiceDate: '2026-03-01', deliveryDate: '28-02-1926' }));
+		const neither = read(form({ invoiceDate: '2026-03-01', deliveryDate: '30-02-1926' }));
 		expect(neither.errors.deliveryDate).toBe(nl.invoices.invalid.date);
 	});
 

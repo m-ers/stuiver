@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { addDays, isIsoDate, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
+import { addDays, isIsoDate, parseDateInput, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { invoiceDocument } from '#lib/invoice-document.ts';
 import { invoiceState, issueBlockers, openAmount, type Invoice } from '#lib/invoice.ts';
@@ -29,7 +29,7 @@ function invoiceFrom(param: string): Invoice {
 	return (id !== null && getInvoice(getDb(), id)) || error(404);
 }
 
-const DONE = ['issued', 'changed', 'stale'] as const;
+const DONE = ['issued', 'changed', 'stale', 'credit-removed'] as const;
 
 export const load: PageServerLoad = ({ params, locals, url }) => {
 	const db = getDb();
@@ -136,14 +136,19 @@ export const actions: Actions = {
 		const result = deleteInvoice(getDb(), invoice.id, { revision });
 		// It was changed or got a credit note in another window: the screen shows how it is.
 		if (!result.ok) redirect(303, `/invoices/${invoice.id}`);
-		// A credit note leads back to the invoice it was for.
-		redirect(303, invoice.creditFor ? `/invoices/${invoice.creditFor.id}` : '/invoices');
+		// A credit note leads back to the invoice it was for. Either way the next screen says
+		// what was removed.
+		if (invoice.creditFor) redirect(303, `/invoices/${invoice.creditFor.id}?done=credit-removed`);
+		redirect(303, `/invoices?removed=${invoice.number ?? 'draft'}`);
 	},
 
 	paid: async ({ params, request, locals }) => {
 		const t = texts(locals.language);
 		const invoice = invoiceFrom(params.id);
-		const paidOn = (await request.formData()).get('paidOn');
+		// The date as it was typed: "23-12-2026".
+		const typed = (await request.formData()).get('paidOn');
+		const paidOn =
+			typeof typed === 'string' ? parseDateInput(typed, todayInTheNetherlands()) : null;
 		if (!isIsoDate(paidOn)) {
 			return fail(400, { paidOn: '', paidOnError: t.invoices.invalid.date });
 		}

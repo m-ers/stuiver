@@ -140,6 +140,17 @@ describe('invoiceDocument', () => {
 		]);
 	});
 
+	it('states the delivery date also when it is the day of the invoice', () => {
+		const invoice = sample().issued();
+		const document = invoiceDocument({ ...invoice, deliveryDate: invoice.invoiceDate }, nl);
+		expect(document.facts.map((fact) => fact.label)).toEqual([
+			'Factuurnummer',
+			'Factuurdatum',
+			'Leverdatum',
+			'Vervaldatum'
+		]);
+	});
+
 	it('makes a credit note point to its invoice and leaves out how to pay', () => {
 		const { issued, creditNote } = sample();
 		const invoice = issued();

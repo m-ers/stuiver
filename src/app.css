@@ -20,6 +20,9 @@
 	--serious-wash: #fbeceb;
 	--good: #1c6537;
 	--good-wash: #e7f3ea;
+	--warn: #b45309;
+	--warn-fill: #f5a524;
+	--warn-fill-ink: #2b1a02;
 	--warn-wash: #fbf2dc;
 	--warn-edge: #d9b65c;
 
@@ -46,6 +49,9 @@
 		--serious-wash: #3a1c19;
 		--good: #8fd6a6;
 		--good-wash: #17301f;
+		--warn: #f2b84b;
+		--warn-fill: #f2b84b;
+		--warn-fill-ink: #2b1a02;
 		--warn-wash: #332a12;
 		--warn-edge: #8a6f2a;
 	}
@@ -60,6 +66,26 @@
 html {
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
+}
+
+/* A phone is worked with a thumb, a large screen with a mouse: there everything is a
+   size smaller, so more fits and it reads as a ledger. The --row is a line of a table. */
+:root {
+	--row: 52px;
+}
+@media (min-width: 900px) {
+	html {
+		font-size: 87.5%;
+	}
+	:root {
+		--tap: 38px;
+		--row: 42px;
+		--radius: 8px;
+		--radius-card: 10px;
+	}
+	.button {
+		padding: 0 14px;
+	}
 }
 
 body {
@@ -178,6 +204,16 @@ a {
 	background: color-mix(in srgb, var(--serious) 88%, var(--ink));
 }
 
+/* Going on with something that asks for care, such as changing an invoice that was sent. */
+.button.caution {
+	background: var(--warn-fill);
+	color: var(--warn-fill-ink);
+}
+
+.button.caution:hover {
+	background: color-mix(in srgb, var(--warn-fill) 88%, var(--warn-fill-ink));
+}
+
 /* The button to remove something opens a question first; the answer does the removing. */
 details.remove {
 	justify-self: start;
@@ -285,6 +321,12 @@ details.remove > form {
 	justify-items: start;
 }
 
+/* Fields are read and filled in top to bottom: a form keeps a width that suits that,
+   unless it holds a table that needs the room. */
+.form:not(.wide) {
+	max-width: 44rem;
+}
+
 .group {
 	width: 100%;
 	margin: 0;
@@ -316,37 +358,51 @@ details.remove > form {
 	align-items: start;
 }
 
-/* A word that says where something stands, such as "Betaald". */
+/* A word that says where something stands, such as "Betaald". The word carries the
+   meaning; the dot in front only helps to find it in a column. */
 .badge {
 	display: inline-flex;
 	align-items: center;
-	padding: 2px 10px;
-	border-radius: 999px;
-	border: 1px solid var(--rule);
-	background: var(--paper);
+	gap: 8px;
 	color: var(--muted);
-	font-size: 0.8125rem;
-	font-weight: 600;
-	line-height: 1.4;
+	font-size: 0.9375rem;
+	font-weight: 500;
 	white-space: nowrap;
 }
 
+.badge::before {
+	content: '';
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: currentColor;
+	opacity: 0.5;
+}
+
 .badge.good {
-	background: var(--good-wash);
 	color: var(--good);
-	border-color: color-mix(in srgb, var(--good) 30%, transparent);
 }
 
 .badge.serious {
-	background: var(--serious-wash);
 	color: var(--serious);
-	border-color: color-mix(in srgb, var(--serious) 30%, transparent);
+	font-weight: 650;
 }
 
+.badge.good::before,
+.badge.serious::before {
+	opacity: 1;
+}
+
+/* Still open: a ring, not yet filled. */
 .badge.plain {
-	background: var(--surface);
 	color: var(--ink);
-	border-color: var(--field-edge);
+}
+
+.badge.plain::before {
+	background: none;
+	border: 2px solid currentColor;
+	opacity: 0.7;
 }
 
 /* A message about what just happened, or what needs attention. */

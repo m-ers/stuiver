@@ -6,13 +6,15 @@
 		name: string;
 		/** A sentence that says what to change. Shown under the field. */
 		error?: string;
+		/** A word behind the label, in a lighter tone, such as "(optioneel)". */
+		note?: string;
 		/** One line of help, shown between the label and the field. */
 		hint?: string;
 		/** Narrow fields suit short values such as a postcode. */
 		width?: 'full' | 'short';
 	} & Omit<HTMLInputAttributes, 'name'>;
 
-	let { label, name, error, hint, width = 'full', ...rest }: Props = $props();
+	let { label, name, error, note, hint, width = 'full', ...rest }: Props = $props();
 	const id = $props.id();
 
 	const describedBy = $derived(
@@ -21,7 +23,10 @@
 </script>
 
 <div class={['field', { short: width === 'short' }]}>
-	<label for={id}>{label}</label>
+	<label for={id}>
+		{label}
+		{#if note}<span class="note">{note}</span>{/if}
+	</label>
 	{#if hint}<p class="hint" id="{id}-hint">{hint}</p>{/if}
 	<input
 		{id}
@@ -48,6 +53,10 @@
 	}
 	label {
 		font-weight: 600;
+	}
+	.note {
+		color: var(--muted);
+		font-weight: 400;
 	}
 	.hint {
 		color: var(--muted);

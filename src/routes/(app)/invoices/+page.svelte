@@ -1,5 +1,6 @@
 <script lang="ts">
 	import InvoiceList from '#lib/components/InvoiceList.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import OutstandingCard from '#lib/components/OutstandingCard.svelte';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import type { PageProps } from './$types';
@@ -24,6 +25,14 @@
 	<a class="button" href="/invoices/new">{t.invoices.add}</a>
 </div>
 
+{#if data.removed}
+	<Notice kind="good">
+		<p>
+			{data.removed === 'draft' ? t.invoices.draftRemoved : t.invoices.removed(data.removed)}
+		</p>
+	</Notice>
+{/if}
+
 {#if data.total === 0}
 	<p class="muted">{t.invoices.none}</p>
 {:else}
@@ -45,13 +54,11 @@
 {/if}
 
 <style>
-	/* On a narrow phone the row scrolls sideways. The padding leaves room for the focus
-	   ring, which would otherwise be cut off; the margin takes that room back. */
+	/* The filters are tabs on one line; on a narrow phone the line scrolls sideways. */
 	nav {
 		display: flex;
-		gap: 6px;
-		margin: -4px;
-		padding: 4px;
+		gap: 24px;
+		border-bottom: 1px solid var(--rule);
 		overflow-x: auto;
 	}
 	nav a {
@@ -59,18 +66,21 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
-		padding: 0 14px;
-		border: 1px solid var(--field-edge);
-		border-radius: 999px;
-		background: var(--surface);
-		color: var(--ink);
+		margin-bottom: -1px;
+		border-bottom: 2px solid transparent;
+		color: var(--muted);
 		font-weight: 500;
 		text-decoration: none;
 	}
+	nav a:hover {
+		color: var(--ink);
+	}
+	nav a:focus-visible {
+		outline-offset: -2px;
+	}
 	nav a[aria-current] {
-		border-color: var(--ink);
-		background: var(--ink);
-		color: var(--surface);
-		font-weight: 700;
+		border-bottom-color: var(--ink);
+		color: var(--ink);
+		font-weight: 650;
 	}
 </style>

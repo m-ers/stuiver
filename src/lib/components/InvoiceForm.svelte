@@ -1,4 +1,7 @@
 <script lang="ts">
+	import DateField from '#lib/components/DateField.svelte';
+	import ClientPicker from '#lib/components/ClientPicker.svelte';
+	import { GripVertical, Plus, Trash2 } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { isIsoDate, yearOf } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
@@ -66,6 +69,58 @@
 				listElement?.querySelector<HTMLElement>('li:last-child textarea')?.focus()
 			);
 		}
+	}
+
+	/** The line that is being dragged to another place, by its key. */
+	let dragged = $state<number | null>(null);
+
+	function moveLine(from: number, to: number) {
+		if (to < 0 || to >= lines.length || to === from) return;
+		lines.splice(to, 0, ...lines.splice(from, 1));
+	}
+
+	/**
+	 * Dragging by the grip: the line changes places with a neighbour as soon as the pointer
+	 * is past the middle of it, so the list shows at once where the line will land.
+	 */
+	function drag(event: PointerEvent, key: number) {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		dragged = key;
+		const move = ({ clientY, buttons }: PointerEvent) => {
+			// Let go outside the window: that was never seen, so the drag ends here.
+			if (buttons === 0) return drop();
+			const items = [...(listElement?.children ?? [])];
+			const from = lines.findIndex((line) => line.key === key);
+			const middle = (item: Element | undefined) => {
+				const box = item?.getBoundingClientRect();
+				return box ? box.top + box.height / 2 : null;
+			};
+			const above = middle(items[from - 1]);
+			const below = middle(items[from + 1]);
+			if (above !== null && clientY < above) moveLine(from, from - 1);
+			else if (below !== null && clientY > below) moveLine(from, from + 1);
+		};
+		const drop = () => {
+			dragged = null;
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', drop);
+			window.removeEventListener('pointercancel', drop);
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', drop);
+		window.addEventListener('pointercancel', drop);
+	}
+
+	/** With the keyboard: the arrows move the line while the grip has the focus. */
+	function nudge(event: KeyboardEvent, key: number) {
+		const by = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+		if (!by) return;
+		event.preventDefault();
+		const from = lines.findIndex((line) => line.key === key);
+		moveLine(from, from + by);
+		const grip = event.currentTarget as HTMLElement;
+		queueMicrotask(() => grip.focus());
 	}
 
 	function removeLine(key: number) {
@@ -149,41 +204,24 @@
 				<p>{client?.name}</p>
 			</div>
 		{:else}
-			<div class="field">
-				<label for="{id}-client">{t.invoices.client}</label>
-				<select
-					id="{id}-client"
-					name="clientId"
-					value={values.clientId}
-					aria-invalid={errors.clientId ? 'true' : undefined}
-					aria-describedby={errors.clientId ? `${id}-client-error` : undefined}
-				>
-					<option value="">{t.invoices.chooseClient}</option>
-					{#each context.clients as client (client.id)}
-						<option value={String(client.id)}>{client.name}</option>
-					{/each}
-				</select>
-				{#if errors.clientId}<p class="error" id="{id}-client-error">{errors.clientId}</p>{/if}
-			</div>
+			<ClientPicker clients={context.clients} value={values.clientId} error={errors.clientId} />
 		{/if}
 
 		<div class="dates">
-			<Field
+			<DateField
 				label={t.invoices.invoiceDate}
 				name="invoiceDate"
-				type="date"
 				value={invoiceDate}
-				oninput={(event) => (invoiceDate = event.currentTarget.value)}
+				onchange={(value) => (invoiceDate = value)}
 				error={errors.invoiceDate}
 				required
 			/>
-			<Field
+			<DateField
 				label={t.invoices.deliveryDate}
 				name="deliveryDate"
-				type="date"
 				value={values.deliveryDate}
 				error={errors.deliveryDate}
-				required
+				note={t.optional}
 			/>
 		</div>
 		<Field
@@ -191,7 +229,7 @@
 			name="reference"
 			value={values.reference}
 			error={errors.reference}
-			hint={t.invoices.referenceHint}
+			note={t.optional}
 			autocomplete="off"
 		/>
 	</div>
@@ -207,7 +245,22 @@
 			{#each lines as line, index (line.key)}
 				{const n = $derived(index + 1)}
 				{const field = $derived(`${id}-${line.key}`)}
-				<li class={{ 'with-vat': context.allowedVat.length > 1 }} aria-label={t.invoices.line(n)}>
+				<li
+					class={{ 'with-vat': context.allowedVat.length > 1, dragged: dragged === line.key }}
+					aria-label={t.invoices.line(n)}
+				>
+					{#if lines.length > 1}
+						<button
+							type="button"
+							class="grip"
+							aria-label={t.invoices.moveLine(n)}
+							title={t.invoices.moveLine(n)}
+							onpointerdown={(event) => drag(event, line.key)}
+							onkeydown={(event) => nudge(event, line.key)}
+						>
+							<GripVertical size={18} aria-hidden="true" />
+						</button>
+					{/if}
 					<div class="field description">
 						<label for="{field}-description">{t.invoices.description}</label>
 						<textarea
@@ -281,9 +334,7 @@
 							title={t.invoices.removeLine(n)}
 							onclick={() => removeLine(line.key)}
 						>
-							<svg viewBox="0 0 24 24" aria-hidden="true">
-								<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 11v5M13.5 11v5" />
-							</svg>
+							<Trash2 size={20} aria-hidden="true" />
 						</button>
 					{/if}
 				</li>
@@ -292,7 +343,7 @@
 
 		{#if lines.length < MAX_LINES}
 			<button type="button" class="button quiet add" onclick={() => addLine()}>
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+				<Plus size={20} aria-hidden="true" />
 				{t.invoices.addLine}
 			</button>
 		{/if}
@@ -362,7 +413,8 @@
 	}
 	textarea {
 		display: block;
-		padding: 11px 14px;
+		/* One line of text is then exactly as high as the fields beside it. */
+		padding: calc((var(--tap) - 1.5em - 2px) / 2) 14px;
 		resize: none;
 		overflow: hidden;
 	}
@@ -485,14 +537,34 @@
 		background: var(--paper);
 		color: var(--serious);
 	}
-	svg {
-		width: 22px;
-		height: 22px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.8;
-		stroke-linecap: round;
-		stroke-linejoin: round;
+	/* The grip to drag a line by. On a phone it stands beside the bin. */
+	.grip {
+		grid-area: remove;
+		justify-self: end;
+		margin-right: 48px;
+		display: grid;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		border: 0;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--field-edge);
+		cursor: grab;
+		/* Dragging with a finger moves the line, not the page. */
+		touch-action: none;
+	}
+	.grip:hover,
+	.dragged .grip {
+		color: var(--ink);
+	}
+	/* The line that is being dragged: its fields light up, not the names above them. */
+	.dragged :is(input, textarea, select) {
+		border-color: var(--action);
+		background-color: var(--paper);
+	}
+	.dragged .grip {
+		cursor: grabbing;
 	}
 	.add {
 		justify-self: start;
@@ -559,6 +631,26 @@
 		li.with-vat {
 			grid-template-columns: minmax(0, 1fr) 5.5rem 8rem 9.5rem 7.5rem 44px;
 			grid-template-areas: 'description quantity price vat amount remove';
+		}
+		/* The grip stands in the margin before the line, so a form with one line and a form
+		   with more are laid out the same. */
+		li {
+			position: relative;
+		}
+		.grip {
+			grid-area: auto;
+			position: absolute;
+			/* Beside the fields: under the padding of the line, and on the first line also
+			   under the names of the columns (one line of text and the gap below it). */
+			top: 6px;
+			left: -20px;
+			font: inherit;
+			width: 20px;
+			height: var(--tap);
+			margin-right: 0;
+		}
+		li:first-child .grip {
+			top: calc(6px + 1.5em + 6px);
 		}
 		li:not(:first-child) label,
 		li:not(:first-child) .amount .label {

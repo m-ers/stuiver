@@ -1,5 +1,6 @@
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { invoiceState, outstandingOf, type InvoiceState } from '#lib/invoice.ts';
+import { parseInvoiceNumber } from '#lib/invoice-number.ts';
 import { getDb } from '#lib/server/db.ts';
 import { listInvoices } from '#lib/server/invoices.ts';
 import type { PageServerLoad } from './$types';
@@ -22,7 +23,11 @@ export const load: PageServerLoad = ({ url }) => {
 	const show = readShow(url.searchParams.get('show'));
 	const all = listInvoices(getDb());
 
+	// What was just removed, to say so: an invoice number, or "draft".
+	const removed = url.searchParams.get('removed');
+
 	return {
+		removed: removed === 'draft' || (removed && parseInvoiceNumber(removed)) ? removed : null,
 		invoices:
 			show === 'all'
 				? all
