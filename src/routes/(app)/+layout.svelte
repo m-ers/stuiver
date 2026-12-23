@@ -7,13 +7,18 @@
 	let { data, children }: LayoutProps = $props();
 	const t = $derived(pageTexts());
 
-	// More entries (Kosten, Btw) join this list as they are built.
+	// More entries (Btw) join this list as they are built.
 	const links = $derived([
 		{ href: '/', label: t.menu.overview, icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
 		{
 			href: '/invoices',
 			label: t.menu.invoices,
 			icon: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6'
+		},
+		{
+			href: '/costs',
+			label: t.menu.costs,
+			icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5'
 		},
 		{
 			href: '/clients',

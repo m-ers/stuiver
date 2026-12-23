@@ -8,7 +8,8 @@ import { join } from 'node:path';
 // Run them with `npm run test:e2e` (this builds first).
 const installations = [
 	{ name: 'foundation', port: 4173 },
-	{ name: 'invoices', port: 4174 }
+	{ name: 'invoices', port: 4174 },
+	{ name: 'costs', port: 4175 }
 ];
 const origin = (port: number) => `http://localhost:${port}`;
 // Made once and handed on, because Playwright reads this file again in its workers.
@@ -30,6 +31,11 @@ export default defineConfig({
 		command: 'node build',
 		url: `${origin(port)}/healthz`,
 		reuseExistingServer: false,
-		env: { DATA_DIR: join(data, name), PORT: String(port), ORIGIN: origin(port) }
+		env: {
+			DATA_DIR: join(data, name),
+			PORT: String(port),
+			ORIGIN: origin(port),
+			BODY_SIZE_LIMIT: '12M'
+		}
 	}))
 });

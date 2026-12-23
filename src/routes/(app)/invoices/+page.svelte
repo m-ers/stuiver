@@ -75,7 +75,7 @@
 
 	<!-- Without scripts Enter in the search field sends the form, with all that was chosen. -->
 	<form
-		class="tools"
+		class="list-tools"
 		method="GET"
 		action="/invoices"
 		role="search"
@@ -98,7 +98,7 @@
 			/>
 		</label>
 		<label class="pick sort">
-			<span class="sr">{t.invoices.sortBy}</span>
+			<span class="sr">{t.list.sortBy}</span>
 			<select
 				name="sort"
 				value={query.sort ?? ''}
@@ -107,15 +107,15 @@
 					show(key === '' ? { sort: null } : sortChange({ ...query, sort: null }, key));
 				}}
 			>
-				<option value="">{t.invoices.sortUsual}</option>
+				<option value="">{t.list.sortUsual}</option>
 				{#each SORT_KEYS as key (key)}
-					<option value={key}>{t.invoices.sortOn(t.invoices.columns[key])}</option>
+					<option value={key}>{t.list.sortOn(t.invoices.columns[key])}</option>
 				{/each}
 			</select>
 		</label>
 		{#if data.years.length > 1 || query.year !== null}
 			<label class="pick">
-				<span class="sr">{t.invoices.year}</span>
+				<span class="sr">{t.list.year}</span>
 				<select
 					name="year"
 					value={query.year === null ? '' : String(query.year)}
@@ -124,7 +124,7 @@
 						show({ year: year === '' ? null : Number(year) });
 					}}
 				>
-					<option value="">{t.invoices.allYears}</option>
+					<option value="">{t.list.allYears}</option>
 					{#each data.years as year (year)}
 						<option value={String(year)}>{year}</option>
 					{/each}
@@ -179,68 +179,6 @@
 		font-weight: 650;
 	}
 
-	/* Searching on the left, the year on the right. */
-	.tools {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px;
-	}
-	.sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
-	.search {
-		position: relative;
-		flex: 1 1 16rem;
-		max-width: 26rem;
-		margin-right: auto;
-		color: var(--muted);
-	}
-	.search :global(svg) {
-		position: absolute;
-		top: 50%;
-		left: 12px;
-		translate: 0 -50%;
-		pointer-events: none;
-	}
-	input,
-	select {
-		width: 100%;
-		min-height: var(--tap);
-		border: 1px solid var(--field-edge);
-		border-radius: var(--radius);
-		background-color: var(--surface);
-		color: var(--ink);
-		font: inherit;
-	}
-	input {
-		padding: 0 12px 0 38px;
-	}
-	select {
-		appearance: none;
-		padding: 0 38px 0 12px;
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
-		background-repeat: no-repeat;
-		background-position: right 10px center;
-		background-size: 22px;
-	}
-	@media (prefers-color-scheme: dark) {
-		select {
-			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
-		}
-	}
-	input:focus-visible,
-	select:focus-visible {
-		outline: 2px solid var(--link);
-		outline-offset: 1px;
-	}
-	.pick {
-		flex: 0 1 auto;
-	}
 	/* With room for a table its heads do the sorting; only a phone needs a field for it. */
 	@container page (min-width: 46rem) {
 		.sort {

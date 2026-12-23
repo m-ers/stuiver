@@ -56,6 +56,8 @@ export default defineConfig({
 					'script-src': ['self'],
 					'style-src': ['self', 'unsafe-inline'],
 					'img-src': ['self', 'data:', 'blob:'],
+					// The PDF of a receipt is shown on its own page; blob: is one just picked.
+					'frame-src': ['self', 'blob:'],
 					'font-src': ['self'],
 					'connect-src': ['self'],
 					'form-action': ['self'],

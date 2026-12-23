@@ -1,0 +1,305 @@
+import type { VatScheme } from './company.ts';
+import { isIsoDate, parseDateInput, todayInTheNetherlands, yearOf, type IsoDate } from './dates.ts';
+import type { Texts } from './i18n/index.ts';
+import { parseMoney, type Cents } from './money.ts';
+import { hasRules, rulesFor } from './tax/rules/index.ts';
+import type { Purchase, PurchaseVat } from './tax/vat-return.ts';
+import { vatFromInclusive, vatOnExclusive } from './tax/vat.ts';
+
+/*
+  A cost is something the business paid for: one receipt or invoice of a supplier, with
+  what it was for and the VAT on it. Costs and invoices together are the source of the
+  bookkeeping; the VAT return and the year overview are worked out from them.
+*/
+
+/** What a cost was for. The year overview adds costs up per category. */
+export const COST_CATEGORIES = [
+	'purchases',
+	'office',
+	'software',
+	'phone',
+	'travel',
+	'marketing',
+	'premises',
+	'insurance',
+	'training',
+	'administration',
+	'hospitality',
+	'equipment',
+	'other'
+] as const;
+export type CostCategory = (typeof COST_CATEGORIES)[number];
+
+/**
+ * The VAT on a cost, as the receipt shows it.
+ * - high, low: Dutch VAT at one rate, inside the amount that was paid.
+ * - mixed: Dutch VAT at more than one rate, or an amount of VAT that does not follow from
+ *   one rate. The VAT is typed over from the receipt.
+ * - none: no VAT on the receipt, or VAT of another country.
+ * - reverse: a Dutch supplier reversed the VAT ("btw verlegd").
+ * - eu, outside-eu: a business abroad sent an invoice without VAT, as happens with
+ *   software subscriptions. The VAT is then owed here and deducted again.
+ * In the last three cases the amount on the invoice holds no VAT; Stuiver works it out at
+ * the high rate, which is the rate for nearly all services.
+ */
+export const COST_VAT_KINDS = [
+	'high',
+	'low',
+	'mixed',
+	'none',
+	'reverse',
+	'eu',
+	'outside-eu'
+] as const;
+export type CostVat = (typeof COST_VAT_KINDS)[number];
+
+const OWED_HERE: readonly CostVat[] = ['reverse', 'eu', 'outside-eu'];
+/** Whether the VAT is not on the invoice but owed by the buyer. */
+export const isOwedHere = (kind: CostVat) => OWED_HERE.includes(kind);
+
+/**
+ * The kinds of VAT the form asks about. A business that deducts nothing is only asked
+ * whether the VAT was left to it to report ('none' stands for every receipt where it was not).
+ */
+export const costVatChoices = (scheme: VatScheme): readonly CostVat[] =>
+	scheme === 'standard' ? COST_VAT_KINDS : ['none', ...OWED_HERE];
+
+export type CostDetails = {
+	date: IsoDate;
+	supplier: string;
+	description: string;
+	category: CostCategory;
+	/** The amount on the receipt: what was paid, with the Dutch VAT that is on it. */
+	total: Cents;
+	vat: CostVat;
+	/** The Dutch VAT: on the receipt, or owed here when the supplier charged none. */
+	vatAmount: Cents;
+	/** The part of that VAT the business may deduct. */
+	deductibleVat: Cents;
+};
+
+export type Cost = CostDetails & {
+	id: number;
+	/** The photo or PDF that was kept with it, if any. */
+	receipt: { name: string; type: ReceiptType; size: number } | null;
+};
+
+/** The amount without VAT. Where the VAT is owed here, the invoice held none. */
+export const baseOf = (cost: Pick<CostDetails, 'total' | 'vat' | 'vatAmount'>): Cents =>
+	isOwedHere(cost.vat) ? cost.total : cost.total - cost.vatAmount;
+
+/**
+ * What the business bears itself: the amount without VAT, and the VAT it cannot deduct.
+ * This is the figure that lowers the profit.
+ */
+export const burdenOf = (cost: CostDetails): Cents =>
+	baseOf(cost) + cost.vatAmount - cost.deductibleVat;
+
+const PURCHASE_VAT: Record<CostVat, PurchaseVat> = {
+	high: 'dutch',
+	low: 'dutch',
+	mixed: 'dutch',
+	none: 'none',
+	reverse: 'reverse',
+	eu: 'eu',
+	'outside-eu': 'outside-eu'
+};
+
+/** The cost as the VAT return counts it. */
+export function toPurchase(cost: CostDetails): Purchase {
+	return {
+		vat: PURCHASE_VAT[cost.vat],
+		base: baseOf(cost),
+		vatAmount: cost.vatAmount,
+		deductibleVat: cost.deductibleVat
+	};
+}
+
+/**
+ * The VAT on a cost and what of it may be deducted.
+ *
+ * A business in the small-business scheme (KOR) or with only exempt work deducts nothing:
+ * the VAT on a receipt is simply part of the cost. VAT that is reversed to it, or that a
+ * supplier abroad left out, is still owed: it has to file a return for it and cannot deduct
+ * it ("Neemt u diensten af waarbij de btw naar u wordt verlegd? Dan moet u wél
+ * btw-aangifte doen. [...] U hebt dan geen recht om deze btw af te trekken."
+ * Belastingdienst, "Btw-aangifte als u diensten afneemt van leveranciers uit landen buiten
+ * de EU", read 23 December 2026 as quoted by a search engine). Nor is the VAT on
+ * food and drink in a restaurant or café deductible (category "hospitality"); see the
+ * notes at `Purchase` in tax/vat-return.ts.
+ */
+export function vatOf(
+	input: { date: IsoDate; total: Cents; vat: CostVat; typedVat: Cents; category: CostCategory },
+	scheme: VatScheme
+): Pick<CostDetails, 'vat' | 'vatAmount' | 'deductibleVat'> {
+	const deducts = scheme === 'standard';
+	if (!deducts && !isOwedHere(input.vat)) return { vat: 'none', vatAmount: 0, deductibleVat: 0 };
+	const { high, low } = rulesFor(yearOf(input.date)).vatRates;
+	const vatAmount =
+		input.vat === 'high'
+			? vatFromInclusive(input.total, high)
+			: input.vat === 'low'
+				? vatFromInclusive(input.total, low)
+				: input.vat === 'mixed'
+					? input.typedVat
+					: input.vat === 'none'
+						? 0
+						: vatOnExclusive(input.total, high);
+	return {
+		vat: input.vat,
+		vatAmount,
+		deductibleVat: !deducts || input.category === 'hospitality' ? 0 : vatAmount
+	};
+}
+
+export type CostFormValues = {
+	date: string;
+	supplier: string;
+	description: string;
+	category: string;
+	total: string;
+	vat: string;
+	vatAmount: string;
+};
+export type CostFormErrors = Partial<Record<keyof CostFormValues | 'receipt', string>>;
+
+const MAX_SUPPLIER = 100;
+const MAX_DESCRIPTION = 200;
+/** Ten million euros: more than that is a typing mistake. */
+const MAX_AMOUNT = 1_000_000_000;
+
+export const emptyCostForm = (today: IsoDate): CostFormValues => ({
+	date: today,
+	supplier: '',
+	description: '',
+	category: '',
+	total: '',
+	vat: 'high',
+	vatAmount: ''
+});
+
+/** An amount as it is typed into a field: "12,50". */
+const typedAmount = (cents: Cents, locale: string) =>
+	new Intl.NumberFormat(locale, {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+		useGrouping: false
+	}).format(cents / 100);
+
+export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
+	return {
+		date: cost.date,
+		supplier: cost.supplier,
+		description: cost.description,
+		category: cost.category,
+		total: typedAmount(cost.total, locale),
+		vat: cost.vat,
+		vatAmount: cost.vat === 'mixed' ? typedAmount(cost.vatAmount, locale) : ''
+	};
+}
+
+const among = <T extends string>(values: readonly T[], value: string): T | null =>
+	values.includes(value as T) ? (value as T) : null;
+
+/**
+ * Reads the form of a cost and checks it. `scheme` is how the business stands towards VAT
+ * now: it decides whether the VAT is asked and deducted.
+ */
+export function readCostForm(
+	form: FormData,
+	scheme: VatScheme,
+	t: Texts,
+	today: IsoDate = todayInTheNetherlands()
+): { values: CostFormValues; errors: CostFormErrors; cost?: CostDetails } {
+	const text = (name: string) => {
+		const raw = form.get(name);
+		return typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
+	};
+	const values: CostFormValues = {
+		date: parseDateInput(text('date'), today) ?? text('date'),
+		supplier: text('supplier'),
+		description: text('description'),
+		category: text('category'),
+		total: text('total'),
+		// Without deduction a rate that is sent along means nothing: only owed VAT does.
+		vat: scheme === 'standard' || isOwedHere(text('vat') as CostVat) ? text('vat') : 'none',
+		vatAmount: text('vatAmount')
+	};
+	const errors: CostFormErrors = {};
+	const e = t.costs.invalid;
+
+	if (!isIsoDate(values.date)) errors.date = e.date;
+	else if (!hasRules(yearOf(values.date))) errors.date = e.yearUnknown(yearOf(values.date));
+	else if (values.date > today) errors.date = e.dateInFuture;
+
+	if (values.supplier === '') errors.supplier = e.supplierMissing;
+	else if (values.supplier.length > MAX_SUPPLIER) errors.supplier = t.invalid.tooLong(MAX_SUPPLIER);
+	if (values.description.length > MAX_DESCRIPTION) {
+		errors.description = t.invalid.tooLong(MAX_DESCRIPTION);
+	}
+
+	const category = among(COST_CATEGORIES, values.category);
+	if (!category) errors.category = e.categoryMissing;
+
+	const total = values.total === '' ? null : parseMoney(values.total);
+	if (values.total === '') errors.total = e.amountMissing;
+	else if (total === null) errors.total = e.amount;
+	else if (total === 0) errors.total = e.amountZero;
+	else if (Math.abs(total) > MAX_AMOUNT) errors.total = e.amountTooLarge;
+
+	const vat = among(COST_VAT_KINDS, values.vat);
+	if (!vat) errors.vat = e.vat;
+
+	// The VAT is typed only where it does not follow from the amount and one rate.
+	let typedVat = 0;
+	if (vat === 'mixed') {
+		const amount = values.vatAmount === '' ? null : parseMoney(values.vatAmount);
+		if (values.vatAmount === '') errors.vatAmount = e.vatAmountMissing;
+		else if (amount === null) errors.vatAmount = e.amount;
+		else if (total !== null && total !== 0) {
+			// The VAT is a part of the amount, and has its sign: below zero on a refund.
+			const within = total > 0 ? amount >= 0 && amount < total : amount <= 0 && amount > total;
+			if (!within) errors.vatAmount = e.vatAmountTooLarge;
+			else typedVat = amount;
+		}
+	} else {
+		values.vatAmount = '';
+	}
+
+	if (Object.keys(errors).length > 0 || !category || !vat || total === null) {
+		return { values, errors };
+	}
+	return {
+		values,
+		errors,
+		cost: {
+			date: values.date,
+			supplier: values.supplier,
+			description: values.description,
+			category,
+			total,
+			...vatOf({ date: values.date, total, vat, typedVat, category }, scheme)
+		}
+	};
+}
+
+/** The kinds of file a receipt can be. */
+export const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+export type ReceiptType = (typeof RECEIPT_TYPES)[number];
+/** A photo is made smaller in the browser before it is sent; this is for what is left. */
+export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+
+/**
+ * What kind of file this is, read from its first bytes and not from its name: a file is
+ * shown later with the type that is found here.
+ */
+export function receiptTypeOf(bytes: Uint8Array): ReceiptType | null {
+	const starts = (...signature: number[]) => signature.every((byte, at) => bytes[at] === byte);
+	const ascii = (from: number, text: string) =>
+		[...text].every((letter, at) => bytes[from + at] === letter.charCodeAt(0));
+	if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+	if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+	if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
+	if (ascii(0, '%PDF-')) return 'application/pdf';
+	return null;
+}

@@ -1,0 +1,33 @@
+<script lang="ts">
+	import CostForm from '#lib/components/CostForm.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import { pageTexts } from '#lib/i18n/page.ts';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	const t = $derived(pageTexts());
+
+	const values = $derived(form?.values ?? data.values);
+	const errors = $derived(form?.errors ?? {});
+	const hasErrors = $derived(Object.keys(errors).length > 0);
+</script>
+
+<svelte:head>
+	<title>{t.costs.add} – Stuiver</title>
+</svelte:head>
+
+<a class="back" href="/costs">{t.costs.title}</a>
+<h1>{t.costs.add}</h1>
+
+{#if hasErrors}
+	<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
+{/if}
+
+<CostForm
+	{values}
+	{errors}
+	scheme={data.scheme}
+	suppliers={data.suppliers}
+	today={data.today}
+	back="/costs"
+/>

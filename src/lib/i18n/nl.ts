@@ -33,8 +33,20 @@ export const nl = {
 		label: 'Hoofdmenu',
 		overview: 'Overzicht',
 		invoices: 'Facturen',
+		costs: 'Kosten',
 		clients: 'Klanten',
 		settings: 'Instellingen'
+	},
+
+	/** What every list that can be searched and sorted has. */
+	list: {
+		year: 'Jaar',
+		allYears: 'Alle jaren',
+		sortBy: 'Sorteer op',
+		sortUsual: 'Nieuwste eerst',
+		sortOn: (column: string) => `Sorteer op ${column.toLowerCase()}`,
+		ascending: 'oplopend',
+		descending: 'aflopend'
 	},
 
 	overview: {
@@ -260,13 +272,6 @@ export const nl = {
 		},
 		noneFound: 'Geen facturen gevonden.',
 		search: 'Zoek op nummer, klant of bedrag',
-		year: 'Jaar',
-		allYears: 'Alle jaren',
-		sortBy: 'Sorteer op',
-		sortUsual: 'Nieuwste eerst',
-		sortOn: (column: string) => `Sorteer op ${column.toLowerCase()}`,
-		ascending: 'oplopend',
-		descending: 'aflopend',
 		outstanding: 'Openstaand',
 		columns: {
 			number: 'Nummer',
@@ -428,6 +433,104 @@ export const nl = {
 	},
 
 	/** The texts on the invoice itself: the PDF and its preview on screen. */
+	costs: {
+		title: 'Kosten',
+		add: 'Kosten toevoegen',
+		none: 'Nog geen kosten.',
+		noneFound: 'Geen kosten gevonden.',
+		search: 'Zoek op leverancier of bedrag',
+		edit: 'Kosten wijzigen',
+		change: 'Wijzigen',
+		checkFields: 'Controleer de gemarkeerde velden.',
+		added: 'De kosten zijn opgeslagen.',
+		removed: 'De kosten zijn verwijderd.',
+		columns: {
+			date: 'Datum',
+			supplier: 'Leverancier',
+			description: 'Omschrijving',
+			category: 'Categorie',
+			amount: 'Bedrag'
+		},
+		withReceipt: 'Met bon',
+		count: (count: number) => (count === 1 ? '1 post' : `${count} posten`),
+		date: 'Datum',
+		supplier: 'Leverancier',
+		description: 'Omschrijving',
+		category: 'Categorie',
+		chooseCategory: 'Kies een categorie',
+		categories: {
+			purchases: 'Inkoop',
+			office: 'Kantoorartikelen',
+			software: 'Software en abonnementen',
+			phone: 'Telefoon en internet',
+			travel: 'Reiskosten',
+			marketing: 'Reclame',
+			premises: 'Huisvesting',
+			insurance: 'Verzekeringen',
+			training: 'Opleiding en vakliteratuur',
+			administration: 'Administratie en advies',
+			hospitality: 'Eten en drinken in de horeca',
+			equipment: 'Apparatuur en inventaris',
+			other: 'Overig'
+		},
+		amount: 'Bedrag',
+		amountWithVat: 'Bedrag inclusief btw',
+		vat: 'Btw',
+		vatKinds: {
+			high: (percent: number) => `${percent}%`,
+			low: (percent: number) => `${percent}%`,
+			mixed: 'Meerdere tarieven',
+			none: 'Geen btw',
+			reverse: 'Btw verlegd',
+			eu: 'Buitenland, binnen de EU',
+			'outside-eu': 'Buitenland, buiten de EU'
+		},
+		vatAmount: 'Btw-bedrag op de bon',
+		ofWhichVat: (amount: string) => `Waarvan ${amount} btw.`,
+		/** Under the amount when the supplier charged no VAT and it is owed here. */
+		vatOwedHere: (amount: string) =>
+			`Op de factuur staat geen btw. U geeft ${amount} btw aan en trekt die weer af.`,
+		/** For a business that deducts nothing, or a cost whose VAT cannot be deducted. */
+		vatOwedNotDeducted: (amount: string) =>
+			`Op de factuur staat geen btw. U geeft ${amount} btw aan en kunt die niet aftrekken.`,
+		notReversed: 'Niet verlegd',
+		vatNotDeductible: 'De btw op eten en drinken in de horeca is niet aftrekbaar.',
+		receipt: 'Bon',
+		chooseReceipt: 'Foto of pdf kiezen',
+		otherReceipt: 'Andere kiezen',
+		removeReceipt: 'Bon weghalen',
+		viewReceipt: 'Bon bekijken',
+		noReceipt: 'Geen bon toegevoegd.',
+		receiptOf: (supplier: string) => `Bon van ${supplier}`,
+		withoutVat: 'Bedrag zonder btw',
+		vatOnReceipt: 'Btw',
+		vatDeductible: 'Aftrekbare btw',
+		vatOwed: 'Btw, aangeven en aftrekken',
+		vatOwedOnly: 'Btw, zelf aangeven',
+		delete: 'Kosten verwijderen',
+		deleteQuestion: 'Weet u zeker dat u deze kosten wilt verwijderen?',
+		deleteWithReceipt: 'De bon wordt ook verwijderd.',
+		deleteConfirm: 'Ja, verwijderen',
+		invalid: {
+			date: 'Vul een geldige datum in.',
+			yearUnknown: (year: number) =>
+				`Stuiver kent de btw-tarieven van ${year} nog niet. Werk Stuiver bij naar de nieuwste versie.`,
+			dateInFuture: 'Deze datum ligt in de toekomst.',
+			supplierMissing: 'Vul een leverancier in.',
+			categoryMissing: 'Kies een categorie.',
+			amountMissing: 'Vul een bedrag in.',
+			amount: 'Vul een bedrag in, bijvoorbeeld 12,50.',
+			amountZero: 'Het bedrag kan niet 0 zijn.',
+			amountTooLarge: 'Dit bedrag is te groot.',
+			vat: 'Kies de btw.',
+			vatAmountMissing: 'Vul het btw-bedrag van de bon in.',
+			vatAmountTooLarge: 'De btw moet lager zijn dan het bedrag.',
+			receiptTooLarge: (megabytes: number) =>
+				`Dit bestand is te groot. Kies een bestand tot ${megabytes} MB.`,
+			receiptWrongType: 'Kies een foto (jpg, png of webp) of een pdf.'
+		}
+	},
+
 	invoiceDocument: {
 		invoice: 'Factuur',
 		creditNote: 'Creditfactuur',
