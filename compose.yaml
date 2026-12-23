@@ -1,0 +1,18 @@
+# Stuiver: boekhouding voor kleine ondernemers.
+# Starten: docker compose up -d
+services:
+  stuiver:
+    image: ghcr.io/m-ers/stuiver:latest
+    container_name: stuiver
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    environment:
+      # Het adres waarop je Stuiver opent in je browser, zonder schuine streep aan het eind.
+      # Inloggen werkt alleen via dit adres.
+      ORIGIN: http://localhost:3000
+      TZ: Europe/Amsterdam
+    volumes:
+      # Hier staat je hele administratie. Neem deze map mee in je back-up.
+      # Terugzetten doe je met de kopie in data/backup: zie de README.
+      - ./data:/data

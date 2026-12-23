@@ -1,0 +1,96 @@
+<script lang="ts">
+	import type { HTMLInputAttributes } from 'svelte/elements';
+
+	type Props = {
+		label: string;
+		name: string;
+		/** A sentence that says what to change. Shown under the field. */
+		error?: string;
+		/** One line of help, shown between the label and the field. */
+		hint?: string;
+		/** Narrow fields suit short values such as a postcode. */
+		width?: 'full' | 'short';
+	} & Omit<HTMLInputAttributes, 'name'>;
+
+	let { label, name, error, hint, width = 'full', ...rest }: Props = $props();
+	const id = $props.id();
+
+	const describedBy = $derived(
+		[hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined
+	);
+</script>
+
+<div class={['field', { short: width === 'short' }]}>
+	<label for={id}>{label}</label>
+	{#if hint}<p class="hint" id="{id}-hint">{hint}</p>{/if}
+	<input
+		{id}
+		{name}
+		aria-invalid={error ? 'true' : undefined}
+		aria-describedby={describedBy}
+		{...rest}
+	/>
+	{#if error}
+		<p class="error" id="{id}-error">
+			<svg viewBox="0 0 20 20" aria-hidden="true">
+				<circle cx="10" cy="10" r="9" />
+				<path d="M10 5.5v5.5M10 14v.5" />
+			</svg>
+			{error}
+		</p>
+	{/if}
+</div>
+
+<style>
+	.field {
+		display: grid;
+		gap: 6px;
+	}
+	label {
+		font-weight: 600;
+	}
+	.hint {
+		color: var(--muted);
+		font-size: 0.9375rem;
+		margin-top: -4px;
+	}
+	input {
+		width: 100%;
+		min-height: var(--tap);
+		padding: 0 14px;
+		border: 1px solid var(--field-edge);
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--ink);
+		font: inherit;
+	}
+	.short input {
+		max-width: 11rem;
+	}
+	input:focus-visible {
+		outline: 2px solid var(--link);
+		outline-offset: 1px;
+		border-radius: var(--radius);
+	}
+	input[aria-invalid='true'] {
+		border-color: var(--serious);
+		box-shadow: inset 0 0 0 1px var(--serious);
+	}
+	.error {
+		display: flex;
+		gap: 6px;
+		align-items: flex-start;
+		color: var(--serious);
+		font-size: 0.9375rem;
+	}
+	.error svg {
+		flex: none;
+		width: 18px;
+		height: 18px;
+		margin-top: 2px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+	}
+</style>

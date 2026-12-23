@@ -1,0 +1,56 @@
+import { redirect } from '@sveltejs/kit';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { DEFAULT_LANGUAGE } from '#lib/i18n/index.ts';
+import { hasAdmin } from '#lib/server/admin.ts';
+import { getDb, keepSnapshotFresh } from '#lib/server/db.ts';
+import { setSessionCookie } from '#lib/server/session-cookie.ts';
+import { deleteExpiredSessions, SESSION_COOKIE, validateSession } from '#lib/server/sessions.ts';
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+/** Runs once when the server starts: opens the database and brings it up to date. */
+export const init: ServerInit = () => {
+	deleteExpiredSessions(getDb(), nowSeconds());
+	keepSnapshotFresh();
+};
+
+/**
+ * Every request passes through here. Nothing of the bookkeeping is reachable
+ * without signing in; a fresh installation first asks for a password.
+ */
+export const handle: Handle = async ({ event, resolve }) => {
+	const { pathname, search } = event.url;
+	if (pathname === '/healthz') return resolve(event);
+
+	// One language for now. A second one is chosen here.
+	event.locals.language = DEFAULT_LANGUAGE;
+
+	const db = getDb();
+	const token = event.cookies.get(SESSION_COOKIE);
+	const session = token ? validateSession(db, token, nowSeconds()) : 'none';
+	event.locals.signedIn = session !== 'none';
+	// The session was renewed for thirty days: the browser's cookie gets the same thirty days.
+	if (token && session === 'renewed') setSessionCookie(event.cookies, event.url, token);
+
+	if (!hasAdmin(db)) {
+		if (pathname !== '/welcome') redirect(303, '/welcome');
+	} else if (!event.locals.signedIn) {
+		if (pathname !== '/login') {
+			const target = pathname + search;
+			redirect(303, target === '/' ? '/login' : `/login?next=${encodeURIComponent(target)}`);
+		}
+	} else if (pathname === '/welcome' || pathname === '/login') {
+		redirect(303, '/');
+	}
+
+	const response = await resolve(event, {
+		transformPageChunk: ({ html }) => html.replace('%lang%', event.locals.language)
+	});
+	response.headers.set('X-Content-Type-Options', 'nosniff');
+	response.headers.set('X-Frame-Options', 'DENY');
+	response.headers.set('Referrer-Policy', 'same-origin');
+	response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+	// Pages show private figures: a shared computer must not keep copies of them.
+	if (!response.headers.has('Cache-Control')) response.headers.set('Cache-Control', 'no-store');
+	return response;
+};
