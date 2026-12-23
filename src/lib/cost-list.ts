@@ -1,6 +1,7 @@
 import type { Cost, CostCategory } from './cost.ts';
-import { yearOf } from './dates.ts';
+import { inPeriod, readPeriod, type ListPeriod } from './list-period.ts';
 import { formatMoney } from './money.ts';
+import { periodKey } from './vat-period.ts';
 
 /*
   The list of costs can be searched and put in another order, like the list of invoices.
@@ -14,8 +15,8 @@ export type SortDirection = 'asc' | 'desc';
 export type CostListQuery = {
 	/** What was typed to search for; empty for no search. */
 	q: string;
-	/** Only costs dated in this year; null for all years. */
-	year: number | null;
+	/** Only costs dated in this period; null for all periods. */
+	period: ListPeriod;
 	/** The column to sort by; null for the usual order: the newest first. */
 	sort: CostSortKey | null;
 	direction: SortDirection;
@@ -35,10 +36,9 @@ const among = <T extends string>(values: readonly T[], value: string | null): T 
 /** Reads the choices from the address of the page; what cannot be read counts as not chosen. */
 export function readCostListQuery(params: URLSearchParams): CostListQuery {
 	const sort = among(COST_SORT_KEYS, params.get('sort'));
-	const year = params.get('year') ?? '';
 	return {
 		q: (params.get('q') ?? '').trim().slice(0, 100),
-		year: /^\d{4}$/.test(year) ? Number(year) : null,
+		period: readPeriod(params),
 		sort,
 		direction: sort ? (among(['asc', 'desc'] as const, params.get('dir')) ?? FIRST[sort]) : 'desc'
 	};
@@ -49,7 +49,7 @@ export function costListHref(query: CostListQuery, change: Partial<CostListQuery
 	const next = { ...query, ...change };
 	const params = new URLSearchParams();
 	if (next.q !== '') params.set('q', next.q);
-	if (next.year !== null) params.set('year', String(next.year));
+	if (next.period) params.set('period', periodKey(next.period));
 	if (next.sort) {
 		params.set('sort', next.sort);
 		if (next.direction !== FIRST[next.sort]) params.set('dir', next.direction);
@@ -71,11 +71,6 @@ const plain = (text: string) =>
 		.replace(/\p{Diacritic}/gu, '')
 		.toLowerCase();
 
-/** The years in which there are costs, the latest first. */
-export function yearsOfCosts(costs: readonly Cost[]): number[] {
-	return [...new Set(costs.map((cost) => yearOf(cost.date)))].sort((a, b) => b - a);
-}
-
 /**
  * The costs that fit the choices, in the order that was asked for. The costs come in their
  * usual order, which stays the order among costs that are equal in the column.
@@ -87,7 +82,7 @@ export function arrangeCosts(
 	categoryNames: Record<CostCategory, string>,
 	locale: string
 ): Cost[] {
-	const { q, year, sort, direction } = query;
+	const { q, period, sort, direction } = query;
 	const words = plain(q).split(/\s+/);
 	const matches = (cost: Cost) => {
 		const amount = (cost.total / 100).toFixed(2);
@@ -104,9 +99,7 @@ export function arrangeCosts(
 		);
 		return words.every((word) => text.includes(word));
 	};
-	const kept = costs.filter(
-		(cost) => (year === null || yearOf(cost.date) === year) && (q === '' || matches(cost))
-	);
+	const kept = costs.filter((cost) => inPeriod(cost.date, period) && (q === '' || matches(cost)));
 	if (!sort) return kept;
 
 	const names = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });

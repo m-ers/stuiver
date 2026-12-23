@@ -177,6 +177,23 @@ test('the list of costs can be searched and sorted', async ({ page }) => {
 	await expect(page.getByText('Geen kosten gevonden.')).toBeVisible();
 });
 
+test('the list of costs can be narrowed down to a period', async ({ page }) => {
+	await signIn(page, '/costs');
+	// A period without costs is empty, one with today in it holds them all.
+	const year = new Date().getFullYear();
+	await page.goto(`/costs?period=${year - 1}-y`);
+	await expect(page.getByText('Geen kosten gevonden.')).toBeVisible();
+	const picker = page.locator('summary', { hasText: 'Periode' });
+	await expect(picker).toContainText(`Jaar ${year - 1}`);
+
+	await picker.click();
+	await page.getByRole('button', { name: 'Volgend jaar' }).click();
+	await page.getByRole('link', { name: `Heel ${year}` }).click();
+	await expect(page).toHaveURL(new RegExp(`period=${year}-y`));
+	await expect(page.locator('.totals')).toContainText('3 posten');
+	await expect(page.locator('.totals')).toContainText(/Met btw\s*€\s138,90/);
+});
+
 test('a cost is changed, and its receipt taken away', async ({ page }) => {
 	await signIn(page, '/costs');
 	await row(page, 'Bruna').click();
@@ -192,6 +209,27 @@ test('a cost is changed, and its receipt taken away', async ({ page }) => {
 	await expect(page.getByText(/€\s20,00/)).toBeVisible();
 	await expect(page.getByText('Geen bon toegevoegd.')).toBeVisible();
 	expect((await page.request.get(`${pathOf(page)}/receipt`)).status()).toBe(404);
+});
+
+test('that a cost was paid with private money stays when it is changed', async ({ page }) => {
+	await signIn(page, '/costs');
+	await row(page, 'Hetzner').click();
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	const paidWith = page.getByLabel('Betaald met');
+	await expect(paidWith).toHaveValue('business');
+	await paidWith.selectOption({ label: 'Privé' });
+	await save(page);
+	await expect(page.getByText('Privé')).toBeVisible();
+
+	// Changing something else leaves it as it was.
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(paidWith).toHaveValue('private');
+	await fill(page, { description: 'Hosting van de website' });
+	await save(page);
+	await expect(page.getByText('Hosting van de website')).toBeVisible();
+	await expect(page.getByText('Privé')).toBeVisible();
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(paidWith).toHaveValue('private');
 });
 
 test('removing a cost is asked first, and going back is the safe answer', async ({ page }) => {

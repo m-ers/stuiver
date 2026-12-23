@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import type { ClientFormErrors, ClientFormValues } from '#lib/client.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
+	import { showOutcome } from '#lib/show-outcome.ts';
 	import Field from './Field.svelte';
 
 	type Props = {
@@ -22,8 +23,9 @@
 	novalidate
 	{@attach enhance(() => {
 		busy = true;
-		return async ({ update }) => {
+		return async ({ result, update }) => {
 			await update({ reset: false });
+			if (result.type === 'failure') await showOutcome();
 			busy = false;
 		};
 	})}
@@ -41,6 +43,7 @@
 		<Field
 			label={t.clients.contact}
 			name="contact"
+			note={t.optional}
 			value={values.contact}
 			error={errors.contact}
 			autocomplete="off"
@@ -48,6 +51,7 @@
 		<Field
 			label={t.clients.email}
 			name="email"
+			note={t.optional}
 			type="email"
 			value={values.email}
 			error={errors.email}
@@ -89,6 +93,7 @@
 		<Field
 			label={t.clients.kvk}
 			name="kvk"
+			note={t.optional}
 			value={values.kvk}
 			error={errors.kvk}
 			inputmode="numeric"
@@ -106,6 +111,7 @@
 		<Field
 			label={t.clients.paymentTermDays}
 			name="paymentTermDays"
+			note={t.optional}
 			value={values.paymentTermDays}
 			error={errors.paymentTermDays}
 			hint={t.clients.paymentTermHint(defaultPaymentTermDays)}

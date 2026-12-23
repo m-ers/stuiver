@@ -1,11 +1,13 @@
 import { burdenOf, isOwedHere, type Cost } from '../cost.ts';
-import type { IsoDate } from '../dates.ts';
+import { todayInTheNetherlands, type IsoDate } from '../dates.ts';
+import { depreciationToDate } from '../depreciation.ts';
+import type { Payment } from '../invoice.ts';
 import type { Cents } from '../money.ts';
 import type { SaleVat, VatGroup } from '../tax/vat.ts';
 import { expenseAccount, type AccountId } from './accounts.ts';
 
 /*
-  Double-entry bookings, derived from invoices and costs. Nothing is entered or stored in
+  Double-entry bookings, derived from invoices, costs and the bank. Nothing is entered or stored in
   the ledger itself: it is worked out again from its source each time, so changing or
   removing an invoice or a cost changes the bookings with it.
 */
@@ -16,7 +18,11 @@ export type BookingLine = { account: AccountId; amount: Cents };
 /** A set of lines that add up to zero, on one day. */
 export type Booking = {
 	date: IsoDate;
-	source: { type: 'invoice' | 'payment' | 'cost'; id: number };
+	/** The id is that of the invoice, the payment, the cost or the bank line. */
+	source: {
+		type: 'opening' | 'invoice' | 'payment' | 'cost' | 'bank' | 'depreciation';
+		id: number;
+	};
 	/** The invoice number, or what the cost says it was for. */
 	reference: string;
 	/** The client or the supplier. */
@@ -32,11 +38,27 @@ export type LedgerInvoice = {
 	invoiceDate: IsoDate;
 	total: Cents;
 	vat: readonly Pick<VatGroup, 'kind' | 'base' | 'amount'>[];
-	paidOn: IsoDate | null;
-	paidAmount: Cents;
+	payments: readonly Payment[];
 };
 
-export type LedgerCost = Omit<Cost, 'receipt'>;
+/** `byBank`: a movement on the bank pays it, so the bank is booked on that day. */
+export type LedgerCost = Omit<Cost, 'receipt'> & { byBank?: boolean };
+
+/**
+ * A movement on the bank that books something of its own. A payment of an invoice is not
+ * among them: the payment books it.
+ */
+export type LedgerBankLine = {
+	id: number;
+	date: IsoDate;
+	amount: Cents;
+	kind: 'cost' | 'vat' | 'private';
+	party: string;
+	description: string;
+};
+
+/** The balance of the bank at the end of a day, as the owner gave it. */
+export type LedgerOpening = { date: IsoDate; amount: Cents };
 
 const REVENUE: Record<SaleVat, AccountId> = {
 	high: 'revenue-high',
@@ -54,10 +76,12 @@ const SALES_VAT: Partial<Record<SaleVat, AccountId>> = {
 };
 
 /**
- * Where the money for a cost came from. Costs have no payment date of their own, so a cost
- * is taken to be paid on its date.
+ * Where the money for a cost came from. A cost that a movement on the bank pays waits for
+ * it as a debt. Other costs have no payment date of their own, so they are taken to be
+ * paid on their date.
  */
 function paymentOfCost(cost: LedgerCost): { date: IsoDate; account: AccountId } {
+	if (cost.byBank) return { date: cost.date, account: 'payable' };
 	return { date: cost.date, account: cost.paidWith === 'private' ? 'private' : 'bank' };
 }
 
@@ -79,13 +103,13 @@ function booking(head: Omit<Booking, 'lines'>, lines: readonly BookingLine[]): B
 }
 
 /**
- * The bookings of an issued invoice: what was charged, on the invoice date, and what was
- * paid, on the day it was paid.
+ * The bookings of an issued invoice: what was charged, on the invoice date, and each
+ * payment, on the day it was made.
  *
  * A credit note has amounts below zero, so the same lines come out the other way round.
- * What was paid is what was recorded then. An invoice that was raised afterwards stays
- * partly open; one that was lowered or credited afterwards leaves the client's account
- * below zero, which is money to be paid back.
+ * A payment below zero is money paid back, and takes it from the bank again. An invoice
+ * that was raised after it was paid stays partly open; one that was lowered or credited
+ * leaves the client's account below zero until the money is paid back.
  */
 export function invoiceBookings(invoice: LedgerInvoice): Booking[] {
 	const head = { reference: invoice.number, party: invoice.clientName };
@@ -105,11 +129,11 @@ export function invoiceBookings(invoice: LedgerInvoice): Booking[] {
 			sale
 		)
 	];
-	if (invoice.paidOn !== null) {
+	for (const payment of invoice.payments) {
 		made.push(
-			booking({ ...head, date: invoice.paidOn, source: { type: 'payment', id: invoice.id } }, [
-				{ account: 'bank', amount: invoice.paidAmount },
-				{ account: 'receivable', amount: 0 - invoice.paidAmount }
+			booking({ ...head, date: payment.paidOn, source: { type: 'payment', id: payment.id } }, [
+				{ account: 'bank', amount: payment.amount },
+				{ account: 'receivable', amount: 0 - payment.amount }
 			])
 		);
 	}
@@ -117,40 +141,99 @@ export function invoiceBookings(invoice: LedgerInvoice): Booking[] {
 }
 
 /**
- * The booking of a cost. The expense is what the business bears itself, so VAT that cannot
+ * The bookings of a cost. The expense is what the business bears itself, so VAT that cannot
  * be deducted is part of it. VAT that the supplier did not charge ("btw verlegd", or a
  * business abroad) is owed by the business, next to what it paid the supplier. A refund
  * has amounts below zero and comes out the other way round.
  *
- * Equipment is booked as an expense in full: depreciation is not worked out.
+ * A purchase that is depreciated goes to the assets in place of an expense, and from there
+ * to the expenses year by year: see `depreciationToDate` for how far that is on `today`.
+ * The source of such a booking is the cost.
  */
-export function costBookings(cost: LedgerCost): Booking[] {
+export function costBookings(cost: LedgerCost, today = todayInTheNetherlands()): Booking[] {
 	const paid = paymentOfCost(cost);
-	const made = booking(
-		{
-			date: paid.date,
-			source: { type: 'cost', id: cost.id },
-			reference: cost.description,
-			party: cost.supplier
-		},
-		[
-			{ account: expenseAccount(cost.category), amount: burdenOf(cost) },
+	const head = { reference: cost.description, party: cost.supplier };
+	const burden = burdenOf(cost);
+	const made = [
+		booking({ ...head, date: paid.date, source: { type: 'cost', id: cost.id } }, [
+			{
+				account: cost.depreciation ? 'fixed-assets' : expenseAccount(cost.category),
+				amount: burden
+			},
 			{ account: 'vat-input', amount: cost.deductibleVat },
 			{ account: 'vat-reverse-charge', amount: isOwedHere(cost.vat) ? 0 - cost.vatAmount : 0 },
 			{ account: paid.account, amount: 0 - cost.total }
+		])
+	];
+	if (cost.depreciation) {
+		const asset = { ...cost.depreciation, date: cost.date, cost: burden };
+		for (const { date, amount } of depreciationToDate(asset, today)) {
+			made.push(
+				booking({ ...head, date, source: { type: 'depreciation', id: cost.id } }, [
+					{ account: 'depreciation', amount },
+					{ account: 'fixed-assets', amount: 0 - amount }
+				])
+			);
+		}
+	}
+	return made.filter((one) => one !== null);
+}
+
+const CONTRA = { cost: 'payable', vat: 'vat-settled', private: 'private' } as const;
+
+/** The booking of a movement on the bank: what comes in is debit on the bank. */
+export function bankBookings(line: LedgerBankLine): Booking[] {
+	const made = booking(
+		{
+			date: line.date,
+			source: { type: 'bank', id: line.id },
+			reference: line.description,
+			party: line.party
+		},
+		[
+			{ account: 'bank', amount: line.amount },
+			{ account: CONTRA[line.kind], amount: 0 - line.amount }
 		]
 	);
 	return made ? [made] : [];
 }
 
-const ORDER = { invoice: 0, cost: 1, payment: 2 } as const;
+/**
+ * Brings the bank to the balance the owner gave for the end of a day. What is booked up to
+ * that day is part of that balance already, so only the difference is booked.
+ */
+export function openingBookings(opening: LedgerOpening, bookings: readonly Booking[]): Booking[] {
+	let booked = 0;
+	for (const { date, lines } of bookings) {
+		if (date > opening.date) continue;
+		for (const line of lines) if (line.account === 'bank') booked += line.amount;
+	}
+	const made = booking(
+		{ date: opening.date, source: { type: 'opening', id: 1 }, reference: '', party: '' },
+		[
+			{ account: 'bank', amount: opening.amount - booked },
+			{ account: 'opening', amount: booked - opening.amount }
+		]
+	);
+	return made ? [made] : [];
+}
 
-/** All bookings, the oldest first. */
+const ORDER = { opening: 0, invoice: 1, cost: 2, payment: 3, bank: 4, depreciation: 5 } as const;
+
+/** All bookings, the oldest first. Depreciation is worked out up to `today`. */
 export function deriveBookings(
 	invoices: readonly LedgerInvoice[],
-	costs: readonly LedgerCost[]
+	costs: readonly LedgerCost[],
+	today = todayInTheNetherlands(),
+	bank: { lines?: readonly LedgerBankLine[]; opening?: LedgerOpening | null } = {}
 ): Booking[] {
-	return [...invoices.flatMap(invoiceBookings), ...costs.flatMap(costBookings)].sort(
+	const bookings = [
+		...invoices.flatMap(invoiceBookings),
+		...costs.flatMap((cost) => costBookings(cost, today)),
+		...(bank.lines ?? []).flatMap(bankBookings)
+	];
+	if (bank.opening) bookings.push(...openingBookings(bank.opening, bookings));
+	return bookings.sort(
 		(a, b) =>
 			a.date.localeCompare(b.date) ||
 			ORDER[a.source.type] - ORDER[b.source.type] ||

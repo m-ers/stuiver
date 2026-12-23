@@ -5,6 +5,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { VAT_PERIODS, VAT_SCHEMES } from '#lib/company.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
+	import { showOutcome } from '#lib/show-outcome.ts';
 	import { formatIban } from '#lib/validation.ts';
 	import type { PageProps } from './$types';
 
@@ -45,6 +46,7 @@
 		busy = true;
 		return async ({ update }) => {
 			await update({ reset: false });
+			await showOutcome();
 			busy = false;
 		};
 	})}
@@ -138,6 +140,7 @@
 		<Field
 			label={t.company.accountHolder}
 			name="accountHolder"
+			note={t.optional}
 			value={values.accountHolder}
 			error={errors.accountHolder}
 			autocomplete="off"
@@ -163,6 +166,7 @@
 		<Field
 			label={t.company.email}
 			name="email"
+			note={t.optional}
 			type="email"
 			value={values.email}
 			error={errors.email}
@@ -171,6 +175,7 @@
 		<Field
 			label={t.company.phone}
 			name="phone"
+			note={t.optional}
 			type="tel"
 			value={values.phone}
 			error={errors.phone}

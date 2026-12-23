@@ -12,6 +12,7 @@ import {
 	MAX_LINES,
 	openAmount,
 	outstandingOf,
+	owedBack,
 	parseSequence,
 	readInvoiceForm,
 	totalsOf,
@@ -115,8 +116,8 @@ const standing = (changes: Partial<InvoiceSummary> = {}): InvoiceSummary => ({
 	clientName: 'Bakkerij Jansen',
 	invoiceDate: '2026-03-01',
 	dueDate: '2026-03-15',
+	subtotal: 67_748,
 	total: 81_496,
-	paidOn: null,
 	paidAmount: 0,
 	isCreditNote: false,
 	creditedTotal: 0,
@@ -126,9 +127,9 @@ const standing = (changes: Partial<InvoiceSummary> = {}): InvoiceSummary => ({
 describe('invoiceState and openAmount', () => {
 	const today = '2026-03-10';
 
-	const paid = { paidOn: '2026-03-12', paidAmount: 81_496 };
+	const paid = { paidAmount: 81_496 };
 	// Paid while the invoice said € 771,38; it was raised to € 814,96 after that.
-	const paidLess = { paidOn: '2026-03-12', paidAmount: 77_138 };
+	const paidLess = { paidAmount: 77_138 };
 
 	const cases: [string, Partial<InvoiceSummary>, string, string, number][] = [
 		['a draft', { status: 'draft', number: null }, today, 'draft', 0],
@@ -143,18 +144,27 @@ describe('invoiceState and openAmount', () => {
 		['partly credited, overdue', { creditedTotal: -4358 }, '2026-03-16', 'late', 77_138],
 		['credited in full', { creditedTotal: -81_496 }, '2026-04-01', 'credited', 0],
 		['one cent short of a full credit', { creditedTotal: -81_495 }, today, 'open', 1],
-		['paid and then credited', { ...paid, creditedTotal: -81_496 }, today, 'paid', 0],
+		['paid and then credited', { ...paid, creditedTotal: -81_496 }, today, 'refund', 0],
+		['credited and paid back', { paidAmount: 0, creditedTotal: -81_496 }, today, 'credited', 0],
 		['partly credited and the rest paid', { ...paidLess, creditedTotal: -4358 }, today, 'paid', 0],
 		// € 814,96 − € 771,38 = € 43,58 is open again
 		['raised after it was paid, not due', paidLess, today, 'open', 4358],
 		['raised after it was paid, overdue', paidLess, '2026-03-16', 'late', 4358],
-		['lowered after it was paid', { ...paid, total: 4358 }, '2026-04-01', 'paid', 0],
+		['lowered after it was paid', { ...paid, total: 4358 }, '2026-04-01', 'refund', 0],
+		['paid twice', { paidAmount: 162_992 }, '2026-04-01', 'refund', 0],
 		['an issued credit note', { isCreditNote: true, total: -81_496 }, today, 'credit-note', 0]
 	];
 
 	it.each(cases)('%s', (_name, changes, day, state, open) => {
 		expect(invoiceState(standing(changes), day)).toBe(state);
 		expect(openAmount(standing(changes))).toBe(open);
+	});
+
+	it('say what has to go back to the client', () => {
+		expect(owedBack(standing(paid))).toBe(0);
+		expect(owedBack(standing({ ...paid, total: 4358 }))).toBe(77_138);
+		expect(owedBack(standing({ ...paid, creditedTotal: -4358 }))).toBe(4358);
+		expect(owedBack(standing({ creditedTotal: -81_496 }))).toBe(0);
 	});
 });
 
@@ -168,10 +178,10 @@ describe('outstandingOf', () => {
 			// Due on 1 March as well: € 100,00
 			standing({ dueDate: '2026-03-01', total: 10_000 }),
 			// Raised after € 771,38 was paid: € 43,58 is open again, and late
-			standing({ dueDate: '2026-03-01', paidOn: '2026-02-20', paidAmount: 77_138 }),
+			standing({ dueDate: '2026-03-01', paidAmount: 77_138 }),
 			// These four count for nothing.
 			standing({ status: 'draft', number: null }),
-			standing({ paidOn: '2026-03-02', paidAmount: 81_496, dueDate: '2026-03-01' }),
+			standing({ paidAmount: 81_496, dueDate: '2026-03-01' }),
 			standing({ creditedTotal: -81_496, dueDate: '2026-03-01' }),
 			standing({ isCreditNote: true, total: -81_496, dueDate: '2026-03-01' })
 		];
@@ -198,8 +208,7 @@ const draft = (changes: Partial<Invoice> = {}, lines: LineItem[] = [hours, books
 	seller: company,
 	buyer: client,
 	totals: totalsOf(lines, '2026-03-01'),
-	paidOn: null,
-	paidAmount: 0,
+	payments: [],
 	creditFor: null,
 	creditedBy: null,
 	...changes

@@ -10,12 +10,27 @@ const installations = [
 	{ name: 'foundation', port: 4173 },
 	{ name: 'invoices', port: 4174 },
 	{ name: 'costs', port: 4175 },
-	{ name: 'vat', port: 4176 }
+	{ name: 'vat', port: 4176 },
+	{ name: 'year', port: 4183 },
+	{ name: 'depreciation', port: 4182 },
+	// Its tests start a second Stuiver on the port after this one, to restore into.
+	{ name: 'export', port: 4179 },
+	{ name: 'copy', port: 4181 },
+	{ name: 'pocket-id', port: 4177 },
+	{ name: 'bank', port: 4184 }
 ];
 const origin = (port: number) => `http://localhost:${port}`;
 // Made once and handed on, because Playwright reads this file again in its workers.
 process.env.STUIVER_TEST_DATA ??= mkdtempSync(join(tmpdir(), 'stuiver-e2e-'));
 const data = process.env.STUIVER_TEST_DATA;
+// The fake provider that pocket-id.spec.ts starts.
+process.env.STUIVER_TEST_ISSUER = 'http://localhost:4178';
+const pocketId = {
+	OIDC_ISSUER: process.env.STUIVER_TEST_ISSUER,
+	OIDC_CLIENT_ID: 'stuiver',
+	OIDC_CLIENT_SECRET: 'test-secret',
+	OIDC_SUBJECT: 'owner-sub'
+};
 
 export default defineConfig({
 	testDir: 'tests/e2e',
@@ -36,7 +51,8 @@ export default defineConfig({
 			DATA_DIR: join(data, name),
 			PORT: String(port),
 			ORIGIN: origin(port),
-			BODY_SIZE_LIMIT: '12M'
+			BODY_SIZE_LIMIT: '12M',
+			...(name === 'pocket-id' && pocketId)
 		}
 	}))
 });

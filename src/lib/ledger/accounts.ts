@@ -13,9 +13,18 @@ export type ExpenseAccount = `expense-${CostCategory}`;
 const FIXED_ACCOUNTS = {
 	bank: 'asset',
 	receivable: 'asset',
+	// Purchases that are depreciated, at what is left of their cost.
+	'fixed-assets': 'asset',
 	'vat-input': 'asset',
-	// What the owner paid for the business with private money.
+	// What the owner paid for the business with private money, took out or put in.
 	private: 'equity',
+	// What was on the business account before Stuiver kept it.
+	opening: 'equity',
+	// Costs that are entered and that the bank shows as paid: from the day of the cost
+	// until the day of the payment.
+	payable: 'liability',
+	// VAT paid to the Belastingdienst, less what came back.
+	'vat-settled': 'liability',
 	'vat-sales-high': 'liability',
 	'vat-sales-low': 'liability',
 	'vat-reverse-charge': 'liability',
@@ -23,7 +32,8 @@ const FIXED_ACCOUNTS = {
 	'revenue-low': 'revenue',
 	'revenue-zero': 'revenue',
 	'revenue-reversed': 'revenue',
-	'revenue-untaxed': 'revenue'
+	'revenue-untaxed': 'revenue',
+	depreciation: 'expense'
 } as const satisfies Record<string, AccountKind>;
 
 export type FixedAccount = keyof typeof FIXED_ACCOUNTS;

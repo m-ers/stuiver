@@ -3,7 +3,10 @@ import type { TaxRules } from './types.ts';
 const BELASTINGDIENST = 'https://www.belastingdienst.nl/wps/wcm/connect';
 const READ = '2026-12-23';
 
-/** The tax figures of 2026, each read on the page of the Belastingdienst named with it. */
+/**
+ * The tax figures of 2026, each read on the page of the Belastingdienst named with it,
+ * except those of depreciation: see there.
+ */
 export const rules2026: TaxRules = {
 	year: 2026,
 	status: 'final',
@@ -15,7 +18,20 @@ export const rules2026: TaxRules = {
 		selfEmployedDeduction: 120_000,
 		hoursCriterion: 1225
 	},
+	// To be checked at the source: the two figures of depreciation were found through a
+	// search engine; the pages under `sources.depreciation` have not been read themselves.
+	depreciation: { threshold: 45_000, maxRateBasisPoints: 2000 },
 	sources: {
+		depreciation: [
+			{
+				title: 'Belastingdienst, Hoe berekent u het bedrag van de afschrijving',
+				url: `${BELASTINGDIENST}/bldcontentnl/belastingdienst/zakelijk/winst/inkomstenbelasting/inkomstenbelasting_voor_ondernemers/afschrijving/hoe_berekent_u_het_bedrag_van_de_afschrijving`
+			},
+			{
+				title: 'Ondernemersplein, Afschrijven',
+				url: 'https://ondernemersplein.overheid.nl/geldzaken-en-belastingen/aftrekposten-en-fiscale-regelingen/afschrijven/'
+			}
+		],
 		vatRates: {
 			title: 'Belastingdienst, Tarieven en vrijstellingen',
 			url: `${BELASTINGDIENST}/bldcontentnl/belastingdienst/zakelijk/btw/tarieven_en_vrijstellingen/tarieven_en_vrijstellingen`,

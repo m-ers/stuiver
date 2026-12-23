@@ -369,6 +369,7 @@ details.remove > form {
 
 /* Above a list: searching on the left, the choices on the right. */
 .list-tools {
+	position: relative;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 10px;
@@ -430,6 +431,16 @@ details.remove > form {
 .list-tools .pick {
 	flex: 0 1 auto;
 }
+/* On a phone the sorting and the period share one line. */
+@media (max-width: 599px) {
+	.list-tools .sort {
+		flex: 1 1 0;
+		min-width: 8rem;
+	}
+	.list-tools summary > svg:first-child {
+		display: none;
+	}
+}
 
 /* A word that says where something stands, such as "Betaald". The word carries the
    meaning; the dot in front only helps to find it in a column. */
@@ -471,6 +482,12 @@ details.remove > form {
 .badge.late {
 	--tone: var(--serious);
 	--wash: var(--serious-wash);
+}
+
+/* Money has to go back to the client: something for you to do. */
+.badge.refund {
+	--tone: var(--warn);
+	--wash: var(--warn-wash);
 }
 
 .badge.paid {

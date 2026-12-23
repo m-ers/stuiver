@@ -46,7 +46,12 @@
 					{period.state === 'none' ? '' : t.vat.due(formatDateShort(period.due, t.locale))}
 				</span>
 				<span><PeriodBadge state={period.state} /></span>
-				<span class="amount figures">{euros(period.total)}</span>
+				<span class="amount figures">
+					{#if period.state !== 'none'}
+						<span class="muted label">{period.total < 0 ? t.vat.toReceive : t.vat.toPay}</span>
+					{/if}
+					{euros(Math.abs(period.total))}
+				</span>
 			</a>
 		</li>
 	{/each}
@@ -87,6 +92,9 @@
 			min-width: 7rem;
 			text-align: right;
 		}
+	}
+	.label {
+		font-weight: 400;
 	}
 	.kor {
 		display: grid;

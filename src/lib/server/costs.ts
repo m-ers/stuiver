@@ -22,6 +22,8 @@ type CostRow = {
 	vat_amount: number;
 	deductible_vat: number;
 	paid_with: PaidWith;
+	useful_years: number | null;
+	residual_value: number;
 	receipt_name: string | null;
 	receipt_type: ReceiptType | null;
 	receipt_size: number | null;
@@ -30,6 +32,7 @@ type CostRow = {
 // The receipt itself is left out: lists and screens only need to know that there is one.
 const SELECT = `SELECT c.id, c.cost_date, c.supplier, c.description, c.category, c.total,
 		c.vat_kind, c.vat_amount, c.deductible_vat, c.paid_with,
+		c.useful_years, c.residual_value,
 		r.name AS receipt_name, r.type AS receipt_type, r.size AS receipt_size
 	FROM cost c LEFT JOIN cost_receipt r ON r.cost_id = c.id`;
 
@@ -44,6 +47,9 @@ const toCost = (row: CostRow): Cost => ({
 	vatAmount: row.vat_amount,
 	deductibleVat: row.deductible_vat,
 	paidWith: row.paid_with,
+	...(row.useful_years !== null && {
+		depreciation: { years: row.useful_years, residualValue: row.residual_value }
+	}),
 	receipt:
 		row.receipt_name === null
 			? null
@@ -104,7 +110,9 @@ const columns = (cost: CostDetails) => ({
 	vat: cost.vat,
 	vatAmount: cost.vatAmount,
 	deductibleVat: cost.deductibleVat,
-	paidWith: cost.paidWith
+	paidWith: cost.paidWith,
+	usefulYears: cost.depreciation?.years ?? null,
+	residualValue: cost.depreciation?.residualValue ?? 0
 });
 
 function storeReceipt(db: Database.Database, costId: number, receipt: NewReceipt, now: string) {
@@ -126,9 +134,11 @@ export function createCost(
 		const result = db
 			.prepare(
 				`INSERT INTO cost (cost_date, supplier, description, category, total, vat_kind,
-					vat_amount, deductible_vat, paid_with, created_at, updated_at)
+					vat_amount, deductible_vat, paid_with, useful_years,
+					residual_value, created_at, updated_at)
 				 VALUES (@date, @supplier, @description, @category, @total, @vat, @vatAmount,
-					@deductibleVat, @paidWith, @now, @now)`
+					@deductibleVat, @paidWith, @usefulYears,
+					@residualValue, @now, @now)`
 			)
 			.run({ ...columns(cost), now });
 		const id = Number(result.lastInsertRowid);
@@ -154,7 +164,8 @@ export function updateCost(
 				`UPDATE cost SET cost_date = @date, supplier = @supplier,
 					description = @description, category = @category, total = @total,
 					vat_kind = @vat, vat_amount = @vatAmount, deductible_vat = @deductibleVat,
-					paid_with = @paidWith,
+					paid_with = @paidWith, useful_years = @usefulYears,
+					residual_value = @residualValue,
 					updated_at = @now
 				 WHERE id = @id`
 			)
