@@ -7,6 +7,7 @@
 		COST_VAT_KINDS,
 		costVatChoices,
 		MAX_RECEIPT_BYTES,
+		PAID_WITH,
 		RECEIPT_TYPES,
 		isOwedHere,
 		vatOf,
@@ -239,6 +240,21 @@
 					<p class="error" id="{id}-category-error">{errors.category}</p>
 				{/if}
 				{#if notDeductible}<p class="muted">{t.costs.vatNotDeductible}</p>{/if}
+			</div>
+
+			<div class="field">
+				<label for="{id}-paid-with">{t.costs.paidWith}</label>
+				<select
+					id="{id}-paid-with"
+					name="paidWith"
+					value={values.paidWith}
+					aria-invalid={errors.paidWith ? 'true' : undefined}
+				>
+					{#each PAID_WITH as one (one)}
+						<option value={one}>{t.costs.paidWithChoices[one]}</option>
+					{/each}
+				</select>
+				{#if errors.paidWith}<p class="error">{errors.paidWith}</p>{/if}
 			</div>
 
 			<Field

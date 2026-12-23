@@ -117,6 +117,7 @@ describe('what a cost comes to', () => {
 		vat: 'high',
 		vatAmount: 2100,
 		deductibleVat: 2100,
+		paidWith: 'business',
 		...fields
 	});
 
@@ -172,7 +173,8 @@ describe('the form of a cost', () => {
 			total: 1210,
 			vat: 'high',
 			vatAmount: 210,
-			deductibleVat: 210
+			deductibleVat: 210,
+			paidWith: 'business'
 		});
 	});
 
@@ -218,7 +220,8 @@ describe('the form of a cost', () => {
 		expect(read({ vat: 'mixed', vatAmount: '1,50' }).cost).toMatchObject({
 			vat: 'mixed',
 			vatAmount: 150,
-			deductibleVat: 150
+			deductibleVat: 150,
+			paidWith: 'business'
 		});
 	});
 
@@ -242,7 +245,8 @@ describe('the form of a cost', () => {
 			category: 'office',
 			total: '1234,50',
 			vat: 'mixed',
-			vatAmount: '100,00'
+			vatAmount: '100,00',
+			paidWith: 'business'
 		});
 	});
 });

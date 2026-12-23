@@ -78,6 +78,10 @@
 					<dt>{t.costs.category}</dt>
 					<dd>{t.costs.categories[cost.category]}</dd>
 				</div>
+				<div>
+					<dt>{t.costs.paidWith}</dt>
+					<dd>{t.costs.paidWithChoices[cost.paidWith]}</dd>
+				</div>
 				{#if cost.description}
 					<div>
 						<dt>{t.costs.description}</dt>

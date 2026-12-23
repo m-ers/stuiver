@@ -6,6 +6,7 @@ import {
 	type CostCategory,
 	type CostDetails,
 	type CostVat,
+	type PaidWith,
 	type ReceiptType
 } from '../cost.ts';
 import type { IsoDate } from '../dates.ts';
@@ -20,6 +21,7 @@ type CostRow = {
 	vat_kind: CostVat;
 	vat_amount: number;
 	deductible_vat: number;
+	paid_with: PaidWith;
 	receipt_name: string | null;
 	receipt_type: ReceiptType | null;
 	receipt_size: number | null;
@@ -27,7 +29,7 @@ type CostRow = {
 
 // The receipt itself is left out: lists and screens only need to know that there is one.
 const SELECT = `SELECT c.id, c.cost_date, c.supplier, c.description, c.category, c.total,
-		c.vat_kind, c.vat_amount, c.deductible_vat,
+		c.vat_kind, c.vat_amount, c.deductible_vat, c.paid_with,
 		r.name AS receipt_name, r.type AS receipt_type, r.size AS receipt_size
 	FROM cost c LEFT JOIN cost_receipt r ON r.cost_id = c.id`;
 
@@ -41,6 +43,7 @@ const toCost = (row: CostRow): Cost => ({
 	vat: row.vat_kind,
 	vatAmount: row.vat_amount,
 	deductibleVat: row.deductible_vat,
+	paidWith: row.paid_with,
 	receipt:
 		row.receipt_name === null
 			? null
@@ -100,7 +103,8 @@ const columns = (cost: CostDetails) => ({
 	total: cost.total,
 	vat: cost.vat,
 	vatAmount: cost.vatAmount,
-	deductibleVat: cost.deductibleVat
+	deductibleVat: cost.deductibleVat,
+	paidWith: cost.paidWith
 });
 
 function storeReceipt(db: Database.Database, costId: number, receipt: NewReceipt, now: string) {
@@ -122,9 +126,9 @@ export function createCost(
 		const result = db
 			.prepare(
 				`INSERT INTO cost (cost_date, supplier, description, category, total, vat_kind,
-					vat_amount, deductible_vat, created_at, updated_at)
+					vat_amount, deductible_vat, paid_with, created_at, updated_at)
 				 VALUES (@date, @supplier, @description, @category, @total, @vat, @vatAmount,
-					@deductibleVat, @now, @now)`
+					@deductibleVat, @paidWith, @now, @now)`
 			)
 			.run({ ...columns(cost), now });
 		const id = Number(result.lastInsertRowid);
@@ -150,6 +154,7 @@ export function updateCost(
 				`UPDATE cost SET cost_date = @date, supplier = @supplier,
 					description = @description, category = @category, total = @total,
 					vat_kind = @vat, vat_amount = @vatAmount, deductible_vat = @deductibleVat,
+					paid_with = @paidWith,
 					updated_at = @now
 				 WHERE id = @id`
 			)

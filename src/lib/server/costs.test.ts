@@ -23,7 +23,8 @@ const paper: CostDetails = {
 	total: 1210,
 	vat: 'high',
 	vatAmount: 210,
-	deductibleVat: 210
+	deductibleVat: 210,
+	paidWith: 'business'
 };
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);

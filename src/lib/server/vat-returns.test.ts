@@ -59,6 +59,7 @@ function setup(vatScheme: 'standard' | 'kor' = 'standard') {
 				vat: 'high',
 				vatAmount: 2100,
 				deductibleVat: 2100,
+				paidWith: 'business',
 				...fields
 			},
 			null
