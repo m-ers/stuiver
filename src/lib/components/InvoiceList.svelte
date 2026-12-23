@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { ArrowDown, ArrowUp } from '@lucide/svelte';
 	import { formatDateShort, type IsoDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
+	import type { SortDirection, SortKey } from '#lib/invoice-list.ts';
 	import { invoiceState, type InvoiceSummary } from '#lib/invoice.ts';
 	import { formatMoney } from '#lib/money.ts';
 	import StateBadge from './StateBadge.svelte';
@@ -11,23 +13,56 @@
 		today: IsoDate;
 		/** Leave the client's name out where every invoice is of the same client. */
 		showClient?: boolean;
+		/** Makes the heads of the columns sort the list: what it is sorted by, and where a
+		    click on a head leads. */
+		sort?: { key: SortKey | null; direction: SortDirection; href: (key: SortKey) => string };
 	};
-	let { invoices, today, showClient = true }: Props = $props();
+	let { invoices, today, showClient = true, sort }: Props = $props();
 	const t = $derived(pageTexts());
 	const c = $derived(t.invoices.columns);
+	/** The class of each column, shared by its head and its cells. */
+	const heads: Record<SortKey, string> = {
+		number: 'number',
+		client: 'client',
+		date: 'date',
+		due: 'due',
+		amount: 'amount'
+	};
 </script>
 
 <!-- With room to spare this is a table with a head; on a phone each invoice is a block of
      two lines. The rows stay links either way. -->
 <div class={['list', { own: !showClient }]}>
 	<div class="table">
-		<div class="head" aria-hidden="true">
-			<span class="number">{c.number}</span>
-			<span class="client">{c.client}</span>
-			<span class="date">{c.date}</span>
-			<span class="due">{c.due}</span>
+		{#snippet head(key: SortKey)}
+			{#if sort}
+				<a
+					class={[heads[key], { sorted: sort.key === key }]}
+					href={sort.href(key)}
+					title={t.invoices.sortOn(c[key])}
+					data-sveltekit-reset="false"
+				>
+					{c[key]}
+					{#if sort.key === key}
+						{#if sort.direction === 'asc'}
+							<ArrowUp size={14} aria-label={t.invoices.ascending} />
+						{:else}
+							<ArrowDown size={14} aria-label={t.invoices.descending} />
+						{/if}
+					{/if}
+				</a>
+			{:else}
+				<span class={heads[key]}>{c[key]}</span>
+			{/if}
+		{/snippet}
+		<!-- The rows name their own parts, so the head is only read out where it sorts. -->
+		<div class="head" aria-hidden={sort ? undefined : 'true'}>
+			{@render head('number')}
+			{@render head('client')}
+			{@render head('date')}
+			{@render head('due')}
 			<span class="state">{c.state}</span>
-			<span class="amount">{c.amount}</span>
+			{@render head('amount')}
 		</div>
 		<ul>
 			{#each invoices as invoice (invoice.id)}
@@ -74,7 +109,7 @@
 	.head {
 		display: none;
 	}
-	a {
+	li a {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		grid-template-areas:
@@ -86,10 +121,10 @@
 		color: var(--ink);
 		text-decoration: none;
 	}
-	a:hover {
+	li a:hover {
 		background: color-mix(in srgb, var(--paper) 60%, var(--surface));
 	}
-	a:focus-visible {
+	li a:focus-visible {
 		outline-offset: -2px;
 	}
 	.number {
@@ -129,13 +164,13 @@
 		.head,
 		ul,
 		li,
-		a {
+		li a {
 			display: grid;
 			grid-template-columns: subgrid;
 			grid-column: 1 / -1;
 		}
 		.head,
-		a {
+		li a {
 			padding: 0 20px;
 			align-items: center;
 		}
@@ -146,7 +181,7 @@
 			font-size: 0.875rem;
 			font-weight: 600;
 		}
-		a {
+		li a {
 			grid-template-areas: none;
 			/* The same as the table, or the cells would not stand under their heads. */
 			gap: 0 32px;
@@ -197,6 +232,21 @@
 			color: inherit;
 			font-size: inherit;
 			font-weight: inherit;
+		}
+		.head a {
+			display: inline-flex;
+			align-items: center;
+			gap: 4px;
+			align-self: stretch;
+			color: inherit;
+			text-decoration: none;
+		}
+		.head a:hover,
+		.head a.sorted {
+			color: var(--ink);
+		}
+		.head a.amount {
+			justify-content: flex-end;
 		}
 		/* The comma only joins client and date while they share a line. */
 		.comma {
