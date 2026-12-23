@@ -1,0 +1,584 @@
+import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+
+// One installation in which a small business sends its first invoices. The tests
+// depend on each other's result, so they run in order and stop at the first failure.
+test.describe.configure({ mode: 'serial' });
+
+const password = 'correct paard batterij';
+const client = 'Bakkerij De Korenbloem B.V.';
+
+// Invoices are dated today, as the form does by itself, so their numbers are of this year.
+const now = new Date();
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(now);
+const todayInWords = new Intl.DateTimeFormat('nl-NL', {
+	dateStyle: 'long',
+	timeZone: 'Europe/Amsterdam'
+}).format(now);
+const year = Number(today.slice(0, 4));
+/** The invoice number of this year with that number after the year: "2026-0037". */
+const number = (sequence: number) => `${year}-${String(sequence).padStart(4, '0')}`;
+const row = (page: Page, sequence: number) =>
+	page.getByRole('link', { name: new RegExp(number(sequence)) });
+/** The row of a draft in a list; the comma keeps the "Concepten" filter out. */
+const draftRow = (page: Page) => page.getByRole('link', { name: /Concept,/ });
+/** Opens an invoice from a list and waits until its own screen is there. */
+async function open(page: Page, link: Locator) {
+	await link.click();
+	await page.waitForURL(/\/invoices\/\d+$/);
+}
+
+async function signIn(page: Page, path = '/') {
+	await page.goto('/login');
+	await page.getByLabel('Wachtwoord').fill(password);
+	await page.getByRole('button', { name: 'Inloggen' }).click();
+	await expect(page.getByRole('navigation', { name: 'Hoofdmenu' })).toBeVisible();
+	if (path !== '/') await page.goto(path);
+}
+
+const pathOf = (page: Page) => new URL(page.url()).pathname;
+const line = (page: Page, n: number) => page.getByRole('listitem', { name: `Regel ${n}` });
+const price = (item: Locator) => item.getByLabel('Prijs');
+const vat = (item: Locator) => item.getByLabel('Btw', { exact: true });
+const save = (page: Page) => page.getByRole('button', { name: 'Opslaan' }).click();
+const issue = (page: Page) => page.getByRole('button', { name: 'Factuur aanmaken' }).click();
+const paper = (page: Page) => page.getByRole('article');
+
+/** Fills a line of the invoice form; what is left out keeps its value. */
+async function fillLine(
+	page: Page,
+	n: number,
+	values: { description?: string; quantity?: string; price?: string; vat?: string }
+) {
+	const item = line(page, n);
+	if (values.description !== undefined) {
+		await item.getByLabel('Omschrijving').fill(values.description);
+	}
+	if (values.quantity !== undefined) await item.getByLabel('Aantal').fill(values.quantity);
+	if (values.price !== undefined) await price(item).fill(values.price);
+	if (values.vat !== undefined) await vat(item).selectOption({ label: values.vat });
+}
+
+/** Starts a new invoice for the client, dated today. */
+async function newInvoice(page: Page) {
+	await page.goto('/invoices/new');
+	await page.getByLabel('Klant').selectOption({ label: client });
+	await expect(page.getByLabel('Factuurdatum')).toHaveValue(today);
+}
+
+test('a new installation: account and business details', async ({ page }) => {
+	await page.goto('/');
+	await page.getByLabel('Naam', { exact: true }).fill('Sam');
+	await page.getByLabel('Wachtwoord', { exact: true }).fill(password);
+	await page.getByLabel('Wachtwoord herhalen').fill(password);
+	await page.getByRole('button', { name: 'Account aanmaken' }).click();
+	await expect(page.getByText('Nog geen facturen of kosten.')).toBeVisible();
+
+	await page.goto('/settings/company');
+	await page.getByLabel('Bedrijfsnaam').fill('Jansen Ontwerp');
+	await page.getByLabel('Straat en huisnummer').fill('Kerkstraat 12');
+	await page.getByLabel('Postcode').fill('3511 AB');
+	await page.getByLabel('Plaats').fill('Utrecht');
+	await page.getByLabel('KvK-nummer').fill('12345678');
+	await page.getByLabel('Btw-identificatienummer').fill('NL001234567B01');
+	await page.getByLabel('IBAN').fill('NL91ABNA0417164300');
+	await save(page);
+	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
+});
+
+test('nothing about clients or invoices can be seen without signing in', async ({ page }) => {
+	for (const path of [
+		'/invoices',
+		'/invoices/new',
+		'/invoices/1',
+		'/invoices/1/edit',
+		'/invoices/1/pdf',
+		'/clients',
+		'/settings/invoice-number'
+	]) {
+		await page.goto(path);
+		expect(pathOf(page), path).toBe('/login');
+	}
+});
+
+test('the first invoice starts with making a client', async ({ page }) => {
+	await signIn(page, '/invoices');
+	await expect(page.getByText('Nog geen facturen.')).toBeVisible();
+	await page.getByRole('link', { name: 'Nieuwe factuur' }).click();
+	await expect(page.getByText('Maak eerst een klant aan.')).toBeVisible();
+	await page.getByRole('link', { name: 'Nieuwe klant' }).click();
+
+	// A client needs a name; the rest is checked and tidied.
+	await page.getByLabel('Postcode').fill('3811cd');
+	await page.getByLabel('KvK-nummer').fill('12');
+	await save(page);
+	await expect(page.getByText('Vul een naam in.')).toBeVisible();
+	await expect(page.getByLabel('KvK-nummer')).toHaveAttribute('aria-invalid', 'true');
+	await page.getByLabel('Naam', { exact: true }).fill(client);
+	await page.getByLabel('Contactpersoon').fill('Fatima El Amrani');
+	await page.getByLabel('KvK-nummer').fill('');
+	await save(page);
+
+	// Straight on to the invoice this was for, with the new client chosen.
+	await expect(page.getByRole('heading', { name: 'Nieuwe factuur' })).toBeVisible();
+	await expect(page.getByLabel('Klant').locator('option:checked')).toHaveText(client);
+});
+
+test('the form adds up while typing and says what is wrong on the right line', async ({ page }) => {
+	await signIn(page);
+	await newInvoice(page);
+	await fillLine(page, 1, { description: 'Ontwerp huisstijl', price: '1250' });
+	await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+	await expect(line(page, 2).getByLabel('Omschrijving')).toBeFocused();
+	await fillLine(page, 2, {
+		description: 'Uren website',
+		quantity: '7,5',
+		price: '85,00'
+	});
+	await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+	await fillLine(page, 3, {
+		description: 'Vakboek typografie',
+		quantity: '2',
+		price: '19,99',
+		vat: '9%'
+	});
+
+	// 21% of € 1.887,50 is € 396,38 and 9% of € 39,98 is € 3,60.
+	const totals = page.locator('dl.totals');
+	await expect(line(page, 2)).toContainText('€ 637,50');
+	await expect(totals).toContainText('Subtotaal € 1.927,48');
+	await expect(totals).toContainText('21% btw over € 1.887,50 € 396,38');
+	await expect(totals).toContainText('9% btw over € 39,98 € 3,60');
+	await expect(totals).toContainText('Totaal € 2.327,46');
+
+	// A mistake on the second line is reported there, and nothing that was typed is lost.
+	await fillLine(page, 2, { price: 'veel' });
+	await save(page);
+	await expect(page.getByText('Controleer de gemarkeerde velden.')).toBeVisible();
+	await expect(line(page, 2).getByText('Vul een bedrag in, bijvoorbeeld 85,00.')).toBeVisible();
+	await expect(line(page, 1).getByRole('paragraph').filter({ hasText: 'Vul' })).toHaveCount(0);
+	await expect(price(line(page, 2))).toHaveValue('veel');
+	await expect(line(page, 3).getByLabel('Omschrijving')).toHaveValue('Vakboek typografie');
+	await expect(vat(line(page, 3)).locator('option:checked')).toHaveText('9%');
+
+	// A line can be taken away again: the third one moves up.
+	await page.getByRole('button', { name: 'Regel 2 verwijderen' }).click();
+	await expect(line(page, 2).getByLabel('Omschrijving')).toHaveValue('Vakboek typografie');
+	await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+	await fillLine(page, 3, { description: 'Uren website', quantity: '7,5', price: '85' });
+	await save(page);
+
+	await expect(page.getByRole('heading', { level: 1, name: 'Conceptfactuur' })).toBeVisible();
+	await expect(paper(page)).toContainText('Concept');
+	await expect(paper(page)).toContainText('€ 2.327,46');
+});
+
+test('a draft cannot be issued while details of the client are missing', async ({ page }) => {
+	await signIn(page, '/invoices');
+	await open(page, draftRow(page));
+	await expect(page.getByText('Deze factuur kan nog niet worden aangemaakt.')).toBeVisible();
+	await expect(
+		page.getByText('De gegevens van de klant zijn niet compleet. Ontbreekt: adres en plaats.')
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Factuur aanmaken' })).toHaveCount(0);
+
+	await page.getByRole('link', { name: 'Klant wijzigen' }).click();
+	await page.getByLabel('Straat en huisnummer').fill('Molenweg 4');
+	await page.getByLabel('Plaats').fill('Amersfoort');
+	await save(page);
+	await expect(page.getByRole('heading', { level: 1, name: client })).toBeVisible();
+	// The draft follows the client: it shows the address right away.
+	await open(page, page.getByRole('link', { name: /^Concept/ }));
+	await expect(paper(page)).toContainText('Molenweg 4');
+	await expect(page.getByRole('button', { name: 'Factuur aanmaken' })).toBeVisible();
+});
+
+test('the number an invoice gets can be set before the first one of the year', async ({ page }) => {
+	await signIn(page, '/invoices');
+	await open(page, draftRow(page));
+	const invoicePath = pathOf(page);
+	// A number cannot be taken back, so before the first invoice of the year the screen
+	// says where the numbers start.
+	await expect(
+		page.getByText(`Het eerste factuurnummer van dit jaar wordt ${number(1)}.`)
+	).toBeVisible();
+
+	await page.getByRole('link', { name: 'Ander nummer instellen' }).click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Volgend factuurnummer' })
+	).toBeVisible();
+	await expect(page.getByText(`Nog geen facturen in ${year}.`)).toBeVisible();
+	const next = page.getByLabel('Volgend factuurnummer');
+	await expect(next).toHaveValue('0001');
+	await next.fill('0');
+	await save(page);
+	await expect(page.getByText('Vul een nummer in van 1 tot en met 999999.')).toBeVisible();
+	await next.fill('37');
+	await save(page);
+	await expect(
+		page.getByText(`Opgeslagen. De volgende factuur krijgt nummer ${number(37)}.`)
+	).toBeVisible();
+	await expect(next).toHaveValue('0037');
+
+	// Issuing gives the invoice its number.
+	await page.goto(invoicePath);
+	await expect(
+		page.getByText(`Het eerste factuurnummer van dit jaar wordt ${number(37)}.`)
+	).toBeVisible();
+	await issue(page);
+	await expect(page.getByText(`Factuur ${number(37)} is aangemaakt.`)).toBeVisible();
+	await expect(
+		page.getByRole('heading', { level: 1, name: `Factuur ${number(37)}` })
+	).toBeVisible();
+	await expect(paper(page)).toContainText(`onder vermelding van factuurnummer ${number(37)}`);
+
+	// The PDF has a name that says what it is, and is the same file every time.
+	const firstTime = await page.request.get(`${invoicePath}/pdf`);
+	expect(firstTime.headers()['content-type']).toBe('application/pdf');
+	expect(firstTime.headers()['content-disposition']).toContain(
+		`filename="Factuur ${number(37)}.pdf"`
+	);
+	const file = await firstTime.body();
+	expect(file.subarray(0, 5).toString()).toBe('%PDF-');
+	const secondTime = await (await page.request.get(`${invoicePath}/pdf`)).body();
+	expect(secondTime.equals(file)).toBe(true);
+});
+
+test('an invoice can still be changed after it was issued, with a warning', async ({ page }) => {
+	await signIn(page, '/invoices');
+	await open(page, row(page, 37));
+	const invoicePath = pathOf(page);
+	const before = await (await page.request.get(`${invoicePath}/pdf`)).body();
+
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: `Factuur ${number(37)} wijzigen` })
+	).toBeVisible();
+	await expect(page.getByText(/^Deze factuur is al aangemaakt\./)).toBeVisible();
+
+	// The number is of this year, so the date stays in this year.
+	await page.getByLabel('Factuurdatum').fill(`${year + 1}-01-02`);
+	await save(page);
+	await expect(page.getByLabel('Factuurdatum')).toHaveAttribute('aria-invalid', 'true');
+	await expect(
+		page.getByText(new RegExp(`Kies een datum in ${year}\\.|Werk Stuiver bij`))
+	).toBeVisible();
+
+	await page.getByLabel('Factuurdatum').fill(today);
+	await page.getByLabel('Referentie').fill('PO-4471');
+	await save(page);
+	await expect(page.getByText('De wijzigingen zijn opgeslagen.')).toBeVisible();
+	// The same invoice with the same number, and a new PDF that is kept again.
+	await expect(
+		page.getByRole('heading', { level: 1, name: `Factuur ${number(37)}` })
+	).toBeVisible();
+	await expect(paper(page)).toContainText('PO-4471');
+	await expect(paper(page)).toContainText('€ 2.327,46');
+	const after = await (await page.request.get(`${invoicePath}/pdf`)).body();
+	expect(after.equals(before)).toBe(false);
+	const again = await (await page.request.get(`${invoicePath}/pdf`)).body();
+	expect(again.equals(after)).toBe(true);
+
+	// The invoice as it was before the change is kept: it may have been sent like that.
+	await page.getByText('Eerdere versies').click();
+	const earlier = await page.getByRole('link', { name: /^Pdf van / }).getAttribute('href');
+	const kept = await page.request.get(earlier!);
+	expect(kept.headers()['content-disposition']).toContain(
+		`filename="Factuur ${number(37)} (eerdere versie).pdf"`
+	);
+	expect((await kept.body()).equals(before)).toBe(true);
+	expect((await page.request.get(`${invoicePath}/pdf?revision=99`)).status()).toBe(404);
+});
+
+test('after that the numbers simply count on', async ({ page }) => {
+	await signIn(page);
+	await newInvoice(page);
+	await fillLine(page, 1, { description: 'Onderhoud website', price: '95' });
+	await save(page);
+	// After the first invoice of the year nothing is said about numbers any more.
+	await expect(page.getByRole('button', { name: 'Factuur aanmaken' })).toBeVisible();
+	await expect(page.getByText(/eerste factuurnummer/)).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Ander nummer instellen' })).toHaveCount(0);
+	await issue(page);
+	// € 95,00 plus 21% is € 114,95.
+	await expect(page.getByText(`Factuur ${number(38)} is aangemaakt.`)).toBeVisible();
+	await expect(page.getByText('Nog te betalen: € 114,95')).toBeVisible();
+
+	// A number that was used cannot be given out again.
+	await page.goto('/settings');
+	await page.getByRole('link', { name: `Volgend factuurnummer ${number(39)}` }).click();
+	await expect(page.getByText(`Laatst gebruikt: ${number(38)}.`)).toBeVisible();
+	await page.getByLabel('Volgend factuurnummer').fill('38');
+	await save(page);
+	await expect(
+		page.getByText(`Kies een nummer na ${number(38)}, het laatste nummer dat is gebruikt.`)
+	).toBeVisible();
+
+	// A draft can be thrown away without leaving a gap in the numbers.
+	await newInvoice(page);
+	await fillLine(page, 1, { description: 'Vergissing', price: '1' });
+	await save(page);
+	await page.getByText('Concept verwijderen').click();
+	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
+	await expect(page.getByText('Vergissing')).toHaveCount(0);
+	// An issued invoice is no draft any more: removing it has a warning of its own.
+	await open(page, row(page, 38));
+	await expect(page.getByText('Concept verwijderen')).toHaveCount(0);
+	await expect(page.getByText('Factuur verwijderen')).toBeVisible();
+});
+
+test('an invoice is marked as paid, and that can be undone', async ({ page }) => {
+	await signIn(page, '/invoices');
+	// € 2.327,46 and € 114,95 are waiting to be paid.
+	await expect(page.getByText('€ 2.442,41')).toBeVisible();
+	await open(page, row(page, 38));
+
+	await page.getByLabel('Betaald op').fill('2999-01-01');
+	await page.getByRole('button', { name: 'Markeer als betaald' }).click();
+	await expect(page.getByText('Deze datum ligt in de toekomst.')).toBeVisible();
+	await page.getByLabel('Betaald op').fill(`${year - 2}-01-01`);
+	await page.getByRole('button', { name: 'Markeer als betaald' }).click();
+	await expect(
+		page.getByText('Deze datum ligt meer dan een jaar voor de factuurdatum.')
+	).toBeVisible();
+
+	await page.getByLabel('Betaald op').fill(today);
+	await page.getByRole('button', { name: 'Markeer als betaald' }).click();
+	await expect(page.getByText(`Betaald op ${todayInWords}`)).toBeVisible();
+	await expect(page.locator('.badge')).toHaveText('Betaald');
+
+	await page.goto('/invoices?show=paid');
+	await expect(row(page, 38)).toBeVisible();
+	await expect(row(page, 37)).toHaveCount(0);
+	await expect(page.getByText('€ 2.327,46').first()).toBeVisible();
+
+	await open(page, row(page, 38));
+	await page.getByRole('button', { name: 'Betaling ongedaan maken' }).click();
+	await expect(page.getByText('Nog te betalen: € 114,95')).toBeVisible();
+});
+
+test('a credit note takes an invoice back and gets the next number', async ({ page }) => {
+	await signIn(page, '/invoices');
+	await open(page, row(page, 38));
+	const invoicePath = pathOf(page);
+	await page.getByRole('button', { name: 'Creditfactuur maken' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Conceptcreditfactuur' })).toBeVisible();
+	await expect(paper(page)).toContainText('€ -114,95');
+
+	// Asking again leads to the same draft: an invoice has one credit note.
+	await page.goto(invoicePath);
+	await expect(page.getByText('Er staat een creditfactuur in concept klaar.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Creditfactuur maken' })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Concept bekijken' }).click();
+
+	// It takes back the whole invoice by itself, and stays with the client of the invoice.
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Creditfactuur wijzigen' })
+	).toBeVisible();
+	await expect(page.getByLabel('Klant')).toHaveCount(0);
+	await expect(line(page, 1).getByLabel('Aantal')).toHaveValue('-1');
+	await save(page);
+	await page.getByRole('button', { name: 'Creditfactuur aanmaken' }).click();
+	await expect(page.getByText(`Creditfactuur ${number(39)} is aangemaakt.`)).toBeVisible();
+	await expect(paper(page)).toContainText(
+		`Creditfactuur bij factuur ${number(38)} van ${todayInWords}.`
+	);
+
+	await page.goto(invoicePath);
+	await expect(page.locator('.badge')).toHaveText('Gecrediteerd');
+	await expect(page.getByText(`Gecrediteerd met creditfactuur ${number(39)}.`)).toBeVisible();
+	// The credit note counts on what the invoice says, so the invoice stays as it is.
+	await expect(page.getByRole('link', { name: 'Wijzigen' })).toHaveCount(0);
+	await page.goto(`${invoicePath}/edit`);
+	expect(pathOf(page)).toBe(invoicePath);
+	// Only the first invoice is still waiting to be paid.
+	await page.goto('/');
+	await expect(page.getByText('€ 2.327,46').first()).toBeVisible();
+	await expect(page.getByText('€ 2.442,41')).toHaveCount(0);
+});
+
+test('a client with invoices stays; one without can be removed', async ({ page }) => {
+	await signIn(page, '/clients');
+	await page.getByRole('link', { name: new RegExp(client.slice(0, 20)) }).click();
+	await expect(row(page, 37)).toBeVisible();
+	await expect(page.getByText('Klant verwijderen')).toHaveCount(0);
+
+	await page.goto('/clients/new');
+	await page.getByLabel('Naam', { exact: true }).fill('Tijdelijke klant');
+	await save(page);
+	await page.getByText('Klant verwijderen').click();
+	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Klanten' })).toBeVisible();
+	await expect(page.getByText('Tijdelijke klant')).toHaveCount(0);
+});
+
+test('in the small-business scheme an invoice shows no VAT and says why', async ({ page }) => {
+	await signIn(page, '/settings/company');
+	await page.getByRole('radio', { name: /^Kleineondernemersregeling/ }).check();
+	await save(page);
+	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
+
+	await newInvoice(page);
+	await expect(vat(line(page, 1))).toHaveCount(0);
+	await fillLine(page, 1, { description: 'Logo', price: '500' });
+	await expect(page.locator('dl.totals')).toHaveText(/^\s*Totaal\s*€\s500,00\s*$/);
+	await save(page);
+	await expect(paper(page)).toContainText(
+		'Vrijgesteld van btw op grond van de kleineondernemersregeling.'
+	);
+	await expect(paper(page)).not.toContainText('Subtotaal');
+
+	// Over € 20.000 in a year the scheme ends: the draft warns before it is issued.
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await fillLine(page, 1, { price: '20001' });
+	await save(page);
+	await expect(
+		page.getByText(/Met deze factuur kom je dit jaar boven €\s20\.000,00 omzet\./)
+	).toBeVisible();
+
+	// The invoice that was issued before the change keeps its VAT, also when it is changed.
+	await page.goto('/invoices?show=open');
+	await open(page, row(page, 37));
+	await expect(paper(page)).toContainText('21% btw over € 1.887,50');
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(vat(line(page, 1)).locator('option:checked')).toHaveText('21%');
+	await save(page);
+	await expect(page.getByText('De wijzigingen zijn opgeslagen.')).toBeVisible();
+	await expect(paper(page)).toContainText('21% btw over € 1.887,50');
+});
+
+test('a screen that was left open cannot overwrite a newer invoice', async ({ page, context }) => {
+	await signIn(page, '/invoices');
+	await open(page, draftRow(page));
+	const invoicePath = pathOf(page);
+
+	// The same draft is changed in another window.
+	const other = await context.newPage();
+	await other.goto(`${invoicePath}/edit`);
+	await fillLine(other, 1, { description: 'Logo en huisstijl' });
+	await save(other);
+	await expect(paper(other)).toContainText('Logo en huisstijl');
+
+	// The first window still shows the old draft: issuing it is held back.
+	await issue(page);
+	await expect(
+		page.getByText('Deze factuur is intussen gewijzigd en nog niet aangemaakt.', { exact: false })
+	).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Conceptfactuur' })).toBeVisible();
+	await expect(paper(page)).toContainText('Logo en huisstijl');
+
+	// And a form that was filled in for the old draft is not saved over the new one.
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Factuur wijzigen' })).toBeVisible();
+	await other.goto(`${invoicePath}/edit`);
+	await fillLine(other, 1, { price: '750' });
+	await save(other);
+	await expect(paper(other)).toContainText('€ 750,00');
+	await fillLine(page, 1, { description: 'Iets heel anders' });
+	await save(page);
+	await expect(page.getByText(/^Deze factuur is intussen gewijzigd, /)).toBeVisible();
+	// What was typed is still there, and the way on is one tap away.
+	await expect(line(page, 1).getByLabel('Omschrijving')).toHaveValue('Iets heel anders');
+	await page.getByRole('link', { name: 'Factuur opnieuw openen' }).click();
+	await expect(paper(page)).toContainText('Logo en huisstijl');
+	await expect(paper(page)).toContainText('€ 750,00');
+	await other.close();
+});
+
+test('an issued invoice can be removed, after a warning', async ({ page }) => {
+	await signIn(page);
+	await newInvoice(page);
+	await fillLine(page, 1, { description: 'Toch niet nodig', price: '10' });
+	await save(page);
+	await issue(page);
+	const heading = page.getByRole('heading', { level: 1, name: /^Factuur \d{4}-\d{4}$/ });
+	const made = (await heading.innerText()).replace('Factuur ', '');
+
+	// The question says what goes, and nothing happens before the answer.
+	await page.getByText('Factuur verwijderen').click();
+	await expect(
+		page.getByText(`Weet je zeker dat je factuur ${made} wilt verwijderen?`, { exact: false })
+	).toBeVisible();
+	await expect(page.getByText(/Verstuurde facturen moet je 7 jaar bewaren/)).toBeVisible();
+	// It is the last invoice of the year, so its number is simply given out again.
+	await expect(page.getByText(/Er ontbreekt daarna een nummer/)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
+	await expect(page.getByRole('link', { name: new RegExp(made) })).toHaveCount(0);
+	await expect(page.getByText('Toch niet nodig')).toHaveCount(0);
+	await page.goto('/settings');
+	await expect(page.getByRole('link', { name: `Volgend factuurnummer ${made}` })).toBeVisible();
+
+	// Removing an earlier invoice would leave a gap in the numbers: the question says so.
+	await page.goto('/invoices');
+	await open(page, row(page, 37));
+	await page.getByText('Factuur verwijderen').click();
+	await expect(page.getByText(/Er ontbreekt daarna een nummer/)).toBeVisible();
+
+	// An invoice with a credit note stays as long as the credit note is there.
+	await page.goto('/invoices');
+	await open(page, row(page, 38));
+	await expect(page.getByText('Factuur verwijderen')).toHaveCount(0);
+	await page.goto('/invoices');
+	await open(page, row(page, 39));
+	await expect(page.getByText('Creditfactuur verwijderen')).toBeVisible();
+});
+
+test('a save that does not reach the server keeps what was typed', async ({ page }) => {
+	await signIn(page);
+	await newInvoice(page);
+	await fillLine(page, 1, { description: 'Tekst die niet weg mag', price: '10' });
+
+	// The connection drops, as on a train.
+	await page.route('**/invoices/new**', (route) =>
+		route.request().method() === 'POST' ? route.abort() : route.continue()
+	);
+	await save(page);
+	await expect(page.getByRole('alert')).toHaveText(
+		'Opslaan is niet gelukt. Controleer je verbinding en probeer het opnieuw.'
+	);
+	await expect(line(page, 1).getByLabel('Omschrijving')).toHaveValue('Tekst die niet weg mag');
+
+	// With the connection back, trying again saves it.
+	await page.unroute('**/invoices/new**');
+	await save(page);
+	await expect(paper(page)).toContainText('Tekst die niet weg mag');
+	await page.getByText('Concept verwijderen').click();
+	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
+});
+
+test('on a small phone nothing sticks out sideways', async ({ browser }) => {
+	const context = await browser.newContext({
+		...devices['iPhone SE'],
+		viewport: { width: 320, height: 568 },
+		locale: 'nl-NL'
+	});
+	const page = await context.newPage();
+	await signIn(page);
+	const paths = [
+		'/',
+		'/invoices',
+		'/invoices/new',
+		'/clients',
+		'/clients/new',
+		'/settings/invoice-number'
+	];
+	await page.goto('/invoices');
+	for (const link of await page
+		.getByRole('link', { name: new RegExp(`${number(37)}|Concept,`) })
+		.all()) {
+		const path = (await link.getAttribute('href'))!;
+		paths.push(path, `${path}/edit`);
+	}
+	expect(paths.length).toBeGreaterThan(9);
+	for (const path of paths) {
+		await page.goto(path);
+		const sideways = await page.evaluate(
+			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+		);
+		expect(sideways, path).toBe(0);
+	}
+	await context.close();
+});

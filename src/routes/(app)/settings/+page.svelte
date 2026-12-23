@@ -103,6 +103,13 @@
 		</a>
 	</li>
 	<li>
+		<a href="/settings/invoice-number">
+			<span>{t.settings.nextInvoiceNumber}</span>
+			<span class="value figures">{data.nextInvoiceNumber}</span>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+		</a>
+	</li>
+	<li>
 		<a href="/settings/password">
 			<span>{t.settings.changePassword}</span>
 			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
@@ -168,42 +175,6 @@
 		}
 	}
 
-	.rows {
-		list-style: none;
-		margin: 0;
-		padding: 0 20px;
-	}
-	.rows a {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		min-height: 56px;
-		color: var(--ink);
-		font-weight: 600;
-		text-decoration: none;
-	}
-	.rows li + li {
-		border-top: 1px solid var(--rule);
-	}
-	.rows .value {
-		margin-left: auto;
-		color: var(--muted);
-		font-weight: 400;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.rows svg {
-		flex: none;
-		width: 22px;
-		height: 22px;
-		fill: none;
-		stroke: var(--muted);
-		stroke-width: 1.8;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
 	.version {
 		font-size: 0.875rem;
 	}

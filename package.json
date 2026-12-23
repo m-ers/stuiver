@@ -30,6 +30,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.4.0",
 		"@types/better-sqlite3": "^9.6.0",
 		"@types/node": "^22.20.8",
+		"@types/pdfkit": "^0.17.7",
 		"prettier": "^3.10.3",
 		"prettier-plugin-svelte": "^4.2.0",
 		"svelte": "^5.63.0",
@@ -39,6 +40,8 @@
 		"vitest": "^5.1.2"
 	},
 	"dependencies": {
-		"better-sqlite3": "^13.2.0"
+		"better-sqlite3": "^13.2.0",
+		"fontkit": "^3.1.1",
+		"pdfkit": "^0.21.0"
 	}
 }

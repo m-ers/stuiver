@@ -1,0 +1,459 @@
+import { missingForInvoice, type ClientDetails, type ClientInvoiceDetail } from './client.ts';
+import { missingForInvoices, type Company, type InvoiceDetail, type VatScheme } from './company.ts';
+import { addDays, isIsoDate, yearOf, type IsoDate } from './dates.ts';
+import type { Texts } from './i18n/index.ts';
+import { parseMoney, type Cents } from './money.ts';
+import { parseQuantity, type Hundredths } from './quantity.ts';
+import { hasRules, rulesFor } from './tax/rules/index.ts';
+import {
+	invoiceTotals,
+	isReversed,
+	lineAmount,
+	type InvoiceTotals,
+	type SaleVat
+} from './tax/vat.ts';
+
+/** One line of an invoice: what was supplied, how much of it and at what price. */
+export type LineItem = {
+	description: string;
+	quantity: Hundredths;
+	/** The price of one, without VAT. */
+	unitPrice: Cents;
+	vat: SaleVat;
+};
+
+/** What a draft holds: everything that can still be changed. */
+export type DraftInput = {
+	clientId: number;
+	invoiceDate: IsoDate;
+	deliveryDate: IsoDate;
+	reference: string;
+	note: string;
+	lines: LineItem[];
+};
+
+/**
+ * An invoice or credit note. A draft shows your details and the client's as they are
+ * now; an issued invoice shows them as they were when it was issued or last changed.
+ */
+export type Invoice = DraftInput & {
+	id: number;
+	status: 'draft' | 'issued';
+	/** Null while the invoice is a draft. */
+	number: string | null;
+	/**
+	 * Counts the changes to what the invoice says. A form names the one it was filled in
+	 * for, so that an old screen cannot overwrite a newer invoice.
+	 */
+	revision: number;
+	dueDate: IsoDate;
+	seller: Company;
+	buyer: ClientDetails;
+	totals: InvoiceTotals;
+	paidOn: IsoDate | null;
+	/** What was paid on that day; 0 while nothing was paid. */
+	paidAmount: Cents;
+	/** For a credit note: the invoice it corrects. */
+	creditFor: {
+		id: number;
+		number: string;
+		invoiceDate: IsoDate;
+		total: Cents;
+		/** The VAT scheme that invoice was issued under. */
+		vatScheme: VatScheme;
+		/** What that invoice charged per kind of VAT, without the VAT itself. */
+		vat: { kind: SaleVat; base: Cents }[];
+	} | null;
+	/** The credit note that was made for this invoice, when there is one. */
+	creditedBy: { id: number; number: string | null; total: Cents | null } | null;
+};
+
+/** What a list needs to know about an invoice. */
+export type InvoiceSummary = {
+	id: number;
+	status: 'draft' | 'issued';
+	number: string | null;
+	clientId: number;
+	clientName: string;
+	invoiceDate: IsoDate;
+	dueDate: IsoDate;
+	total: Cents;
+	paidOn: IsoDate | null;
+	/** What was paid on that day; 0 while nothing was paid. */
+	paidAmount: Cents;
+	isCreditNote: boolean;
+	/** The total of the issued credit note for this invoice: below zero, or 0 without one. */
+	creditedTotal: Cents;
+};
+
+/** The kinds of VAT a line can have, given how the business stands towards VAT. */
+export function vatChoices(scheme: VatScheme): readonly SaleVat[] {
+	return scheme === 'standard' ? ['high', 'low', 'zero', 'reverse-high', 'reverse-low'] : ['none'];
+}
+
+/**
+ * Makes the VAT of a line fit the scheme of the business. It only changes something
+ * after the scheme itself was changed while a draft was waiting.
+ */
+export function fitVat(kind: SaleVat, scheme: VatScheme): SaleVat {
+	const choices = vatChoices(scheme);
+	return choices.includes(kind) ? kind : choices[0]!;
+}
+
+export function amountOf(line: Pick<LineItem, 'quantity' | 'unitPrice'>): Cents {
+	return lineAmount(line.quantity, line.unitPrice);
+}
+
+/** Adds up the lines with the VAT rates of the year of the invoice date. */
+export function totalsOf(lines: readonly LineItem[], invoiceDate: IsoDate): InvoiceTotals {
+	return invoiceTotals(
+		lines.map((line) => ({ amount: amountOf(line), vat: line.vat })),
+		rulesFor(yearOf(invoiceDate))
+	);
+}
+
+/**
+ * Where an invoice stands.
+ * - draft: can still change, has no number.
+ * - credit-note: an issued credit note.
+ * - paid: paid, or there was nothing to pay.
+ * - credited: a credit note took back what was not paid.
+ * - late: not paid in full and past its due date.
+ * - open: not paid in full yet.
+ */
+export type InvoiceState = 'draft' | 'credit-note' | 'paid' | 'credited' | 'late' | 'open';
+
+type Standing = Pick<
+	InvoiceSummary,
+	'status' | 'isCreditNote' | 'paidOn' | 'paidAmount' | 'total' | 'creditedTotal' | 'dueDate'
+>;
+
+export function invoiceState(invoice: Standing, today: IsoDate): InvoiceState {
+	if (invoice.status === 'draft') return 'draft';
+	if (invoice.isCreditNote) return 'credit-note';
+	if (openAmount(invoice) > 0) return invoice.dueDate < today ? 'late' : 'open';
+	return invoice.paidOn !== null || invoice.creditedTotal === 0 ? 'paid' : 'credited';
+}
+
+/**
+ * What a client still has to pay for an invoice. A credit note lowers it, and so does
+ * what was paid. An invoice that was raised after it was paid is open again for the rest.
+ */
+export function openAmount(invoice: Standing): Cents {
+	if (invoice.status === 'draft' || invoice.isCreditNote) return 0;
+	return Math.max(0, invoice.total + invoice.creditedTotal - invoice.paidAmount);
+}
+
+/**
+ * What clients still have to pay in all, and the part of it that is past its due date.
+ */
+export function outstandingOf(
+	invoices: readonly Standing[],
+	today: IsoDate
+): { outstanding: Cents; late: Cents } {
+	let outstanding = 0;
+	let late = 0;
+	for (const invoice of invoices) {
+		const amount = openAmount(invoice);
+		outstanding += amount;
+		if (invoiceState(invoice, today) === 'late') late += amount;
+	}
+	return { outstanding, late };
+}
+
+/** A reason why an invoice cannot be issued as it is. */
+export type Blocker =
+	| { kind: 'company'; missing: InvoiceDetail[] }
+	| { kind: 'client'; missing: ClientInvoiceDetail[] }
+	| { kind: 'client-vat-id' }
+	| { kind: 'no-lines' }
+	| { kind: 'negative-total' }
+	| { kind: 'credit-not-negative' }
+	| { kind: 'credit-too-large' }
+	| { kind: 'credit-before-invoice' };
+
+/**
+ * Checks an invoice against what it has to hold. Empty when it can be issued.
+ *
+ * - Your own details and the name and address of the client have to be complete.
+ * - With reversed VAT the invoice states "het btw-identificatienummer van die afnemer".
+ * - An invoice does not end below zero: money back goes on a credit note. A credit
+ *   note ends below zero and takes back at most what the invoice charged, per kind of
+ *   VAT: otherwise the VAT return would give back VAT that was never charged.
+ * Sources: Belastingdienst, "Aan welke eisen moeten facturen voldoen voor uw
+ * btw-administratie?" and "U maakt gebruik van de verleggingsregeling" (read
+ * 23 December 2026).
+ */
+export function issueBlockers(invoice: Invoice): Blocker[] {
+	const blockers: Blocker[] = [];
+	const company = missingForInvoices(invoice.seller);
+	// A credit note for an invoice with VAT shows VAT, whatever the scheme is by now.
+	const showsVat = invoice.lines.some((line) => line.vat !== 'none');
+	if (showsVat && invoice.seller.vatId === '' && !company.includes('vatId')) {
+		company.push('vatId');
+	}
+	if (company.length > 0) blockers.push({ kind: 'company', missing: company });
+	const client = missingForInvoice(invoice.buyer);
+	if (client.length > 0) blockers.push({ kind: 'client', missing: client });
+	if (invoice.lines.some((line) => isReversed(line.vat)) && invoice.buyer.vatId === '') {
+		blockers.push({ kind: 'client-vat-id' });
+	}
+	if (invoice.lines.length === 0) {
+		blockers.push({ kind: 'no-lines' });
+	} else if (invoice.creditFor) {
+		const original = invoice.creditFor;
+		if (invoice.invoiceDate < original.invoiceDate) {
+			blockers.push({ kind: 'credit-before-invoice' });
+		}
+		const charged = new Map(original.vat.map((group) => [group.kind, group.base]));
+		// Per kind of VAT the credit note runs against the invoice, and never past it.
+		const against = invoice.totals.vat.every(
+			(group) =>
+				group.base === 0 || Math.sign(group.base) !== Math.sign(charged.get(group.kind) ?? 0)
+		);
+		const within = invoice.totals.vat.every(
+			(group) => Math.abs(group.base) <= Math.abs(charged.get(group.kind) ?? 0)
+		);
+		// An invoice that came to nothing in all is taken back by a credit note of nothing.
+		const sign = invoice.totals.total;
+		if (sign > 0 || (sign === 0 && original.total !== 0)) {
+			blockers.push({ kind: 'credit-not-negative' });
+		} else if (!within || !against || -invoice.totals.total > original.total) {
+			blockers.push({ kind: 'credit-too-large' });
+		}
+	} else if (invoice.totals.total < 0) {
+		blockers.push({ kind: 'negative-total' });
+	}
+	return blockers;
+}
+
+// ---------------------------------------------------------------------------
+// The invoice form
+
+export type LineValues = { description: string; quantity: string; unitPrice: string; vat: string };
+export type LineErrors = Partial<Record<Exclude<keyof LineValues, 'vat'>, string>>;
+
+/** What the form holds while it is being edited: everything is still text. */
+export type InvoiceFormValues = {
+	clientId: string;
+	invoiceDate: string;
+	deliveryDate: string;
+	reference: string;
+	note: string;
+	lines: LineValues[];
+};
+
+export type InvoiceFormErrors = {
+	clientId?: string;
+	invoiceDate?: string;
+	deliveryDate?: string;
+	reference?: string;
+	note?: string;
+	/** Why the invoice cannot be saved as it is, when that is about more than one field. */
+	blocked?: { text: string; link?: { href: string; label: string } }[];
+	/** A problem with the lines as a whole, such as having none. */
+	lines?: string;
+	/** Per line, in the order of the values. */
+	line: LineErrors[];
+};
+
+/** What the invoice form needs next to the values themselves. */
+export type InvoiceFormContext = {
+	clients: { id: number; name: string }[];
+	/** The kinds of VAT a line may have. */
+	allowedVat: SaleVat[];
+	/** The year whose VAT rates name the choices while the date is not in a known year. */
+	rulesYear: number;
+	/** A credit note stays with the client of its invoice, and with its VAT rates. */
+	isCreditNote: boolean;
+	/** The number of the invoice, when it was issued already. Its date stays in that year. */
+	issued: { year: number; number: string } | null;
+	/** The revision of the invoice the form was filled in for; null for a new one. */
+	revision: number | null;
+};
+
+export const MAX_LINES = 100;
+const MAX_DESCRIPTION_LENGTH = 1000;
+const MAX_REFERENCE_LENGTH = 100;
+const MAX_NOTE_LENGTH = 2000;
+/** € 10.000.000 per line: far beyond a small business, and safe to calculate with. */
+const MAX_LINE_AMOUNT = 1_000_000_000;
+
+export const emptyLine = (vat: SaleVat): LineValues => ({
+	description: '',
+	quantity: '1',
+	unitPrice: '',
+	vat
+});
+
+/** How far the day of supply may lie from the invoice date, either way. */
+const MAX_DAYS_APART = 366;
+const MAX_DESCRIPTION_BREAKS = 15;
+const MAX_NOTE_BREAKS = 25;
+const breaksIn = (text: string) => text.split('\n').length - 1;
+
+/** A line nothing was typed into. Such lines are left out when the form is read. */
+const isNear = (date: string, other: string) =>
+	date >= addDays(other, -MAX_DAYS_APART) && date <= addDays(other, MAX_DAYS_APART);
+const isUntouched = (line: LineValues) =>
+	line.description === '' &&
+	line.unitPrice === '' &&
+	(line.quantity === '' || line.quantity === '1');
+
+/**
+ * Reads the invoice form. `allowedVat` holds the kinds of VAT a line may have.
+ * `originalDate` is the date of the invoice a credit note takes back: such a note keeps
+ * the day of supply of that invoice, however long ago that was.
+ * Whether the client exists is for the caller to check.
+ */
+export function readInvoiceForm(
+	form: FormData,
+	allowedVat: readonly SaleVat[],
+	t: Texts,
+	originalDate?: string
+): { values: InvoiceFormValues; errors: InvoiceFormErrors; draft?: DraftInput } {
+	const text = (name: string) => {
+		const raw = form.get(name);
+		return typeof raw === 'string' ? raw.trim() : '';
+	};
+	const column = (name: string) =>
+		form.getAll(name).map((raw) => (typeof raw === 'string' ? raw.trim() : ''));
+
+	const descriptions = column('description');
+	const quantities = column('quantity');
+	const prices = column('unitPrice');
+	const vats = column('vat');
+	const typed = descriptions
+		.map((description, index): LineValues => ({
+			// Lines may hold line breaks; other runs of white space are tidied.
+			description: description.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' '),
+			quantity: quantities[index] ?? '',
+			unitPrice: prices[index] ?? '',
+			vat: vats[index] ?? allowedVat[0]!
+		}))
+		.filter((line) => !isUntouched(line));
+
+	const values: InvoiceFormValues = {
+		clientId: text('clientId'),
+		invoiceDate: text('invoiceDate'),
+		deliveryDate: text('deliveryDate'),
+		reference: text('reference').replace(/\s+/g, ' '),
+		// Tabs have no place on paper; other white space stays as it was typed.
+		note: text('note').replace(/\r\n?/g, '\n').replace(/\t/g, ' '),
+		lines: typed
+	};
+	const errors: InvoiceFormErrors = { line: typed.map(() => ({})) };
+	let failed = false;
+	const fail = () => {
+		failed = true;
+	};
+
+	if (!/^[1-9]\d{0,14}$/.test(values.clientId)) {
+		errors.clientId = t.invoices.invalid.client;
+		fail();
+	}
+	if (!isIsoDate(values.invoiceDate)) {
+		errors.invoiceDate = t.invoices.invalid.date;
+		fail();
+	} else if (!hasRules(yearOf(values.invoiceDate))) {
+		errors.invoiceDate = t.invoices.invalid.yearUnknown(yearOf(values.invoiceDate));
+		fail();
+	}
+	if (!isIsoDate(values.deliveryDate)) {
+		errors.deliveryDate = t.invoices.invalid.date;
+		fail();
+	} else if (
+		isIsoDate(values.invoiceDate) &&
+		// The day of supply decides which VAT return the invoice belongs to, so a slip of
+		// the keys such as 1926 for 2026 is not let through.
+		!isNear(values.deliveryDate, values.invoiceDate) &&
+		!(originalDate && isNear(values.deliveryDate, originalDate))
+	) {
+		errors.deliveryDate = t.invoices.invalid.deliveryFarOff;
+		fail();
+	}
+	if (values.reference.length > MAX_REFERENCE_LENGTH) {
+		errors.reference = t.invalid.tooLong(MAX_REFERENCE_LENGTH);
+		fail();
+	}
+	if (values.note.length > MAX_NOTE_LENGTH) {
+		errors.note = t.invalid.tooLong(MAX_NOTE_LENGTH);
+		fail();
+	} else if (breaksIn(values.note) > MAX_NOTE_BREAKS) {
+		errors.note = t.invoices.invalid.tooManyBreaks(MAX_NOTE_BREAKS);
+		fail();
+	}
+
+	if (typed.length === 0) {
+		errors.lines = t.invoices.invalid.noLines;
+		fail();
+	} else if (typed.length > MAX_LINES) {
+		errors.lines = t.invoices.invalid.tooManyLines(MAX_LINES);
+		fail();
+	}
+
+	const lines: LineItem[] = [];
+	typed.forEach((line, index) => {
+		const problems = errors.line[index]!;
+		if (line.description === '') problems.description = t.invoices.invalid.description;
+		else if (line.description.length > MAX_DESCRIPTION_LENGTH) {
+			problems.description = t.invalid.tooLong(MAX_DESCRIPTION_LENGTH);
+		} else if (breaksIn(line.description) > MAX_DESCRIPTION_BREAKS) {
+			problems.description = t.invoices.invalid.tooManyBreaks(MAX_DESCRIPTION_BREAKS);
+		}
+		const quantity = parseQuantity(line.quantity);
+		if (quantity === null) problems.quantity = t.invoices.invalid.quantity;
+		const unitPrice = parseMoney(line.unitPrice);
+		if (unitPrice === null) problems.unitPrice = t.invoices.invalid.price;
+		// A kind that is not on offer (any more) becomes the first one that is, as happens
+		// to a draft when the VAT scheme of the business changes.
+		const vat = allowedVat.find((kind) => kind === line.vat) ?? allowedVat[0]!;
+		line.vat = vat;
+		if (
+			quantity !== null &&
+			unitPrice !== null &&
+			Math.abs(quantity * unitPrice) / 100 > MAX_LINE_AMOUNT
+		) {
+			problems.unitPrice = t.invoices.invalid.tooLarge;
+		}
+		if (Object.keys(problems).length > 0) fail();
+		else
+			lines.push({
+				description: line.description,
+				quantity: quantity!,
+				unitPrice: unitPrice!,
+				vat
+			});
+	});
+
+	if (failed) return { values, errors };
+	return {
+		values,
+		errors,
+		draft: {
+			clientId: Number(values.clientId),
+			invoiceDate: values.invoiceDate,
+			deliveryDate: values.deliveryDate,
+			reference: values.reference,
+			note: values.note,
+			lines
+		}
+	};
+}
+
+export function hasFormErrors(errors: InvoiceFormErrors): boolean {
+	const { line, ...rest } = errors;
+	return Object.keys(rest).length > 0 || line.some((problems) => Object.keys(problems).length > 0);
+}
+
+/**
+ * Reads the number the next invoice of a year should get, as typed under Settings: the
+ * part after the year. Gives null for anything that is not a whole number from 1 up to
+ * 999999.
+ */
+export function parseSequence(input: string): number | null {
+	const text = input.trim();
+	if (!/^\d{1,6}$/.test(text)) return null;
+	const sequence = Number(text);
+	return sequence >= 1 ? sequence : null;
+}

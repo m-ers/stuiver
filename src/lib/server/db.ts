@@ -22,6 +22,9 @@ export function openDatabase(file: string): Database.Database {
 	// WAL keeps the file consistent if the server stops halfway through a write.
 	database.pragma('journal_mode = WAL');
 	database.pragma('foreign_keys = ON');
+	// Makes "INSERT OR REPLACE" fire the triggers that keep issued invoices and their PDFs
+	// from being deleted, so there is no way around them.
+	database.pragma('recursive_triggers = ON');
 	database.pragma('busy_timeout = 5000');
 	migrate(database, migrations);
 	return database;

@@ -9,6 +9,7 @@ export const nl = {
 	locale: 'nl-NL',
 
 	save: 'Opslaan',
+	cancel: 'Annuleren',
 
 	error: {
 		notFound: 'Pagina niet gevonden',
@@ -22,6 +23,8 @@ export const nl = {
 		home: 'Stuiver, naar het overzicht',
 		label: 'Hoofdmenu',
 		overview: 'Overzicht',
+		invoices: 'Facturen',
+		clients: 'Klanten',
 		settings: 'Instellingen'
 	},
 
@@ -34,7 +37,9 @@ export const nl = {
 		},
 		companyIncomplete: 'Je bedrijfsgegevens zijn nog niet compleet.',
 		completeCompany: 'Bedrijfsgegevens invullen',
-		nothingYet: 'Nog geen facturen of kosten.'
+		nothingYet: 'Nog geen facturen of kosten.',
+		recentInvoices: 'Laatste facturen',
+		allInvoices: 'Alle facturen'
 	},
 
 	originCheck: {
@@ -101,6 +106,7 @@ export const nl = {
 		email: 'E-mailadres',
 		phone: 'Telefoonnummer',
 		name: 'Naam',
+		nextInvoiceNumber: 'Volgend factuurnummer',
 		changePassword: 'Wachtwoord wijzigen',
 		logout: 'Uitloggen',
 		built: (date: string) => `Gebouwd op ${date}`,
@@ -175,6 +181,257 @@ export const nl = {
 			description:
 				'Je levert alleen vrijgestelde goederen of diensten, bijvoorbeeld zorg, onderwijs of verzekeringen.'
 		}
+	},
+
+	clients: {
+		title: 'Klanten',
+		add: 'Nieuwe klant',
+		none: 'Nog geen klanten.',
+		edit: 'Klant wijzigen',
+		checkFields: 'Controleer de gemarkeerde velden.',
+		client: 'Klant',
+		name: 'Naam',
+		contact: 'Contactpersoon',
+		email: 'E-mailadres',
+		addressGroup: 'Adres',
+		address: 'Straat en huisnummer',
+		postcode: 'Postcode',
+		city: 'Plaats',
+		business: 'Zakelijk',
+		kvk: 'KvK-nummer',
+		vatId: 'Btw-identificatienummer',
+		paymentTermDays: 'Betalingstermijn (dagen)',
+		paymentTermHint: (days: number) =>
+			`Laat leeg voor de standaard van ${days === 1 ? '1 dag' : `${days} dagen`}.`,
+		nameMissing: 'Vul een naam in.',
+		attention: (name: string) => `T.a.v. ${name}`,
+		kvkLine: (kvk: string) => `KvK ${kvk}`,
+		vatIdLine: (vatId: string) => `Btw-id ${vatId}`,
+		paymentTermLine: (days: string) => `Betalingstermijn ${days}`,
+		change: 'Wijzigen',
+		invoices: 'Facturen',
+		noInvoices: 'Nog geen facturen.',
+		delete: 'Klant verwijderen',
+		deleteQuestion: 'Weet je zeker dat je deze klant wilt verwijderen?',
+		deleteConfirm: 'Ja, verwijderen',
+		hasInvoices: 'Een klant met facturen kan niet worden verwijderd.',
+		/** How a detail is named in the sentence that lists what is still missing. */
+		missing: {
+			address: 'adres',
+			postcode: 'postcode',
+			city: 'plaats'
+		}
+	},
+
+	invoiceNumber: {
+		title: 'Volgend factuurnummer',
+		explanation:
+			'Een factuur krijgt zijn nummer als je hem aanmaakt. Elk jaar begint de nummering opnieuw bij 1.',
+		lastUsed: (number: string) => `Laatst gebruikt: ${number}.`,
+		noneUsed: (year: number) => `Nog geen facturen in ${year}.`,
+		warning:
+			'Factuurnummers moeten doorlopen. Kies alleen een ander nummer als je dit jaar al facturen in een ander programma hebt gemaakt.',
+		invalid: 'Vul een nummer in van 1 tot en met 999999.',
+		tooLow: (number: string) => `Kies een nummer na ${number}, het laatste nummer dat is gebruikt.`,
+		saved: (number: string) => `Opgeslagen. De volgende factuur krijgt nummer ${number}.`
+	},
+
+	invoices: {
+		title: 'Facturen',
+		add: 'Nieuwe factuur',
+		none: 'Nog geen facturen.',
+		noneHere: 'Geen facturen.',
+		needsClient: 'Een factuur is voor een klant. Maak eerst een klant aan.',
+		filter: 'Filter',
+		filters: {
+			all: 'Alle',
+			draft: 'Concepten',
+			open: 'Open',
+			paid: 'Betaald'
+		},
+		outstanding: 'Openstaand',
+		lateAmount: (amount: string) => `waarvan ${amount} te laat`,
+		states: {
+			draft: 'Concept',
+			open: 'Open',
+			late: 'Te laat',
+			paid: 'Betaald',
+			credited: 'Gecrediteerd',
+			'credit-note': 'Creditfactuur'
+		},
+
+		edit: 'Factuur wijzigen',
+		editCredit: 'Creditfactuur wijzigen',
+		checkFields: 'Controleer de gemarkeerde velden.',
+		client: 'Klant',
+		chooseClient: 'Kies een klant',
+		invoiceDate: 'Factuurdatum',
+		deliveryDate: 'Leverdatum',
+		dueDate: 'Vervaldatum',
+		reference: 'Referentie',
+		referenceHint: 'Niet verplicht. Bijvoorbeeld het ordernummer van je klant.',
+		number: 'Factuurnummer',
+		clientVatId: 'Btw-id klant',
+		lines: 'Regels',
+		line: (n: number) => `Regel ${n}`,
+		description: 'Omschrijving',
+		quantity: 'Aantal',
+		unitPrice: 'Prijs',
+		pricesExVat: 'Prijzen zijn exclusief btw.',
+		vat: 'Btw',
+		amount: 'Bedrag',
+		addLine: 'Regel toevoegen',
+		removeLine: (n: number) => `Regel ${n} verwijderen`,
+		note: 'Opmerking',
+		noteHint: 'Komt onder de bedragen op de factuur.',
+		/** A kind of VAT as a choice on a line. `rate` is the percentage of the year. */
+		vatChoice: {
+			high: (rate: number) => `${rate}%`,
+			low: (rate: number) => `${rate}%`,
+			zero: () => '0%',
+			'reverse-high': (rate: number) => `Verlegd (${rate}%)`,
+			'reverse-low': (rate: number) => `Verlegd (${rate}%)`,
+			none: () => 'Geen btw'
+		},
+
+		draftTitle: 'Conceptfactuur',
+		creditDraftTitle: 'Conceptcreditfactuur',
+		invoiceTitle: (number: string) => `Factuur ${number}`,
+		creditTitle: (number: string) => `Creditfactuur ${number}`,
+		change: 'Wijzigen',
+		viewPdf: 'Pdf bekijken',
+		issue: 'Factuur aanmaken',
+		issueCredit: 'Creditfactuur aanmaken',
+		/** Followed by the number and a full stop. */
+		firstNumber: 'Het eerste factuurnummer van dit jaar wordt',
+		otherNumber: 'Ander nummer instellen',
+		unprintable: (signs: string) =>
+			`Deze tekens kunnen niet in de pdf en komen als lege vakjes op de factuur: ${signs}`,
+		issued: (number: string) => `Factuur ${number} is aangemaakt.`,
+		creditIssued: (number: string) => `Creditfactuur ${number} is aangemaakt.`,
+		changed: 'De wijzigingen zijn opgeslagen.',
+		editIssued: (number: string) => `Factuur ${number} wijzigen`,
+		editIssuedCredit: (number: string) => `Creditfactuur ${number} wijzigen`,
+		alreadyIssued:
+			'Deze factuur is al aangemaakt. Heb je hem al naar je klant gestuurd? Stuur dan ook de gewijzigde factuur. De vorige versie blijft bewaard.',
+		changedMeanwhile:
+			'Deze factuur is intussen gewijzigd, in een ander venster of op een ander apparaat. Je wijzigingen zijn niet opgeslagen.',
+		openAgain: 'Factuur opnieuw openen',
+		changedBeforeIssue:
+			'Deze factuur is intussen gewijzigd en nog niet aangemaakt. Controleer hem en maak hem daarna aan.',
+		notSent: 'Opslaan is niet gelukt. Controleer je verbinding en probeer het opnieuw.',
+		earlierVersions: 'Eerdere versies',
+		earlierVersion: 'eerdere versie',
+		pdfOf: (moment: string) => `Pdf van ${moment}`,
+		hasCreditNote: 'Deze factuur heeft een creditfactuur en kan daarom niet meer worden gewijzigd.',
+		deleteDraft: 'Concept verwijderen',
+		deleteQuestion: 'Weet je zeker dat je dit concept wilt verwijderen?',
+		deleteConfirm: 'Ja, verwijderen',
+		deleteInvoice: 'Factuur verwijderen',
+		deleteCredit: 'Creditfactuur verwijderen',
+		deleteInvoiceQuestion: (number: string) =>
+			`Weet je zeker dat je factuur ${number} wilt verwijderen? Dit kan niet ongedaan worden gemaakt.`,
+		deleteCreditQuestion: (number: string) =>
+			`Weet je zeker dat je creditfactuur ${number} wilt verwijderen? Dit kan niet ongedaan worden gemaakt.`,
+		deleteSent:
+			'Heb je hem al verstuurd? Maak dan een creditfactuur. Verstuurde facturen moet je 7 jaar bewaren.',
+		deleteCreditSent: 'Heb je hem al verstuurd? Verstuurde facturen moet je 7 jaar bewaren.',
+		deleteLeavesGap:
+			'Het factuurnummer wordt niet opnieuw gebruikt. Er ontbreekt daarna een nummer.',
+		notReady: 'Deze factuur kan nog niet worden aangemaakt.',
+		notSaved: 'De wijzigingen zijn niet opgeslagen.',
+		blockers: {
+			company: (missing: string) =>
+				`Je bedrijfsgegevens zijn niet compleet. Ontbreekt: ${missing}.`,
+			completeCompany: 'Bedrijfsgegevens invullen',
+			client: (missing: string) =>
+				`De gegevens van de klant zijn niet compleet. Ontbreekt: ${missing}.`,
+			clientVatId:
+				'Bij btw verlegd moet het btw-identificatienummer van de klant op de factuur staan.',
+			completeClient: 'Klant wijzigen',
+			noLines: 'De factuur heeft nog geen regels.',
+			negativeTotal:
+				'Het totaal van een factuur kan niet negatief zijn. Geef een bedrag terug met een creditfactuur.',
+			creditNotNegative: 'Het totaal van een creditfactuur moet negatief zijn.',
+			creditTooLarge: (number: string) =>
+				`De creditfactuur geeft meer terug dan op factuur ${number} staat, in totaal of per btw-tarief.`,
+			creditBeforeInvoice: (number: string) =>
+				`De datum van de creditfactuur ligt vóór de datum van factuur ${number}.`
+		},
+		korLimit: (limit: string) =>
+			`Met deze factuur kom je dit jaar boven ${limit} omzet. Dan vervalt de kleineondernemersregeling en moet je over deze factuur btw berekenen. Meld je af voor de KOR bij de Belastingdienst en pas daarna je btw-regeling aan bij de bedrijfsgegevens.`,
+
+		markPaid: 'Markeer als betaald',
+		paidOn: 'Betaald op',
+		paidOnLine: (date: string) => `Betaald op ${date}`,
+		paidBefore: (amount: string, date: string) => `Al betaald: ${amount} op ${date}`,
+		undoPaid: 'Betaling ongedaan maken',
+		dueOn: (date: string) => `Vervaldatum ${date}`,
+		dateInFuture: 'Deze datum ligt in de toekomst.',
+		dateTooEarly: 'Deze datum ligt meer dan een jaar voor de factuurdatum.',
+		makeCredit: 'Creditfactuur maken',
+		creditedBy: (number: string) => `Gecrediteerd met creditfactuur ${number}.`,
+		creditDraftWaiting: 'Er staat een creditfactuur in concept klaar.',
+		openCreditDraft: 'Concept bekijken',
+		creditFor: (number: string) => `Creditfactuur bij factuur ${number}.`,
+		openAmount: (amount: string) => `Nog te betalen: ${amount}`,
+
+		invalid: {
+			client: 'Kies een klant.',
+			date: 'Vul een geldige datum in.',
+			yearUnknown: (year: number) =>
+				`Stuiver kent de btw-tarieven van ${year} nog niet. Werk Stuiver bij naar de nieuwste versie.`,
+			otherYear: (number: string, year: number) =>
+				`Factuur ${number} hoort bij ${year}. Kies een datum in ${year}.`,
+			deliveryFarOff: 'Deze datum ligt meer dan een jaar voor of na de factuurdatum.',
+			tooManyBreaks: (max: number) => `Gebruik maximaal ${max} regeleinden.`,
+			noLines: 'Voeg minstens één regel toe.',
+			tooManyLines: (max: number) => `Een factuur heeft maximaal ${max} regels.`,
+			description: 'Vul een omschrijving in.',
+			quantity: 'Vul een aantal in, bijvoorbeeld 1 of 7,5.',
+			price: 'Vul een bedrag in, bijvoorbeeld 85,00.',
+			tooLarge: 'Dit bedrag is te groot.'
+		}
+	},
+
+	/** The texts on the invoice itself: the PDF and its preview on screen. */
+	invoiceDocument: {
+		invoice: 'Factuur',
+		creditNote: 'Creditfactuur',
+		draft: 'Concept',
+		number: 'Factuurnummer',
+		invoiceDate: 'Factuurdatum',
+		deliveryDate: 'Leverdatum',
+		dueDate: 'Vervaldatum',
+		reference: 'Referentie',
+		attention: (name: string) => `T.a.v. ${name}`,
+		buyerVatId: (vatId: string) => `Btw-id ${vatId}`,
+		description: 'Omschrijving',
+		quantity: 'Aantal',
+		unitPrice: 'Prijs',
+		vat: 'Btw',
+		amount: 'Bedrag',
+		reversedShort: 'Verlegd',
+		subtotal: 'Subtotaal',
+		vatLine: (rate: number) => `${rate}% btw`,
+		vatLineOver: (rate: number, base: string) => `${rate}% btw over ${base}`,
+		reversedLine: (rate: number) => `Btw verlegd (${rate}%)`,
+		reversedLineOver: (rate: number, base: string) => `Btw verlegd (${rate}%) over ${base}`,
+		total: 'Totaal',
+		kor: 'Vrijgesteld van btw op grond van de kleineondernemersregeling.',
+		exempt: 'Vrijgesteld van btw.',
+		creditFor: (number: string, date: string) => `Creditfactuur bij factuur ${number} van ${date}.`,
+		payment: (amount: string, dueDate: string, iban: string, holder: string, number: string) =>
+			`Graag ${amount} uiterlijk ${dueDate} overmaken op ${iban} t.n.v. ${holder}, onder vermelding van factuurnummer ${number}.`,
+		/** On a draft, which has no number yet. */
+		paymentDraft: (amount: string, dueDate: string, iban: string, holder: string) =>
+			`Graag ${amount} uiterlijk ${dueDate} overmaken op ${iban} t.n.v. ${holder}, onder vermelding van het factuurnummer.`,
+		kvk: (kvk: string) => `KvK ${kvk}`,
+		vatId: (vatId: string) => `Btw-id ${vatId}`,
+		iban: (iban: string) => `IBAN ${iban}`,
+		page: (n: number, of: number) => `Pagina ${n} van ${of}`,
+		fileName: (title: string, number: string) => `${title} ${number}.pdf`,
+		draftFileName: (title: string) => `${title} concept.pdf`
 	},
 
 	/** What to change when something typed into a form cannot be used. */

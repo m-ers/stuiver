@@ -31,7 +31,19 @@ describe('migrations', () => {
 			.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
 			.pluck()
 			.all();
-		expect(tables).toEqual(['admin', 'company', 'profile', 'schema_migrations', 'session']);
+		expect(tables).toEqual([
+			'admin',
+			'client',
+			'company',
+			'invoice',
+			'invoice_line',
+			'invoice_pdf',
+			'invoice_series',
+			'invoice_vat',
+			'profile',
+			'schema_migrations',
+			'session'
+		]);
 	});
 
 	it('runs each migration once, in order', () => {

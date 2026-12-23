@@ -3,31 +3,33 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// The browser tests run against the built app with its own, empty data folder.
+// The browser tests run against the built app. Each test file gets an installation of
+// its own with an empty data folder, on its own port.
 // Run them with `npm run test:e2e` (this builds first).
-const port = 4173;
-const origin = `http://localhost:${port}`;
+const installations = [
+	{ name: 'foundation', port: 4173 },
+	{ name: 'invoices', port: 4174 }
+];
+const origin = (port: number) => `http://localhost:${port}`;
+// Made once and handed on, because Playwright reads this file again in its workers.
 process.env.STUIVER_TEST_DATA ??= mkdtempSync(join(tmpdir(), 'stuiver-e2e-'));
+const data = process.env.STUIVER_TEST_DATA;
 
 export default defineConfig({
 	testDir: 'tests/e2e',
-	// The tests share one installation and follow each other like a first day of use.
+	// The tests of a file share one installation and follow each other like days of use.
 	fullyParallel: false,
 	workers: 1,
 	reporter: 'list',
-	use: {
-		...devices['Desktop Chrome'],
-		baseURL: origin,
-		locale: 'nl-NL'
-	},
-	webServer: {
+	projects: installations.map(({ name, port }) => ({
+		name,
+		testMatch: `${name}.spec.ts`,
+		use: { ...devices['Desktop Chrome'], baseURL: origin(port), locale: 'nl-NL' }
+	})),
+	webServer: installations.map(({ name, port }) => ({
 		command: 'node build',
-		url: `${origin}/healthz`,
+		url: `${origin(port)}/healthz`,
 		reuseExistingServer: false,
-		env: {
-			DATA_DIR: process.env.STUIVER_TEST_DATA,
-			PORT: String(port),
-			ORIGIN: origin
-		}
-	}
+		env: { DATA_DIR: join(data, name), PORT: String(port), ORIGIN: origin(port) }
+	}))
 });
