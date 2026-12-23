@@ -1,5 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { baseOf, isOwedHere, type Cost } from '#lib/cost.ts';
+import { bankLineOfCost } from '#lib/server/bank.ts';
 import { getCost, deleteCost } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
@@ -18,7 +19,8 @@ export const load: PageServerLoad = ({ params }) => {
 		cost,
 		base: baseOf(cost),
 		owedHere: isOwedHere(cost.vat),
-		filed: isFiled(getDb(), cost.date)
+		filed: isFiled(getDb(), cost.date),
+		bank: bankLineOfCost(getDb(), cost.id)
 	};
 };
 

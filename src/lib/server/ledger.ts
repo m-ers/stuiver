@@ -1,9 +1,15 @@
 import type Database from 'better-sqlite3';
 import type { IsoDate } from '../dates.ts';
 import { accountBalances, type AccountBalance, type Period } from '../ledger/balances.ts';
-import { deriveBookings, type Booking, type LedgerInvoice } from '../ledger/bookings.ts';
+import {
+	deriveBookings,
+	type Booking,
+	type LedgerBankLine,
+	type LedgerInvoice
+} from '../ledger/bookings.ts';
 import type { Cents } from '../money.ts';
 import type { SaleVat } from '../tax/vat.ts';
+import { getOpening } from './bank.ts';
 import { listCosts } from './costs.ts';
 
 type InvoiceRow = {
@@ -33,8 +39,15 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 		vat.set(row.invoice_id, [...(vat.get(row.invoice_id) ?? []), row]);
 	}
 	const payments = new Map<number, PaymentRow[]>();
+	// A payment that is tied to the bank counts on the day of the bank, also when it was
+	// entered by hand with another date: otherwise the bank of the books could miss it,
+	// for example behind the opening balance.
 	for (const row of db
-		.prepare('SELECT invoice_id, id, paid_on AS paidOn, amount FROM payment ORDER BY paid_on, id')
+		.prepare(
+			`SELECT p.invoice_id, p.id, COALESCE(l.booked_on, p.paid_on) AS paidOn, p.amount
+			 FROM payment p LEFT JOIN bank_line l ON l.payment_id = p.id
+			 ORDER BY paidOn, p.id`
+		)
 		.all() as PaymentRow[]) {
 		payments.set(row.invoice_id, [...(payments.get(row.invoice_id) ?? []), row]);
 	}
@@ -53,10 +66,32 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 	}));
 }
 
-/** The bookings of all issued invoices and all costs, the oldest first. */
+function ledgerBankLines(db: Database.Database): LedgerBankLine[] {
+	return db
+		.prepare(
+			`SELECT id, booked_on AS date, amount, kind, name AS party, description FROM bank_line
+			 WHERE kind IN ('cost', 'vat', 'private')`
+		)
+		.all() as LedgerBankLine[];
+}
+
+/** The bookings of invoices, costs and the bank, the oldest first. */
 export function readBookings(db: Database.Database): Booking[] {
-	// In one transaction, so that invoices and costs are read as of the same moment.
-	return db.transaction(() => deriveBookings(ledgerInvoices(db), listCosts(db)))();
+	// In one transaction, so that everything is read as of the same moment.
+	return db.transaction(() => {
+		const lines = ledgerBankLines(db);
+		const byBank = new Set(
+			db
+				.prepare('SELECT cost_id FROM bank_line WHERE cost_id IS NOT NULL')
+				.pluck()
+				.all() as number[]
+		);
+		return deriveBookings(
+			ledgerInvoices(db),
+			listCosts(db).map((cost) => ({ ...cost, byBank: byBank.has(cost.id) })),
+			{ lines, opening: getOpening(db) }
+		);
+	})();
 }
 
 /** The balance of every account over a period. */

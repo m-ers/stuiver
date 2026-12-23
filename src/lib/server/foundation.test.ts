@@ -33,6 +33,10 @@ describe('migrations', () => {
 			.all();
 		expect(tables).toEqual([
 			'admin',
+			'bank_import',
+			'bank_import_line',
+			'bank_line',
+			'bank_opening',
 			'client',
 			'company',
 			'cost',

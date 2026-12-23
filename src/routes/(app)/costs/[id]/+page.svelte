@@ -82,6 +82,16 @@
 					<dt>{t.costs.paidWith}</dt>
 					<dd>{t.costs.paidWithChoices[cost.paidWith]}</dd>
 				</div>
+				{#if data.bank}
+					<div>
+						<dt>{t.menu.bank}</dt>
+						<dd>
+							<a href="/bank/{data.bank.id}">
+								{t.bank.paidByBank(formatDate(data.bank.date, t.locale))}
+							</a>
+						</dd>
+					</div>
+				{/if}
 				{#if cost.description}
 					<div>
 						<dt>{t.costs.description}</dt>

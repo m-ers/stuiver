@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Settings } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import Mark from '#lib/components/Mark.svelte';
 	import { pageTexts } from '#lib/i18n/page.ts';
@@ -20,6 +21,11 @@
 			icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5'
 		},
 		{
+			href: '/bank',
+			label: t.menu.bank,
+			icon: 'M3 10 12 4l9 6M5 10h14M6 10v8M10 10v8M14 10v8M18 10v8M3 21h18'
+		},
+		{
 			href: '/vat',
 			label: t.menu.vat,
 			icon: 'M5 19 19 5M8 9.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM16 18.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'
@@ -31,6 +37,8 @@
 		},
 		{
 			href: '/settings',
+			// On a phone there is no room for it in the menu: it stands at the top.
+			top: true,
 			label: t.menu.settings,
 			icon: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5'
 		}
@@ -51,11 +59,23 @@
 		{#if data.companyName}
 			<span class="company">{data.companyName}</span>
 		{/if}
+		<a
+			class="gear"
+			href="/settings"
+			aria-label={t.menu.settings}
+			aria-current={isCurrent('/settings') ? 'page' : undefined}
+		>
+			<Settings size={24} aria-hidden="true" />
+		</a>
 	</header>
 
 	<nav aria-label={t.menu.label}>
 		{#each links as link (link.href)}
-			<a href={link.href} aria-current={isCurrent(link.href) ? 'page' : undefined}>
+			<a
+				href={link.href}
+				class={{ 'at-top': link.top }}
+				aria-current={isCurrent(link.href) ? 'page' : undefined}
+			>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d={link.icon} /></svg>
 				{link.label}
 			</a>
@@ -120,6 +140,30 @@
 		white-space: nowrap;
 	}
 
+	.gear {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: var(--tap);
+		height: var(--tap);
+		margin: -10px -10px -10px 0;
+		color: var(--muted);
+	}
+	.gear[aria-current] {
+		color: var(--ink);
+	}
+	.company {
+		margin-left: auto;
+	}
+	.mark + .gear {
+		margin-left: auto;
+	}
+	@media (max-width: 899px) {
+		nav a.at-top {
+			display: none;
+		}
+	}
+
 	main {
 		width: 100%;
 		/* Pages use the width of the screen, up to where lines of a table get too long to
@@ -176,6 +220,9 @@
 
 	/* Wider screens: the menu moves to the side. */
 	@media (min-width: 900px) {
+		.gear {
+			display: none;
+		}
 		.shell {
 			grid-template-columns: 232px minmax(0, 1fr);
 		}

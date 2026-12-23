@@ -14,8 +14,15 @@ const FIXED_ACCOUNTS = {
 	bank: 'asset',
 	receivable: 'asset',
 	'vat-input': 'asset',
-	// What the owner paid for the business with private money.
+	// What the owner paid for the business with private money, took out or put in.
 	private: 'equity',
+	// What was on the business account before Stuiver kept it.
+	opening: 'equity',
+	// Costs that are entered and that the bank shows as paid: from the day of the cost
+	// until the day of the payment.
+	payable: 'liability',
+	// VAT paid to the Belastingdienst, less what came back.
+	'vat-settled': 'liability',
 	'vat-sales-high': 'liability',
 	'vat-sales-low': 'liability',
 	'vat-reverse-charge': 'liability',

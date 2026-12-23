@@ -34,6 +34,7 @@ export const nl = {
 		overview: 'Overzicht',
 		invoices: 'Facturen',
 		costs: 'Kosten',
+		bank: 'Bank',
 		vat: 'Btw',
 		clients: 'Klanten',
 		settings: 'Instellingen'
@@ -55,6 +56,9 @@ export const nl = {
 		accounts: {
 			bank: 'Zakelijke rekening',
 			private: 'Privé',
+			opening: 'Beginsaldo',
+			payable: 'Crediteuren',
+			'vat-settled': 'Betaalde btw',
 			receivable: 'Debiteuren',
 			'vat-input': 'Voorbelasting',
 			'vat-sales-high': 'Af te dragen btw hoog tarief',
@@ -66,6 +70,124 @@ export const nl = {
 			'revenue-reversed': 'Omzet btw verlegd',
 			'revenue-untaxed': 'Omzet zonder btw'
 		}
+	},
+
+	bank: {
+		title: 'Bank',
+		import: 'Bestand inlezen',
+		chooseFiles: 'Bestand van uw bank',
+		formats: 'CAMT.053 (xml), of csv van ING of Rabobank.',
+		read: 'Inlezen',
+		none: 'Nog niets ingelezen. Download bij uw bank de af- en bijschrijvingen en lees ze hier in.',
+		show: 'Toon',
+		open: (count: number) => `Te verwerken (${count})`,
+		done: 'Verwerkt',
+		nothingOpen: 'Alles is verwerkt.',
+		nothingDone: 'Nog niets verwerkt.',
+		columns: { date: 'Datum', name: 'Naam en omschrijving', state: 'Status', amount: 'Bedrag' },
+		noName: 'Onbekend',
+		suggestion: {
+			invoice: (number: string) => `Past bij factuur ${number}`,
+			cost: (supplier: string) => `Past bij kosten van ${supplier}`
+		},
+		imported: (added: number) =>
+			added === 1 ? '1 regel ingelezen.' : `${added} regels ingelezen.`,
+		alreadyKnown: (known: number) =>
+			known === 1 ? '1 regel stond er al.' : `${known} regels stonden er al.`,
+		otherSkipped: (count: number) =>
+			count === 1
+				? '1 regel van een andere rekening is overgeslagen.'
+				: `${count} regels van een andere rekening zijn overgeslagen.`,
+		notYourIban: (iban: string) =>
+			`Let op: dit is rekening ${iban}, niet het IBAN uit uw bedrijfsgegevens.`,
+		invalid: {
+			missing: 'Kies een bestand.',
+			'unknown-format':
+				'Dit bestand wordt niet herkend. Kies CAMT.053, of csv van ING of Rabobank.',
+			zip: 'Dit is een zip-bestand. Pak het eerst uit en kies de xml-bestanden.',
+			'too-large': 'Dit bestand is te groot. Download een kortere periode.',
+			'too-many-lines': 'Dit bestand heeft te veel regels. Download een kortere periode.',
+			currency: 'Alleen rekeningen in euro worden ondersteund.',
+			broken: 'Dit bestand is beschadigd of onvolledig. Download het opnieuw.',
+			'several-accounts':
+				'Er staan meerdere rekeningen in dit bestand. Vul uw IBAN in bij de bedrijfsgegevens of download alleen de zakelijke rekening.',
+			'other-account': 'Dit is een andere rekening dan u eerder hebt ingelezen.',
+			empty: 'Er staan geen geboekte regels in dit bestand.'
+		},
+		inFile: (file: string, message: string) => `${file}: ${message}`,
+
+		balanceStuiver: 'Saldo volgens Stuiver',
+		balanceBank: (date: string) => `Saldo volgens de bank op ${date}`,
+		balanceThen: 'Stuiver op die dag',
+		opening: 'Beginsaldo',
+		setOpening: 'Beginsaldo invullen',
+		openingExplained:
+			'Vul het saldo van uw zakelijke rekening in zoals het aan het einde van een dag was. Dan klopt het saldo in Stuiver met dat van uw bank.',
+		openingDate: 'Aan het einde van',
+		openingAmount: 'Saldo',
+		openingNegative: 'Een negatief saldo begint met een min-teken.',
+		openingSuggested: 'Ingevuld uit uw bankbestand.',
+		removeOpening: 'Beginsaldo weghalen',
+
+		files: 'Ingelezen bestanden',
+		fileLine: (lines: number, from: string, to: string) =>
+			`${lines === 1 ? '1 regel' : `${lines} regels`}, ${from} t/m ${to}`,
+		removeFile: (name: string) => `${name} verwijderen`,
+		removeFileTitle: 'Bestand verwijderen',
+		removeFileQuestion: (name: string) =>
+			`Weet u zeker dat u ${name} wilt verwijderen? De regels uit dit bestand worden ook verwijderd, behalve regels die ook in een ander bestand staan.`,
+		removeFileConfirm: 'Ja, verwijderen',
+		fileInUse: 'Maak eerst de verwerkte regels ongedaan.',
+
+		line: 'Bankregel',
+		received: 'Bijschrijving',
+		paid: 'Afschrijving',
+		counterIban: 'Tegenrekening',
+		description: 'Omschrijving',
+		whatIsIt: 'Wat is dit?',
+		reasons: { number: 'factuurnummer', amount: 'bedrag', name: 'naam' },
+		matchOn: (reasons: string) => `Komt overeen op ${reasons}.`,
+		invoicePayment: 'Betaling van een factuur',
+		clientRefund: 'Terugbetaling aan een klant',
+		openInvoice: (amount: string) => `Open: ${amount}`,
+		owedInvoice: (amount: string) => `Terug te betalen: ${amount}`,
+		recordedPayment: (date: string) => `Al vastgelegd op ${date}`,
+		bookPayment: 'Betaling vastleggen',
+		bookRefund: 'Terugbetaling vastleggen',
+		linkRecorded: 'Koppelen',
+		otherInvoice: 'Andere factuur',
+		chooseInvoice: 'Kies een factuur',
+		existingCost: 'Betaling van ingevoerde kosten',
+		existingCredit: 'Ingevoerde terugbetaling van kosten',
+		newCost: 'Nieuwe kosten',
+		supplierRefund: 'Terugbetaling van een leverancier',
+		linkCost: 'Koppelen',
+		vatPaid: 'Btw betaald aan de Belastingdienst',
+		vatReceived: 'Btw ontvangen van de Belastingdienst',
+		withdrawal: 'Privéopname',
+		deposit: 'Privéstorting',
+		ignore: 'Negeren',
+		ignoreExplained: 'Bij negeren wordt er niets geboekt.',
+		undo: 'Ongedaan maken',
+		undoQuestion: 'Weet u zeker dat u dit ongedaan wilt maken?',
+		undoRemovesPayment: 'De betaling bij de factuur wordt ook verwijderd.',
+		undoRemovesCost: 'De kosten die met deze regel zijn aangemaakt, worden ook verwijderd.',
+		undoConfirm: 'Ja, ongedaan maken',
+		booked: {
+			payment: (number: string, client: string) => `Betaling van factuur ${number}, ${client}`,
+			refund: (number: string, client: string) => `Terugbetaling bij factuur ${number}, ${client}`,
+			cost: (supplier: string) => `Kosten van ${supplier}`,
+			ignore: 'Genegeerd'
+		},
+		view: 'Bekijken',
+		saved: 'De regel is verwerkt.',
+		undone: 'Ongedaan gemaakt.',
+		changedMeanwhile: 'Deze regel is intussen gewijzigd. Er is niets opgeslagen.',
+		notPossible: 'Dit kan niet meer. Controleer de factuur of de kosten.',
+		amountDiffers: (amount: string) => `Het bedrag moet ${amount} zijn, zoals op de bank.`,
+		paidByBank: (date: string) => `Betaald via de bank op ${date}`,
+		costChangeUnlinks:
+			'Deze kosten zijn gekoppeld aan de bank. Wijzigt u het bedrag of Betaald met, dan vervalt die koppeling.'
 	},
 
 	overview: {

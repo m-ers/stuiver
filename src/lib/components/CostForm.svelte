@@ -38,8 +38,19 @@
 		receipt?: { name: string; href: string; type: ReceiptType } | null;
 		/** Where "Annuleren" leads. */
 		back: string;
+		/** Entered from a bank line: it was paid from the business account. */
+		fromBank?: boolean;
 	};
-	let { values, errors, scheme, suppliers, today, receipt = null, back }: Props = $props();
+	let {
+		values,
+		errors,
+		scheme,
+		suppliers,
+		today,
+		receipt = null,
+		back,
+		fromBank = false
+	}: Props = $props();
 	const t = $derived(pageTexts());
 	const id = $props.id();
 	let busy = $state(false);
@@ -242,20 +253,22 @@
 				{#if notDeductible}<p class="muted">{t.costs.vatNotDeductible}</p>{/if}
 			</div>
 
-			<div class="field">
-				<label for="{id}-paid-with">{t.costs.paidWith}</label>
-				<select
-					id="{id}-paid-with"
-					name="paidWith"
-					value={values.paidWith}
-					aria-invalid={errors.paidWith ? 'true' : undefined}
-				>
-					{#each PAID_WITH as one (one)}
-						<option value={one}>{t.costs.paidWithChoices[one]}</option>
-					{/each}
-				</select>
-				{#if errors.paidWith}<p class="error">{errors.paidWith}</p>{/if}
-			</div>
+			{#if !fromBank}
+				<div class="field">
+					<label for="{id}-paid-with">{t.costs.paidWith}</label>
+					<select
+						id="{id}-paid-with"
+						name="paidWith"
+						value={values.paidWith}
+						aria-invalid={errors.paidWith ? 'true' : undefined}
+					>
+						{#each PAID_WITH as one (one)}
+							<option value={one}>{t.costs.paidWithChoices[one]}</option>
+						{/each}
+					</select>
+					{#if errors.paidWith}<p class="error">{errors.paidWith}</p>{/if}
+				</div>
+			{/if}
 
 			<Field
 				label={t.costs.description}

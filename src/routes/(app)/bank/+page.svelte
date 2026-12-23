@@ -1,0 +1,411 @@
+<script lang="ts">
+	import { Trash2, Upload } from '@lucide/svelte';
+	import { enhance } from '$app/forms';
+	import Notice from '#lib/components/Notice.svelte';
+	import Question from '#lib/components/Question.svelte';
+	import { formatDate, formatDateShort, todayInTheNetherlands } from '#lib/dates.ts';
+	import { pageTexts } from '#lib/i18n/page.ts';
+	import { formatMoney } from '#lib/money.ts';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	const t = $derived(pageTexts());
+	const money = (cents: number) => formatMoney(cents, t.locale);
+	const day = (date: string) => formatDateShort(date, t.locale);
+	const today = todayInTheNetherlands();
+
+	let busy = $state(false);
+	let chosen = $state(0);
+	let removing = $state<{ id: number; fileName: string } | null>(null);
+
+	type Line = (typeof data.lines)[number];
+	function said(line: Line) {
+		const b = t.bank.booked;
+		if (line.kind === 'payment') {
+			const { number, clientName } = line.invoice!;
+			return line.amount > 0 ? b.payment(number, clientName) : b.refund(number, clientName);
+		}
+		if (line.kind === 'cost') return b.cost(line.cost!.supplier);
+		if (line.kind === 'vat') return line.amount > 0 ? t.bank.vatReceived : t.bank.vatPaid;
+		if (line.kind === 'private') return line.amount > 0 ? t.bank.deposit : t.bank.withdrawal;
+		return b.ignore;
+	}
+	const hinted = (hint: NonNullable<Line['hint']>) =>
+		'invoice' in hint
+			? t.bank.suggestion.invoice(hint.invoice!)
+			: t.bank.suggestion.cost(hint.cost);
+</script>
+
+<svelte:head>
+	<title>{t.bank.title} – Stuiver</title>
+</svelte:head>
+
+<h1>{t.bank.title}</h1>
+
+{#if form?.error}
+	<Notice kind="serious"><p>{form.error}</p></Notice>
+{:else if data.done === 'imported'}
+	<Notice kind="good">
+		<p>
+			{t.bank.imported(data.result.added)}
+			{#if data.result.known}{t.bank.alreadyKnown(data.result.known)}{/if}
+			{#if data.result.other}{t.bank.otherSkipped(data.result.other)}{/if}
+		</p>
+	</Notice>
+	{#if data.otherIban}
+		<Notice kind="warn"><p>{t.bank.notYourIban(data.otherIban)}</p></Notice>
+	{/if}
+{:else if data.done === 'saved'}
+	<Notice kind="good">
+		<p>
+			{t.bank.saved}
+			{#if data.line}<a href="/bank/{data.line}">{t.bank.view}</a>{/if}
+		</p>
+	</Notice>
+{:else if data.done === 'undone'}
+	<Notice kind="good"><p>{t.bank.undone}</p></Notice>
+{/if}
+
+<form
+	class="card upload"
+	method="POST"
+	action="?/import"
+	enctype="multipart/form-data"
+	{@attach enhance(() => {
+		busy = true;
+		return async ({ update }) => {
+			await update();
+			busy = false;
+			chosen = 0;
+		};
+	})}
+>
+	<label for="bank-file">{t.bank.chooseFiles}</label>
+	<input
+		id="bank-file"
+		type="file"
+		name="file"
+		multiple
+		accept=".xml,.csv,text/xml,application/xml,text/csv"
+		aria-describedby="bank-formats"
+		onchange={(event) => (chosen = event.currentTarget.files?.length ?? 0)}
+	/>
+	<button class={['button', { quiet: chosen === 0 }]} disabled={busy}>
+		<Upload size={20} aria-hidden="true" />
+		{t.bank.read}
+	</button>
+	<p class="muted small" id="bank-formats">{t.bank.formats}</p>
+</form>
+
+{#if !data.any}
+	<p class="muted">{t.bank.none}</p>
+{:else}
+	<dl class="card balances">
+		<div>
+			<dt>{t.bank.balanceStuiver}</dt>
+			<dd class="figures big">{money(data.balance)}</dd>
+		</div>
+		{#if data.statement}
+			<div>
+				<dt>{t.bank.balanceBank(day(data.statement.date))}</dt>
+				<dd class="figures">{money(data.statement.amount)}</dd>
+			</div>
+			{#if data.statement.stuiver !== null && data.statement.stuiver !== data.statement.amount}
+				<div>
+					<dt>{t.bank.balanceThen}</dt>
+					<dd class="figures differs">{money(data.statement.stuiver)}</dd>
+				</div>
+			{/if}
+		{/if}
+		<div>
+			<dt>{t.bank.opening}</dt>
+			<dd>
+				<a href="/bank/opening">
+					{data.opening
+						? `${money(data.opening.amount)} (${day(data.opening.date)})`
+						: t.bank.setOpening}
+				</a>
+			</dd>
+		</div>
+	</dl>
+
+	<nav class="tabs" aria-label={t.bank.show}>
+		<a href="/bank" aria-current={data.show === 'open' ? 'page' : undefined}>
+			{t.bank.open(data.openCount)}
+		</a>
+		<a href="/bank?show=done" aria-current={data.show === 'done' ? 'page' : undefined}>
+			{t.bank.done}
+		</a>
+	</nav>
+
+	{#if data.lines.length === 0}
+		<p class="muted">{data.show === 'open' ? t.bank.nothingOpen : t.bank.nothingDone}</p>
+	{:else}
+		<div class="table">
+			<div class="head" aria-hidden="true">
+				<span>{t.bank.columns.date}</span>
+				<span>{t.bank.columns.name}</span>
+				<span>{t.bank.columns.state}</span>
+				<span class="right">{t.bank.columns.amount}</span>
+			</div>
+			<ul>
+				{#each data.lines as line (line.id)}
+					<li>
+						<a href="/bank/{line.id}">
+							<span class="date muted">{day(line.date)}</span>
+							<span class="who">
+								<span class="name">{line.name || line.description || t.bank.noName}</span>
+								{#if line.name && line.description}
+									<span class="text muted">{line.description}</span>
+								{/if}
+							</span>
+							<span class="state">
+								{#if line.kind}{said(line)}{:else if line.hint}{hinted(line.hint)}{/if}
+							</span>
+							<span class={['amount figures', { incoming: line.amount > 0 }]}>
+								{line.amount > 0 ? '+ ' : ''}{money(line.amount)}
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+
+	<section>
+		<h2>{t.bank.files}</h2>
+		<ul class="card files">
+			{#each data.imports as file (file.id)}
+				<li>
+					<div>
+						<p class="file">{file.fileName}</p>
+						<p class="muted small">
+							{t.bank.fileLine(file.lines, day(file.from), day(file.to))} ·
+							{formatDate(todayInTheNetherlands(new Date(file.importedAt)), t.locale)}
+						</p>
+						{#if file.booked}<p class="muted small">{t.bank.fileInUse}</p>{/if}
+					</div>
+					{#if !file.booked}
+						<button
+							type="button"
+							class="button danger bin"
+							aria-label={t.bank.removeFile(file.fileName)}
+							title={t.bank.removeFileTitle}
+							aria-haspopup="dialog"
+							onclick={() => (removing = file)}
+						>
+							<Trash2 size={20} aria-hidden="true" />
+						</button>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
+
+{#if removing}
+	<Question tone="serious" title={t.bank.removeFileTitle} onclose={() => (removing = null)}>
+		<p>{t.bank.removeFileQuestion(removing.fileName)}</p>
+		<form class="answers" method="POST" action="?/removeFile">
+			<input type="hidden" name="import" value={removing.id} />
+			<button type="button" class="button quiet" onclick={() => (removing = null)}>
+				{t.cancel}
+			</button>
+			<button class="button danger sure">{t.bank.removeFileConfirm}</button>
+		</form>
+	</Question>
+{/if}
+
+<style>
+	.upload {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 16px;
+	}
+	.upload label {
+		font-weight: 600;
+	}
+	.upload input {
+		flex: 1 1 16rem;
+		min-width: 0;
+		font: inherit;
+		color: var(--ink);
+	}
+	.upload input::file-selector-button {
+		min-height: var(--tap);
+		margin-right: 12px;
+		padding: 0 14px;
+		border: 1px solid var(--field-edge);
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--ink);
+		font: inherit;
+		font-weight: 650;
+		cursor: pointer;
+	}
+	.upload p {
+		flex-basis: 100%;
+	}
+	.small {
+		font-size: 0.9375rem;
+	}
+	.balances {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 14px 40px;
+		margin: 0;
+	}
+	.balances dt {
+		color: var(--muted);
+		font-size: 0.9375rem;
+	}
+	.big {
+		font-size: 1.3125rem;
+		font-weight: 700;
+	}
+	.differs {
+		color: var(--warn);
+		font-weight: 650;
+	}
+	.tabs {
+		display: flex;
+		gap: 4px;
+		border-bottom: 1px solid var(--rule);
+	}
+	.tabs a {
+		display: flex;
+		align-items: center;
+		min-height: var(--tap);
+		padding: 0 14px;
+		color: var(--muted);
+		font-weight: 600;
+		text-decoration: none;
+		border-bottom: 3px solid transparent;
+	}
+	.tabs a[aria-current] {
+		color: var(--ink);
+		border-bottom-color: var(--action);
+	}
+	.table {
+		background: var(--surface);
+		border: 1px solid var(--rule);
+		border-radius: var(--radius-card);
+	}
+	ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	li + li {
+		border-top: 1px solid var(--rule);
+	}
+	.head {
+		display: none;
+	}
+	li a {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas: 'who amount' 'date amount' 'state state';
+		gap: 0 12px;
+		padding: 10px 16px;
+		color: var(--ink);
+		text-decoration: none;
+	}
+	li a:hover {
+		background: var(--paper);
+	}
+	.date {
+		grid-area: date;
+		font-size: 0.9375rem;
+	}
+	.who {
+		grid-area: who;
+		display: grid;
+		min-width: 0;
+	}
+	.name {
+		font-weight: 600;
+	}
+	.name,
+	.text {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.text {
+		display: none;
+		font-size: 0.9375rem;
+	}
+	.state {
+		grid-area: state;
+		color: var(--link);
+		font-size: 0.9375rem;
+	}
+	.state:empty {
+		display: none;
+	}
+	.amount {
+		grid-area: amount;
+		text-align: right;
+		white-space: nowrap;
+		font-weight: 600;
+	}
+	.incoming {
+		color: var(--good);
+	}
+	@container page (min-width: 48rem) {
+		.head,
+		li a {
+			display: grid;
+			grid-template-columns: 7.5rem minmax(0, 1.4fr) minmax(0, 1fr) 8rem;
+			grid-template-areas: 'date who state amount';
+			align-items: center;
+			gap: 16px;
+			min-height: var(--row);
+			padding: 6px 16px;
+		}
+		.head {
+			color: var(--muted);
+			font-size: 0.875rem;
+			font-weight: 600;
+			border-bottom: 1px solid var(--rule);
+		}
+		.head span {
+			grid-area: auto;
+		}
+		.text,
+		.state:empty {
+			display: block;
+		}
+	}
+	.right {
+		text-align: right;
+	}
+	section {
+		display: grid;
+		gap: 10px;
+	}
+	.files {
+		padding: 0 20px;
+	}
+	.files li {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 12px 0;
+	}
+	.files li > div {
+		min-width: 0;
+	}
+	.file {
+		overflow-wrap: anywhere;
+		font-weight: 600;
+	}
+	.bin {
+		flex: none;
+		width: var(--tap);
+		padding: 0;
+	}
+</style>
