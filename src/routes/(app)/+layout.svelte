@@ -7,9 +7,19 @@
 	let { data, children }: LayoutProps = $props();
 	const t = $derived(pageTexts());
 
-	// More entries (Facturen, Kosten, Btw) join this list as they are built.
+	// More entries (Kosten, Btw) join this list as they are built.
 	const links = $derived([
 		{ href: '/', label: t.menu.overview, icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
+		{
+			href: '/invoices',
+			label: t.menu.invoices,
+			icon: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6'
+		},
+		{
+			href: '/clients',
+			label: t.menu.clients,
+			icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5'
+		},
 		{
 			href: '/settings',
 			label: t.menu.settings,
@@ -63,6 +73,7 @@
 	}
 
 	.shell {
+		--top: 61px;
 		min-height: 100dvh;
 		display: grid;
 		grid-template-rows: auto 1fr;
@@ -110,6 +121,11 @@
 		align-content: start;
 	}
 
+	/* A form with a table in it, such as the lines of an invoice, gets more room. */
+	main:has(:global(form.wide)) {
+		max-width: 64rem;
+	}
+
 	/* Phone: the menu sits under your thumb. */
 	nav {
 		position: fixed;
@@ -126,7 +142,9 @@
 		flex-direction: column;
 		align-items: center;
 		gap: 2px;
-		min-width: 88px;
+		flex: 1 1 0;
+		max-width: 120px;
+		min-width: 0;
 		min-height: var(--tap);
 		padding: 6px 8px;
 		border-radius: var(--radius);
@@ -154,12 +172,22 @@
 		.shell {
 			grid-template-columns: 232px minmax(0, 1fr);
 		}
+		/* The top bar and the menu stay where they are while the page scrolls. */
 		.top {
 			grid-column: 1 / -1;
-			padding: 14px 28px;
+			position: sticky;
+			top: 0;
+			z-index: 6;
+			box-sizing: border-box;
+			height: var(--top);
+			padding: 0 28px;
 		}
 		nav {
-			position: static;
+			position: sticky;
+			inset: var(--top) auto auto auto;
+			align-self: start;
+			height: calc(100dvh - var(--top));
+			overflow-y: auto;
 			flex-direction: column;
 			justify-content: flex-start;
 			gap: 4px;
@@ -168,8 +196,10 @@
 			padding: 20px 14px;
 		}
 		nav a {
+			flex: none;
 			flex-direction: row;
 			gap: 12px;
+			max-width: none;
 			min-width: 0;
 			padding: 0 12px;
 			font-size: 1rem;

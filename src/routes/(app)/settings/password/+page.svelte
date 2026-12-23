@@ -73,14 +73,6 @@
 </form>
 
 <style>
-	.back {
-		justify-self: start;
-		margin-bottom: -12px;
-		font-size: 0.9375rem;
-	}
-	.back::before {
-		content: '‹ ';
-	}
 	form {
 		display: grid;
 		gap: 18px;

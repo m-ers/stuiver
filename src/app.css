@@ -157,12 +157,196 @@ a {
 	cursor: progress;
 }
 
+/* Removing something for good: red, and quiet until it is meant. */
+.button.danger {
+	background: var(--surface);
+	color: var(--serious);
+	border-color: color-mix(in srgb, var(--serious) 45%, transparent);
+}
+
+.button.danger:hover {
+	background: var(--serious-wash);
+}
+
+.button.danger.sure {
+	background: var(--serious);
+	color: var(--surface);
+	border-color: transparent;
+}
+
+.button.danger.sure:hover {
+	background: color-mix(in srgb, var(--serious) 88%, var(--ink));
+}
+
+/* The button to remove something opens a question first; the answer does the removing. */
+details.remove {
+	justify-self: start;
+	max-width: 100%;
+}
+
+details.remove > summary {
+	list-style: none;
+	user-select: none;
+}
+
+details.remove > summary::-webkit-details-marker {
+	display: none;
+}
+
+details.remove[open] > summary {
+	background: var(--serious-wash);
+}
+
+details.remove > form {
+	display: grid;
+	justify-items: start;
+	gap: 12px;
+	margin-top: 12px;
+	padding: 16px;
+	border: 1px solid color-mix(in srgb, var(--serious) 30%, transparent);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+
 /* Cards hold one subject each. */
 .card {
 	background: var(--surface);
 	border: 1px solid var(--rule);
 	border-radius: var(--radius-card);
 	padding: 20px;
+}
+
+/* A list of rows that each lead somewhere. Used on a card. */
+.rows {
+	list-style: none;
+	margin: 0;
+	padding: 0 20px;
+}
+
+.rows a {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	min-height: 56px;
+	color: var(--ink);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.rows li + li {
+	border-top: 1px solid var(--rule);
+}
+
+.rows .value {
+	margin-left: auto;
+	color: var(--muted);
+	font-weight: 400;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rows svg {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	fill: none;
+	stroke: var(--muted);
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+/* The link back to the screen above this one. */
+.back {
+	justify-self: start;
+	margin-bottom: -12px;
+	font-size: 0.9375rem;
+}
+
+.back::before {
+	content: '‹ ';
+}
+
+/* The head of a screen: its title with the main action next to it. */
+.page-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px 16px;
+}
+
+/* A form of several groups of fields. */
+.form {
+	display: grid;
+	gap: 24px;
+	justify-items: start;
+}
+
+.group {
+	width: 100%;
+	margin: 0;
+	padding: 20px;
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-card);
+	background: var(--surface);
+	display: grid;
+	gap: 18px;
+}
+
+.group > legend {
+	float: left;
+	width: 100%;
+	padding: 0;
+	font-size: 1.1875rem;
+	font-weight: 650;
+}
+
+.group > legend + * {
+	clear: both;
+}
+
+/* Two fields side by side: a short one and one that takes the rest. */
+.pair {
+	display: grid;
+	grid-template-columns: 9rem 1fr;
+	gap: 12px;
+	align-items: start;
+}
+
+/* A word that says where something stands, such as "Betaald". */
+.badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 10px;
+	border-radius: 999px;
+	border: 1px solid var(--rule);
+	background: var(--paper);
+	color: var(--muted);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	line-height: 1.4;
+	white-space: nowrap;
+}
+
+.badge.good {
+	background: var(--good-wash);
+	color: var(--good);
+	border-color: color-mix(in srgb, var(--good) 30%, transparent);
+}
+
+.badge.serious {
+	background: var(--serious-wash);
+	color: var(--serious);
+	border-color: color-mix(in srgb, var(--serious) 30%, transparent);
+}
+
+.badge.plain {
+	background: var(--surface);
+	color: var(--ink);
+	border-color: var(--field-edge);
 }
 
 /* A message about what just happened, or what needs attention. */

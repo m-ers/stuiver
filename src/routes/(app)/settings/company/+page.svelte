@@ -38,6 +38,7 @@
 {/if}
 
 <form
+	class="form"
 	method="POST"
 	novalidate
 	{@attach enhance(() => {
@@ -169,45 +170,3 @@
 
 	<button class="button" disabled={busy}>{t.save}</button>
 </form>
-
-<style>
-	.back {
-		justify-self: start;
-		margin-bottom: -12px;
-		font-size: 0.9375rem;
-	}
-	.back::before {
-		content: '‹ ';
-	}
-	form {
-		display: grid;
-		gap: 24px;
-		justify-items: start;
-	}
-	.group {
-		width: 100%;
-		margin: 0;
-		padding: 20px;
-		border: 1px solid var(--rule);
-		border-radius: var(--radius-card);
-		background: var(--surface);
-		display: grid;
-		gap: 18px;
-	}
-	.group > legend {
-		float: left;
-		width: 100%;
-		padding: 0;
-		font-size: 1.1875rem;
-		font-weight: 650;
-	}
-	.group > legend + :global(*) {
-		clear: both;
-	}
-	.pair {
-		display: grid;
-		grid-template-columns: 9rem 1fr;
-		gap: 12px;
-		align-items: start;
-	}
-</style>

@@ -1,0 +1,598 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { isIsoDate, yearOf } from '#lib/dates.ts';
+	import { pageTexts } from '#lib/i18n/page.ts';
+	import { totalLines } from '#lib/invoice-document.ts';
+	import {
+		amountOf,
+		emptyLine,
+		MAX_LINES,
+		totalsOf,
+		type InvoiceFormContext,
+		type InvoiceFormErrors,
+		type InvoiceFormValues,
+		type LineErrors,
+		type LineItem,
+		type LineValues
+	} from '#lib/invoice.ts';
+	import { formatMoney, parseMoney } from '#lib/money.ts';
+	import { parseQuantity } from '#lib/quantity.ts';
+	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
+	import { isSaleVat, vatRateOf } from '#lib/tax/vat.ts';
+	import Field from './Field.svelte';
+	import Notice from './Notice.svelte';
+
+	type Props = {
+		values: InvoiceFormValues;
+		errors: InvoiceFormErrors;
+		context: InvoiceFormContext;
+		/** Where "back" leads: the screen this form was opened from. */
+		backHref: string;
+	};
+	let { values, errors, context, backHref }: Props = $props();
+	const t = $derived(pageTexts());
+	const id = $props.id();
+
+	/*
+	  The form keeps its own copy of what is typed, so that lines can be added and the
+	  amounts follow along. Whoever shows this form makes a new one after each answer of
+	  the server (with a key block): the copy and the errors then match again.
+	*/
+	type Line = LineValues & { key: number; errors: LineErrors };
+	const start = () => ({
+		invoiceDate: values.invoiceDate,
+		lines: values.lines.map((line, index): Line => ({
+			...line,
+			key: index,
+			errors: errors.line[index] ?? {}
+		}))
+	});
+	let lines = $state(start().lines);
+	let invoiceDate = $state(start().invoiceDate);
+	let nextKey = lines.length;
+	let busy = $state(false);
+	/** The form was sent but no answer came back. */
+	let notSent = $state(false);
+	let listElement: HTMLOListElement | undefined = $state();
+
+	const defaultVat = $derived(context.allowedVat[0]!);
+	if (lines.length === 0) addLine(false);
+
+	function addLine(focus = true) {
+		lines.push({ ...emptyLine(defaultVat), key: nextKey++, errors: {} });
+		if (focus) {
+			// The new line is on the screen after this turn: then typing can start.
+			queueMicrotask(() =>
+				listElement?.querySelector<HTMLElement>('li:last-child textarea')?.focus()
+			);
+		}
+	}
+
+	function removeLine(key: number) {
+		const index = lines.findIndex((line) => line.key === key);
+		lines.splice(index, 1);
+		// Keep the keyboard where it was: on the line that took its place, or the last one.
+		queueMicrotask(() => {
+			const items = listElement?.querySelectorAll<HTMLElement>('li textarea');
+			items?.[Math.min(index, items.length - 1)]?.focus();
+		});
+	}
+
+	/**
+	 * The VAT rates that are used: those of the year of the invoice date. A credit note
+	 * keeps the rates of the invoice it corrects.
+	 */
+	const rulesYear = $derived(
+		!context.isCreditNote && isIsoDate(invoiceDate) && hasRules(yearOf(invoiceDate))
+			? yearOf(invoiceDate)
+			: context.rulesYear
+	);
+	const vatLabel = (kind: string) =>
+		isSaleVat(kind) ? t.invoices.vatChoice[kind](vatRateOf(kind, rulesFor(rulesYear)) ?? 0) : kind;
+
+	/** A line as numbers, or null while it cannot be read as such yet. */
+	function itemOf(line: LineValues): LineItem | null {
+		const quantity = parseQuantity(line.quantity);
+		const unitPrice = parseMoney(line.unitPrice);
+		if (quantity === null || unitPrice === null || !isSaleVat(line.vat)) return null;
+		// Beyond this the sum is no longer exact; the server refuses such a line anyway.
+		if (!Number.isSafeInteger(quantity * unitPrice)) return null;
+		return { description: line.description, quantity, unitPrice, vat: line.vat };
+	}
+	const money = (cents: number) => formatMoney(cents, t.locale);
+	const amountText = (line: LineValues) => {
+		const item = itemOf(line);
+		return item ? money(amountOf(item)) : '';
+	};
+	const totals = $derived(
+		totalLines(
+			totalsOf(
+				lines.map(itemOf).filter((item) => item !== null),
+				`${rulesYear}-01-01`
+			),
+			t
+		)
+	);
+
+	/** Makes a description field as tall as its text. */
+	function fit(area: HTMLTextAreaElement) {
+		area.style.height = 'auto';
+		area.style.height = `${area.scrollHeight + 2}px`;
+	}
+</script>
+
+<form
+	class="form wide"
+	method="POST"
+	novalidate
+	{@attach enhance(() => {
+		busy = true;
+		notSent = false;
+		return async ({ result, update }) => {
+			// No answer, or one that makes no sense, as on a train: everything that was typed
+			// stays where it is, to try again.
+			if (result.type === 'error') notSent = true;
+			else await update({ reset: false });
+			busy = false;
+		};
+	})}
+>
+	{#if context.revision !== null}
+		<input type="hidden" name="revision" value={context.revision} />
+	{/if}
+	<div class="group head">
+		{#if context.isCreditNote}
+			{const client = $derived(context.clients.find(({ id }) => String(id) === values.clientId))}
+			<input type="hidden" name="clientId" value={values.clientId} />
+			<div class="field">
+				<span class="label">{t.invoices.client}</span>
+				<p>{client?.name}</p>
+			</div>
+		{:else}
+			<div class="field">
+				<label for="{id}-client">{t.invoices.client}</label>
+				<select
+					id="{id}-client"
+					name="clientId"
+					value={values.clientId}
+					aria-invalid={errors.clientId ? 'true' : undefined}
+					aria-describedby={errors.clientId ? `${id}-client-error` : undefined}
+				>
+					<option value="">{t.invoices.chooseClient}</option>
+					{#each context.clients as client (client.id)}
+						<option value={String(client.id)}>{client.name}</option>
+					{/each}
+				</select>
+				{#if errors.clientId}<p class="error" id="{id}-client-error">{errors.clientId}</p>{/if}
+			</div>
+		{/if}
+
+		<div class="dates">
+			<Field
+				label={t.invoices.invoiceDate}
+				name="invoiceDate"
+				type="date"
+				value={invoiceDate}
+				oninput={(event) => (invoiceDate = event.currentTarget.value)}
+				error={errors.invoiceDate}
+				required
+			/>
+			<Field
+				label={t.invoices.deliveryDate}
+				name="deliveryDate"
+				type="date"
+				value={values.deliveryDate}
+				error={errors.deliveryDate}
+				required
+			/>
+		</div>
+		<Field
+			label={t.invoices.reference}
+			name="reference"
+			value={values.reference}
+			error={errors.reference}
+			hint={t.invoices.referenceHint}
+			autocomplete="off"
+		/>
+	</div>
+
+	<section class="group lines" aria-labelledby="{id}-lines">
+		<div>
+			<h2 id="{id}-lines">{t.invoices.lines}</h2>
+			{#if context.allowedVat.length > 1}<p class="muted">{t.invoices.pricesExVat}</p>{/if}
+		</div>
+		{#if errors.lines}<p class="error" id="{id}-lines-error">{errors.lines}</p>{/if}
+
+		<ol bind:this={listElement} aria-describedby={errors.lines ? `${id}-lines-error` : undefined}>
+			{#each lines as line, index (line.key)}
+				{const n = $derived(index + 1)}
+				{const field = $derived(`${id}-${line.key}`)}
+				<li class={{ 'with-vat': context.allowedVat.length > 1 }} aria-label={t.invoices.line(n)}>
+					<div class="field description">
+						<label for="{field}-description">{t.invoices.description}</label>
+						<textarea
+							id="{field}-description"
+							name="description"
+							rows="1"
+							bind:value={line.description}
+							oninput={(event) => fit(event.currentTarget)}
+							{@attach fit}
+							aria-invalid={line.errors.description ? 'true' : undefined}
+							aria-describedby={line.errors.description ? `${field}-description-error` : undefined}
+						></textarea>
+						{#if line.errors.description}
+							<p class="error" id="{field}-description-error">{line.errors.description}</p>
+						{/if}
+					</div>
+					<div class="field quantity">
+						<label for="{field}-quantity">{t.invoices.quantity}</label>
+						<input
+							id="{field}-quantity"
+							name="quantity"
+							class="figures"
+							bind:value={line.quantity}
+							inputmode={context.isCreditNote ? undefined : 'decimal'}
+							autocomplete="off"
+							aria-invalid={line.errors.quantity ? 'true' : undefined}
+							aria-describedby={line.errors.quantity ? `${field}-quantity-error` : undefined}
+						/>
+						{#if line.errors.quantity}
+							<p class="error" id="{field}-quantity-error">{line.errors.quantity}</p>
+						{/if}
+					</div>
+					<div class="field price">
+						<label for="{field}-price">{t.invoices.unitPrice}</label>
+						<input
+							id="{field}-price"
+							name="unitPrice"
+							class="figures"
+							bind:value={line.unitPrice}
+							inputmode="decimal"
+							autocomplete="off"
+							placeholder="0,00"
+							aria-invalid={line.errors.unitPrice ? 'true' : undefined}
+							aria-describedby={line.errors.unitPrice ? `${field}-price-error` : undefined}
+						/>
+						{#if line.errors.unitPrice}
+							<p class="error" id="{field}-price-error">{line.errors.unitPrice}</p>
+						{/if}
+					</div>
+					{#if context.allowedVat.length > 1}
+						<div class="field vat">
+							<label for="{field}-vat">{t.invoices.vat}</label>
+							<select id="{field}-vat" name="vat" bind:value={line.vat}>
+								{#each context.allowedVat as kind (kind)}
+									<option value={kind}>{vatLabel(kind)}</option>
+								{/each}
+							</select>
+						</div>
+					{:else}
+						<input type="hidden" name="vat" value={line.vat} />
+					{/if}
+					<p class="amount">
+						<span class="label">{t.invoices.amount}</span>
+						<span class="figures">{amountText(line) || '–'}</span>
+					</p>
+					{#if lines.length > 1}
+						<button
+							type="button"
+							class="remove"
+							aria-label={t.invoices.removeLine(n)}
+							title={t.invoices.removeLine(n)}
+							onclick={() => removeLine(line.key)}
+						>
+							<svg viewBox="0 0 24 24" aria-hidden="true">
+								<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 11v5M13.5 11v5" />
+							</svg>
+						</button>
+					{/if}
+				</li>
+			{/each}
+		</ol>
+
+		{#if lines.length < MAX_LINES}
+			<button type="button" class="button quiet add" onclick={() => addLine()}>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+				{t.invoices.addLine}
+			</button>
+		{/if}
+
+		<dl class="totals" aria-live="polite">
+			{#each totals as total, index (index)}
+				<div class={{ strong: total.strong }}>
+					<dt>{total.label}</dt>
+					<dd class="figures">{total.value}</dd>
+				</div>
+			{/each}
+		</dl>
+	</section>
+
+	<div class="group">
+		<div class="field">
+			<label for="{id}-note">{t.invoices.note}</label>
+			<p class="hint" id="{id}-note-hint">{t.invoices.noteHint}</p>
+			<textarea
+				id="{id}-note"
+				name="note"
+				rows="3"
+				value={values.note}
+				oninput={(event) => fit(event.currentTarget)}
+				{@attach fit}
+				aria-invalid={errors.note ? 'true' : undefined}
+				aria-describedby="{id}-note-hint{errors.note ? ` ${id}-note-error` : ''}"></textarea>
+			{#if errors.note}<p class="error" id="{id}-note-error">{errors.note}</p>{/if}
+		</div>
+	</div>
+
+	{#if notSent}
+		<Notice kind="serious"><p>{t.invoices.notSent}</p></Notice>
+	{/if}
+	<div class="actions">
+		<button class="button" disabled={busy}>{t.save}</button>
+		<a class="button quiet" href={backHref}>{t.cancel}</a>
+	</div>
+</form>
+
+<style>
+	.field {
+		display: grid;
+		gap: 6px;
+		min-width: 0;
+	}
+	label,
+	.label {
+		font-weight: 600;
+	}
+	.hint {
+		margin-top: -4px;
+		color: var(--muted);
+		font-size: 0.9375rem;
+	}
+	input:not([type='hidden']),
+	select,
+	textarea {
+		width: 100%;
+		min-height: var(--tap);
+		padding: 0 14px;
+		border: 1px solid var(--field-edge);
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--ink);
+		font: inherit;
+	}
+	textarea {
+		display: block;
+		padding: 11px 14px;
+		resize: none;
+		overflow: hidden;
+	}
+	select {
+		appearance: none;
+		padding-right: 38px;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+		background-repeat: no-repeat;
+		background-position: right 10px center;
+		background-size: 22px;
+		text-overflow: ellipsis;
+	}
+	@media (prefers-color-scheme: dark) {
+		select {
+			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+		}
+	}
+	input:focus-visible,
+	select:focus-visible,
+	textarea:focus-visible {
+		outline: 2px solid var(--link);
+		outline-offset: 1px;
+		border-radius: var(--radius);
+	}
+	[aria-invalid='true'] {
+		border-color: var(--serious);
+		box-shadow: inset 0 0 0 1px var(--serious);
+	}
+	.error {
+		color: var(--serious);
+		font-size: 0.9375rem;
+	}
+
+	/* Under each other on a phone: a date field does not shrink to half its width. */
+	.dates {
+		display: grid;
+		gap: 18px 12px;
+		align-items: start;
+	}
+	@media (min-width: 480px) {
+		.dates {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	/* The lines. On a phone each line is a block of its own: the description, then the
+	   figures side by side, then the amount with the button to take the line away. */
+	ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 0;
+	}
+	li {
+		display: grid;
+		grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
+		grid-template-areas:
+			'description description'
+			'quantity price'
+			'amount remove';
+		gap: 12px;
+		align-items: start;
+		padding: 16px 0;
+		border-top: 1px solid var(--rule);
+	}
+	li.with-vat {
+		grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 4fr);
+		grid-template-areas:
+			'description description description'
+			'quantity price vat'
+			'amount amount remove';
+	}
+	li:first-child {
+		padding-top: 0;
+		border-top: 0;
+	}
+	.description {
+		grid-area: description;
+	}
+	.quantity {
+		grid-area: quantity;
+	}
+	.price {
+		grid-area: price;
+	}
+	.vat {
+		grid-area: vat;
+	}
+	.quantity input,
+	.price input {
+		text-align: right;
+	}
+	.amount {
+		grid-area: amount;
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		min-height: 44px;
+		padding-top: 10px;
+	}
+	.amount .label {
+		color: var(--muted);
+		font-weight: 400;
+	}
+	.remove {
+		grid-area: remove;
+		justify-self: end;
+		display: grid;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		border: 0;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.remove:hover {
+		background: var(--paper);
+		color: var(--serious);
+	}
+	svg {
+		width: 22px;
+		height: 22px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.add {
+		justify-self: start;
+	}
+
+	.totals {
+		margin: 0;
+		padding-top: 14px;
+		border-top: 1px solid var(--rule);
+	}
+	.totals div {
+		display: flex;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 3px 0;
+	}
+	.totals dt {
+		color: var(--muted);
+	}
+	.totals .strong {
+		margin-top: 6px;
+		font-size: 1.1875rem;
+		font-weight: 650;
+	}
+	.totals .strong dt {
+		color: var(--ink);
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		width: 100%;
+	}
+
+	/* The form may use more of a wide screen than other pages, for the lines. All its
+	   blocks take that width, so their edges stay in line; the fields at the top then sit
+	   next to each other instead of being stretched. */
+	form {
+		container: invoice / inline-size;
+	}
+	.lines {
+		container: lines / inline-size;
+	}
+	@container invoice (min-width: 51rem) {
+		.head {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 18px 24px;
+			align-items: start;
+		}
+	}
+
+	/* With room to spare a line is one row, and only the first one shows what is what.
+	   The room is that of the lines themselves, not of the screen: the fixed columns need
+	   37rem, and the description has to keep a useful width next to them. */
+	@container lines (min-width: 48rem) {
+		li,
+		li.with-vat {
+			grid-template-columns: minmax(0, 1fr) 5.5rem 8rem 7.5rem 44px;
+			grid-template-areas: 'description quantity price amount remove';
+			padding: 6px 0;
+			border-top: 0;
+		}
+		li.with-vat {
+			grid-template-columns: minmax(0, 1fr) 5.5rem 8rem 9.5rem 7.5rem 44px;
+			grid-template-areas: 'description quantity price vat amount remove';
+		}
+		li:not(:first-child) label,
+		li:not(:first-child) .amount .label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+		.amount {
+			display: grid;
+			gap: 6px;
+			justify-items: end;
+			min-height: 0;
+			padding-top: 0;
+		}
+		.amount .label {
+			font-weight: 600;
+			color: var(--ink);
+		}
+		.amount .figures {
+			display: flex;
+			align-items: center;
+			min-height: var(--tap);
+		}
+		.remove {
+			align-self: end;
+			height: var(--tap);
+		}
+		.totals {
+			width: 20rem;
+			max-width: 100%;
+			margin-left: auto;
+		}
+	}
+</style>

@@ -1,5 +1,6 @@
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 
 // One fresh installation, used from the first visit onwards. The tests depend on each
 // other's result, so they run in order and stop at the first failure.
@@ -341,7 +342,8 @@ test('forgotten password: the reset command sets a new one and keeps everything 
 	// Run without a terminal, the command reads the new password from its input.
 	const reset = (input: string) =>
 		spawnSync('node', ['scripts/reset-password.js'], {
-			env: { ...process.env, DATA_DIR: process.env.STUIVER_TEST_DATA },
+			// The data folder of this installation: see playwright.config.ts.
+			env: { ...process.env, DATA_DIR: join(process.env.STUIVER_TEST_DATA!, 'foundation') },
 			input,
 			encoding: 'utf8'
 		});

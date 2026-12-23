@@ -3,8 +3,9 @@
 Boekhouding voor kleine ondernemers: facturen, kosten en de btw-aangifte. Stuiver draait op
 je eigen server, bewaart alles in één map en maakt geen verbinding met diensten van anderen.
 
-> **In aanbouw.** Gebruik Stuiver nog niet voor je echte administratie. Nu werkt alleen de
-> basis: inloggen, bedrijfsgegevens en de btw-regeling.
+> **In aanbouw.** Gebruik Stuiver nog niet voor je echte administratie. Nu werken de
+> basis (inloggen, bedrijfsgegevens, btw-regeling), klanten en facturen met pdf. Kosten, de
+> btw-aangifte en het jaaroverzicht volgen nog.
 
 ## Installeren
 
