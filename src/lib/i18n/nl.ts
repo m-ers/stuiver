@@ -258,6 +258,15 @@ export const nl = {
 			open: 'Open',
 			paid: 'Betaald'
 		},
+		noneFound: 'Geen facturen gevonden.',
+		search: 'Zoek op nummer, klant of bedrag',
+		year: 'Jaar',
+		allYears: 'Alle jaren',
+		sortBy: 'Sorteer op',
+		sortUsual: 'Nieuwste eerst',
+		sortOn: (column: string) => `Sorteer op ${column.toLowerCase()}`,
+		ascending: 'oplopend',
+		descending: 'aflopend',
 		outstanding: 'Openstaand',
 		columns: {
 			number: 'Nummer',

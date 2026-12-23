@@ -366,6 +366,43 @@ test('after that the numbers simply count on', async ({ page }) => {
 	await expect(page.getByRole('button', { name: 'Factuur verwijderen' })).toBeVisible();
 });
 
+test('the list of invoices can be searched and sorted', async ({ page }) => {
+	await signIn(page, '/invoices');
+	const rows = page.locator('.list li a');
+	// The usual order: the newest invoice first.
+	await expect(rows.first()).toContainText(number(38));
+
+	// A click on the head of a column sorts by it; a second click turns the order around.
+	await page.getByRole('link', { name: 'Nummer', exact: true }).click();
+	await expect(rows.first()).toContainText(number(37));
+	await expect(page).toHaveURL(/sort=number/);
+	await page.getByRole('link', { name: /^Nummer/ }).click();
+	await expect(rows.first()).toContainText(number(38));
+	await page.getByRole('link', { name: /^Bedrag/ }).click();
+	await expect(rows.first()).toContainText(number(37));
+
+	// Searching narrows the list down while typing: by amount, number or client.
+	const search = page.getByRole('searchbox', { name: 'Zoek op nummer, klant of bedrag' });
+	await search.fill('114,95');
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText(number(38));
+	await expect(search).toBeFocused();
+	await search.fill('korenbl');
+	await expect(rows).toHaveCount(2);
+	await search.fill('bestaat niet');
+	await expect(page.getByText('Geen facturen gevonden.')).toBeVisible();
+
+	// The tabs keep what was searched for, and the address holds it all.
+	await search.fill(number(37));
+	await page.getByRole('link', { name: 'Open', exact: true }).click();
+	await expect(rows).toHaveCount(1);
+	await expect(page).toHaveURL(/show=open/);
+	await expect(page).toHaveURL(/sort=amount/);
+	await page.reload();
+	await expect(rows).toHaveCount(1);
+	await expect(search).toHaveValue(number(37));
+});
+
 test('an invoice is marked as paid, and that can be undone', async ({ page }) => {
 	await signIn(page, '/invoices');
 	// € 2.327,46 and € 114,95 are waiting to be paid.
