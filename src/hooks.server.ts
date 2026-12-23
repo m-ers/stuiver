@@ -47,7 +47,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 		transformPageChunk: ({ html }) => html.replace('%lang%', event.locals.language)
 	});
 	response.headers.set('X-Content-Type-Options', 'nosniff');
-	response.headers.set('X-Frame-Options', 'DENY');
+	// No page may be put in a frame, except a receipt on a page of Stuiver itself.
+	const framed = event.route.id === '/(app)/costs/[id]/receipt';
+	response.headers.set('X-Frame-Options', framed ? 'SAMEORIGIN' : 'DENY');
 	response.headers.set('Referrer-Policy', 'same-origin');
 	response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
 	// Pages show private figures: a shared computer must not keep copies of them.

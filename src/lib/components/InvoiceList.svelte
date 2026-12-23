@@ -39,15 +39,15 @@
 				<a
 					class={[heads[key], { sorted: sort.key === key }]}
 					href={sort.href(key)}
-					title={t.invoices.sortOn(c[key])}
+					title={t.list.sortOn(c[key])}
 					data-sveltekit-reset="false"
 				>
 					{c[key]}
 					{#if sort.key === key}
 						{#if sort.direction === 'asc'}
-							<ArrowUp size={14} aria-label={t.invoices.ascending} />
+							<ArrowUp size={14} aria-label={t.list.ascending} />
 						{:else}
-							<ArrowDown size={14} aria-label={t.invoices.descending} />
+							<ArrowDown size={14} aria-label={t.list.descending} />
 						{/if}
 					{/if}
 				</a>

@@ -14,7 +14,8 @@ RUN npm run build && npm prune --omit=dev
 # Runtime stage: only what is needed to run.
 FROM node:26-slim
 WORKDIR /app
-ENV NODE_ENV=production DATA_DIR=/data PORT=3000
+# BODY_SIZE_LIMIT: room for the photo or PDF of a receipt (at most 10 MB) with its form.
+ENV NODE_ENV=production DATA_DIR=/data PORT=3000 BODY_SIZE_LIMIT=12M
 COPY --from=build /app/build build
 COPY --from=build /app/node_modules node_modules
 COPY package.json LICENSE ./

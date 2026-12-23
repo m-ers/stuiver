@@ -35,6 +35,8 @@ describe('migrations', () => {
 			'admin',
 			'client',
 			'company',
+			'cost',
+			'cost_receipt',
 			'invoice',
 			'invoice_line',
 			'invoice_pdf',

@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { FileCheck, FileText, Pencil, Trash2, TriangleAlert, Undo2 } from '@lucide/svelte';
+	import { FileCheck, FileText, Pencil, Trash2, Undo2 } from '@lucide/svelte';
 	import DateField from '#lib/components/DateField.svelte';
 	import InvoicePaper from '#lib/components/InvoicePaper.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import Question from '#lib/components/Question.svelte';
 	import StateBadge from '#lib/components/StateBadge.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
@@ -29,12 +30,6 @@
 	// What is asked in a pop-up before it happens: changing an invoice that has its number,
 	// and removing.
 	let asking = $state<'change' | 'remove' | null>(null);
-	function popUp(dialog: HTMLDialogElement) {
-		dialog.showModal();
-		// The pop-up itself gets the keyboard, not one of its buttons: nothing is marked
-		// as chosen, and Enter goes back.
-		dialog.focus();
-	}
 	const removeLabel = $derived(
 		data.draft
 			? t.invoices.deleteDraft
@@ -246,78 +241,54 @@
 			{/if}
 		</div>
 
-		{#if asking}
-			<!-- Escape and a click next to it put the question away. -->
-			<dialog
-				class={asking === 'change' ? 'caution' : 'serious'}
-				aria-labelledby="question-title"
-				tabindex="-1"
-				{@attach popUp}
+		{#if asking === 'change' && data.number}
+			<Question
+				tone="caution"
+				title={data.isCreditNote
+					? t.invoices.editIssuedCredit(data.number)
+					: t.invoices.editIssued(data.number)}
 				onclose={() => (asking = null)}
-				onkeydown={(event) => {
-					if (event.key === 'Enter' && event.target === event.currentTarget) {
-						event.preventDefault();
-						event.currentTarget.close();
-					}
-				}}
-				onclick={(event) => {
-					if (event.target === event.currentTarget) event.currentTarget.close();
-				}}
 			>
-				{#if asking === 'change' && data.number}
-					<div class="question">
-						<h2 id="question-title">
-							<span class="sign"><TriangleAlert size={20} aria-hidden="true" /></span>
-							{data.isCreditNote
-								? t.invoices.editIssuedCredit(data.number)
-								: t.invoices.editIssued(data.number)}
-						</h2>
-						<p>{t.invoices.alreadyIssued}</p>
-						<div class="answers">
-							<button type="button" class="button quiet" onclick={() => (asking = null)}>
-								{t.cancel}
-							</button>
-							<a class="button caution" href="/invoices/{data.id}/edit">
-								{t.invoices.changeConfirm}
-							</a>
-						</div>
-					</div>
+				<p>{t.invoices.alreadyIssued}</p>
+				<div class="answers">
+					<button type="button" class="button quiet" onclick={() => (asking = null)}>
+						{t.cancel}
+					</button>
+					<a class="button caution" href="/invoices/{data.id}/edit">
+						{t.invoices.changeConfirm}
+					</a>
+				</div>
+			</Question>
+		{:else if asking}
+			<Question tone="serious" title={removeLabel} onclose={() => (asking = null)}>
+				{#if data.number}
+					<p>
+						{data.isCreditNote
+							? t.invoices.deleteCreditQuestion(data.number)
+							: t.invoices.deleteInvoiceQuestion(data.number)}
+					</p>
+					<p>{data.isCreditNote ? t.invoices.deleteCreditSent : t.invoices.deleteSent}</p>
+					{#if data.leavesGap}
+						<p>{t.invoices.deleteLeavesGap}</p>
+					{/if}
 				{:else}
-					<form class="question" method="POST" action="?/delete">
-						<input type="hidden" name="revision" value={data.revision} />
-						<h2 id="question-title">
-							<span class="sign"><TriangleAlert size={20} aria-hidden="true" /></span>
-							{removeLabel}
-						</h2>
-						{#if data.number}
-							<p>
-								{data.isCreditNote
-									? t.invoices.deleteCreditQuestion(data.number)
-									: t.invoices.deleteInvoiceQuestion(data.number)}
-							</p>
-							<p>{data.isCreditNote ? t.invoices.deleteCreditSent : t.invoices.deleteSent}</p>
-							{#if data.leavesGap}
-								<p>{t.invoices.deleteLeavesGap}</p>
-							{/if}
-						{:else}
-							<p>{t.invoices.deleteQuestion}</p>
-						{/if}
-						<div class="answers">
-							{#if data.number && !data.isCreditNote}
-								<!-- What the question advises for an invoice that was sent, one click away. -->
-								<button class="button quiet instead" formaction="?/credit">
-									<Undo2 size={20} aria-hidden="true" />
-									{t.invoices.makeCredit}
-								</button>
-							{/if}
-							<button type="button" class="button quiet" onclick={() => (asking = null)}>
-								{t.cancel}
-							</button>
-							<button class="button danger sure">{t.invoices.deleteConfirm}</button>
-						</div>
-					</form>
+					<p>{t.invoices.deleteQuestion}</p>
 				{/if}
-			</dialog>
+				<form class="answers" method="POST" action="?/delete">
+					<input type="hidden" name="revision" value={data.revision} />
+					{#if data.number && !data.isCreditNote}
+						<!-- What the question advises for an invoice that was sent, one click away. -->
+						<button class="button quiet instead" formaction="?/credit">
+							<Undo2 size={20} aria-hidden="true" />
+							{t.invoices.makeCredit}
+						</button>
+					{/if}
+					<button type="button" class="button quiet" onclick={() => (asking = null)}>
+						{t.cancel}
+					</button>
+					<button class="button danger sure">{t.invoices.deleteConfirm}</button>
+				</form>
+			</Question>
 		{/if}
 
 		{#if data.draft?.firstNumber && ready}
@@ -400,62 +371,8 @@
 		width: var(--tap);
 		padding: 0;
 	}
-	dialog {
-		width: min(40rem, calc(100% - 32px));
-		padding: 0;
-		border: 1px solid var(--rule);
-		border-radius: var(--radius-card);
-		background: var(--surface);
-		color: var(--ink);
-		box-shadow: 0 16px 48px rgb(0 0 0 / 0.18);
-	}
-	/* Orange for what asks for care, red for what cannot be undone: the title stands on a
-	   wash of that colour, behind a sign in it. */
-	dialog.caution {
-		--tone: var(--warn);
-		--tone-wash: var(--warn-wash);
-	}
-	dialog.serious {
-		--tone: var(--serious);
-		--tone-wash: var(--serious-wash);
-	}
-	dialog:focus {
-		outline: none;
-	}
-	dialog h2 {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		margin: -24px -24px 4px;
-		padding: 16px 24px;
-		background: var(--tone-wash);
-		border-bottom: 1px solid color-mix(in srgb, var(--tone) 18%, transparent);
-	}
-	.sign {
-		flex: none;
-		display: grid;
-		color: var(--tone);
-	}
 	.explained {
 		max-width: 46rem;
-	}
-	.instead {
-		margin-right: auto;
-	}
-	dialog::backdrop {
-		background: rgb(10 20 22 / 0.45);
-	}
-	.question {
-		display: grid;
-		gap: 12px;
-		padding: 24px;
-	}
-	.answers {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: 10px;
-		margin-top: 8px;
 	}
 	/* On a phone the button that issues the invoice spans the width, with the rest under it
 	   on one row. */
