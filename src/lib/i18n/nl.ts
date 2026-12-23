@@ -310,6 +310,7 @@ export const nl = {
 			open: 'Open',
 			late: 'Te laat',
 			paid: 'Betaald',
+			refund: 'Terugbetalen',
 			credited: 'Gecrediteerd',
 			'credit-note': 'Creditfactuur'
 		},
@@ -420,11 +421,30 @@ export const nl = {
 		korLimit: (limit: string) =>
 			`Met deze factuur komt u dit jaar boven ${limit} omzet. Dan vervalt de kleineondernemersregeling en moet u over deze factuur btw berekenen. Meld u af voor de KOR bij de Belastingdienst en pas daarna uw btw-regeling aan bij de bedrijfsgegevens.`,
 
-		markPaid: 'Markeer als betaald',
+		payments: 'Betalingen',
+		received: (date: string) => `Ontvangen op ${date}`,
+		refunded: (date: string) => `Terugbetaald op ${date}`,
 		paidOn: 'Betaald op',
-		paidOnLine: (date: string) => `Betaald op ${date}`,
-		paidBefore: (amount: string, date: string) => `Al betaald: ${amount} op ${date}`,
-		undoPaid: 'Betaling ongedaan maken',
+		refundedOn: 'Terugbetaald op',
+		paymentAmount: 'Bedrag',
+		addPayment: 'Betaling toevoegen',
+		addReceipt: 'Ontvangen betaling toevoegen',
+		savePayment: 'Betaling opslaan',
+		saveRefund: 'Terugbetaling opslaan',
+		owedBack: (amount: string) => `Nog terug te betalen: ${amount}`,
+		owedBackExplained: 'Uw klant heeft meer betaald dan de factuur nu vraagt.',
+		owedBackOn: (amount: string, number: string) =>
+			`Nog terug te betalen: ${amount}. Leg de terugbetaling vast bij factuur ${number}.`,
+		removePayment: 'Betaling verwijderen',
+		removePaymentLabel: (amount: string, date: string) =>
+			`Betaling van ${amount} op ${date} verwijderen`,
+		removePaymentQuestion: (amount: string, date: string) =>
+			`Weet u zeker dat u de betaling van ${amount} op ${date} wilt verwijderen?`,
+		removeRefundQuestion: (amount: string, date: string) =>
+			`Weet u zeker dat u de terugbetaling van ${amount} op ${date} wilt verwijderen?`,
+		paymentsChanged:
+			'De betalingen zijn intussen gewijzigd. Er is niets opgeslagen. Controleer de betalingen hieronder.',
+		deletePayments: 'De betalingen bij deze factuur worden ook verwijderd.',
 		dueOn: (date: string) => `Vervaldatum ${date}`,
 		dateInFuture: 'Deze datum ligt in de toekomst.',
 		dateTooEarly: 'Deze datum ligt meer dan een jaar voor de factuurdatum.',
@@ -439,6 +459,8 @@ export const nl = {
 
 		invalid: {
 			client: 'Kies een klant.',
+			paymentAmount: 'Vul een bedrag in, bijvoorbeeld 85,00.',
+			refundTooLarge: (amount: string) => `U hoeft niet meer dan ${amount} terug te betalen.`,
 			date: 'Vul een geldige datum in.',
 			yearUnknown: (year: number) =>
 				`Stuiver kent de btw-tarieven van ${year} nog niet. Werk Stuiver bij naar de nieuwste versie.`,

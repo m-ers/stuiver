@@ -38,6 +38,19 @@ describe('costs', () => {
 		expect(getCost(db, id + 1)).toBeUndefined();
 	});
 
+	it('keep that they were paid with private money, also when changed', () => {
+		const db = memory();
+		const id = createCost(db, { ...paper, paidWith: 'private' }, null);
+		expect(getCost(db, id)?.paidWith).toBe('private');
+		expect(listCosts(db)[0]?.paidWith).toBe('private');
+		updateCost(db, id, { ...paper, paidWith: 'private', supplier: 'NS' }, 'keep');
+		expect(getCost(db, id)?.paidWith).toBe('private');
+		updateCost(db, id, paper, 'keep');
+		expect(getCost(db, id)?.paidWith).toBe('business');
+		updateCost(db, id, { ...paper, paidWith: 'private' }, 'keep');
+		expect(getCost(db, id)?.paidWith).toBe('private');
+	});
+
 	it('are listed with the newest first', () => {
 		const db = memory();
 		const first = createCost(db, paper, null);

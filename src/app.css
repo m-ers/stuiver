@@ -473,6 +473,12 @@ details.remove > form {
 	--wash: var(--serious-wash);
 }
 
+/* Money has to go back to the client: something for you to do. */
+.badge.refund {
+	--tone: var(--warn);
+	--wash: var(--warn-wash);
+}
+
 .badge.paid {
 	--tone: var(--good);
 	--wash: var(--good-wash);

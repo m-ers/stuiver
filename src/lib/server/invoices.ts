@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { ClientDetails } from '../client.ts';
 import type { Company, VatScheme } from '../company.ts';
-import { addDays, isIsoDate, yearOf, type IsoDate } from '../dates.ts';
+import { addDays, yearOf, type IsoDate } from '../dates.ts';
 import {
 	fitVat,
 	issueBlockers,
@@ -10,7 +10,10 @@ import {
 	type DraftInput,
 	type Invoice,
 	type InvoiceSummary,
-	type LineItem
+	type LineItem,
+	type Payment,
+	type Standing,
+	paymentsSeen
 } from '../invoice.ts';
 import { formatInvoiceNumber, nextInvoiceNumber, parseInvoiceNumber } from '../invoice-number.ts';
 import type { Cents } from '../money.ts';
@@ -36,8 +39,6 @@ type InvoiceRow = {
 	subtotal: Cents | null;
 	vat_total: Cents | null;
 	total: Cents | null;
-	paid_on: IsoDate | null;
-	paid_amount: Cents | null;
 };
 
 type LineRow = { description: string; quantity: number; unit_price: Cents; vat: SaleVat };
@@ -111,6 +112,15 @@ function compose(
 	};
 }
 
+function readPayments(db: Database.Database, invoiceId: number): Payment[] {
+	return db
+		.prepare(
+			`SELECT id, paid_on AS paidOn, amount FROM payment WHERE invoice_id = ?
+			 ORDER BY paid_on, id`
+		)
+		.all(invoiceId) as Payment[];
+}
+
 function toInvoice(db: Database.Database, row: InvoiceRow): Invoice {
 	let creditFor: Invoice['creditFor'] = null;
 	if (row.credit_for_id !== null) {
@@ -151,8 +161,7 @@ function toInvoice(db: Database.Database, row: InvoiceRow): Invoice {
 		deliveryDate: row.delivery_date,
 		reference: row.reference,
 		note: row.note,
-		paidOn: row.paid_on,
-		paidAmount: row.paid_amount ?? 0,
+		payments: readPayments(db, row.id),
 		creditFor,
 		creditedBy
 	};
@@ -175,6 +184,19 @@ function toInvoice(db: Database.Database, row: InvoiceRow): Invoice {
 		lines: readLines(db, row.id)
 	};
 	return { ...shared, ...compose(db, input, creditFor) };
+}
+
+/** How an invoice stands towards being paid; see invoiceState. */
+export function standingOf(invoice: Invoice): Standing {
+	return {
+		status: invoice.status,
+		isCreditNote: invoice.creditFor !== null,
+		paidAmount: invoice.payments.reduce((sum, payment) => sum + payment.amount, 0),
+		total: invoice.totals.total,
+		// Only an issued credit note lowers what is to be paid.
+		creditedTotal: invoice.creditedBy?.number ? (invoice.creditedBy.total ?? 0) : 0,
+		dueDate: invoice.dueDate
+	};
 }
 
 export function getInvoice(db: Database.Database, id: number): Invoice | undefined {
@@ -218,7 +240,7 @@ export type DeleteResult =
 	{ ok: true } | { ok: false; reason: 'not-found' | 'changed-meanwhile' | 'has-credit-note' };
 
 /**
- * Removes an invoice for good, with its lines and the PDFs that were kept of it. A draft
+ * Removes an invoice for good, with its lines, payments and the PDFs that were kept of it. A draft
  * simply goes. An issued invoice goes as well, because the bookkeeping is yours: the
  * screen warns first. Its number comes free again when it was the last one of its year;
  * otherwise the numbers have a gap from then on.
@@ -230,13 +252,18 @@ export type DeleteResult =
 export function deleteInvoice(
 	db: Database.Database,
 	id: number,
-	options: { revision?: number } = {}
+	/** `seen` is the payments that were on the screen (see paymentsSeen). */
+	options: { revision?: number; seen?: string } = {}
 ): DeleteResult {
 	return db
 		.transaction((): DeleteResult => {
 			const invoice = getInvoice(db, id);
 			if (!invoice) return { ok: false, reason: 'not-found' };
 			if (isStale(invoice, options.revision)) return { ok: false, reason: 'changed-meanwhile' };
+			// A payment recorded since would be removed without the screen having said so.
+			if (options.seen !== undefined && options.seen !== paymentsSeen(invoice.payments)) {
+				return { ok: false, reason: 'changed-meanwhile' };
+			}
 			if (invoice.creditedBy) return { ok: false, reason: 'has-credit-note' };
 			if (invoice.status === 'issued') {
 				// The database lets an issued invoice go only when this says it is meant.
@@ -447,25 +474,6 @@ export function updateInvoice(
 		.immediate();
 }
 
-/**
- * Sets the day an issued invoice was paid, or clears it with null. Not for credit notes.
- * What was paid is kept with it: the total of the invoice, less what an issued credit
- * note took back.
- */
-export function setPaidOn(db: Database.Database, id: number, paidOn: IsoDate | null): boolean {
-	if (paidOn !== null && !isIsoDate(paidOn)) throw new RangeError(`Not a date: ${paidOn}`);
-	const result = db
-		.prepare(
-			`UPDATE invoice SET paid_on = @paidOn, updated_at = @now,
-				paid_amount = CASE WHEN @paidOn IS NULL THEN NULL ELSE MAX(0, total + COALESCE(
-					(SELECT note.total FROM invoice note
-					 WHERE note.credit_for_id = invoice.id AND note.status = 'issued'), 0)) END
-			 WHERE id = @id AND status = 'issued' AND credit_for_id IS NULL`
-		)
-		.run({ paidOn, now: nowText(), id });
-	return result.changes === 1;
-}
-
 export type CreditResult =
 	| { ok: true; id: number }
 	| { ok: false; reason: 'not-issued' | 'is-credit-note' | 'year-unknown' }
@@ -550,8 +558,7 @@ type SummaryRow = {
 	invoice_date: IsoDate;
 	due_date: IsoDate | null;
 	total: Cents | null;
-	paid_on: IsoDate | null;
-	paid_amount: Cents | null;
+	paid_amount: Cents;
 	credit_for_id: number | null;
 	credited_total: Cents | null;
 };
@@ -564,7 +571,8 @@ export function listInvoices(
 	const rows = db
 		.prepare(
 			`SELECT i.id, i.status, i.number, i.client_id, i.invoice_date, i.due_date, i.total,
-				i.paid_on, i.paid_amount, i.credit_for_id,
+				i.credit_for_id,
+				(SELECT COALESCE(SUM(amount), 0) FROM payment WHERE invoice_id = i.id) AS paid_amount,
 				COALESCE(json_extract(i.buyer, '$.name'), c.name) AS client_name,
 				(SELECT note.total FROM invoice note
 				 WHERE note.credit_for_id = i.id AND note.status = 'issued') AS credited_total
@@ -585,8 +593,7 @@ export function listInvoices(
 			invoiceDate: row.invoice_date,
 			dueDate: draft ? draft.dueDate : row.due_date!,
 			total: draft ? draft.totals.total : row.total!,
-			paidOn: row.paid_on,
-			paidAmount: row.paid_amount ?? 0,
+			paidAmount: row.paid_amount,
 			isCreditNote: row.credit_for_id !== null,
 			creditedTotal: row.credited_total ?? 0
 		};

@@ -12,9 +12,9 @@ type InvoiceRow = {
 	client_name: string;
 	invoice_date: IsoDate;
 	total: Cents;
-	paid_on: IsoDate | null;
-	paid_amount: Cents | null;
 };
+
+type PaymentRow = { invoice_id: number; id: number; paidOn: IsoDate; amount: Cents };
 
 type VatRow = { invoice_id: number; kind: SaleVat; base: Cents; amount: Cents };
 
@@ -22,8 +22,7 @@ type VatRow = { invoice_id: number; kind: SaleVat; base: Cents; amount: Cents };
 function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 	const rows = db
 		.prepare(
-			`SELECT id, number, json_extract(buyer, '$.name') AS client_name, invoice_date, total,
-				paid_on, paid_amount
+			`SELECT id, number, json_extract(buyer, '$.name') AS client_name, invoice_date, total
 			 FROM invoice WHERE status = 'issued'`
 		)
 		.all() as InvoiceRow[];
@@ -33,6 +32,12 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 		.all() as VatRow[]) {
 		vat.set(row.invoice_id, [...(vat.get(row.invoice_id) ?? []), row]);
 	}
+	const payments = new Map<number, PaymentRow[]>();
+	for (const row of db
+		.prepare('SELECT invoice_id, id, paid_on AS paidOn, amount FROM payment ORDER BY paid_on, id')
+		.all() as PaymentRow[]) {
+		payments.set(row.invoice_id, [...(payments.get(row.invoice_id) ?? []), row]);
+	}
 	return rows.map((row) => ({
 		id: row.id,
 		number: row.number,
@@ -40,8 +45,11 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 		invoiceDate: row.invoice_date,
 		total: row.total,
 		vat: (vat.get(row.id) ?? []).map(({ kind, base, amount }) => ({ kind, base, amount })),
-		paidOn: row.paid_on,
-		paidAmount: row.paid_amount ?? 0
+		payments: (payments.get(row.id) ?? []).map(({ id, paidOn, amount }) => ({
+			id,
+			paidOn,
+			amount
+		}))
 	}));
 }
 

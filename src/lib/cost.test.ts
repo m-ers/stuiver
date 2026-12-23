@@ -179,6 +179,19 @@ describe('the form of a cost', () => {
 		});
 	});
 
+	it('keeps that private money was used, from the form and back into it', () => {
+		const { cost, values } = read({ paidWith: 'private' });
+		expect(values.paidWith).toBe('private');
+		expect(cost?.paidWith).toBe('private');
+		// What the screen for changing it starts with, and sends back.
+		expect(toCostForm(cost!, 'nl-NL').paidWith).toBe('private');
+	});
+
+	it('takes the business account when nothing else was chosen, and refuses the unknown', () => {
+		expect(read().cost?.paidWith).toBe('business');
+		expect(read({ paidWith: 'cash' }).errors.paidWith).toBe(nl.costs.invalid.paidWith);
+	});
+
 	it('asks no VAT of a business that deducts none', () => {
 		const { cost, values } = read({ vat: 'high' }, 'kor');
 		expect(values.vat).toBe('none');

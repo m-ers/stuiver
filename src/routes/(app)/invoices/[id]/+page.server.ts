@@ -2,8 +2,15 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { addDays, isIsoDate, parseDateInput, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { invoiceDocument } from '#lib/invoice-document.ts';
-import { invoiceState, issueBlockers, openAmount, type Invoice } from '#lib/invoice.ts';
-import { formatMoney } from '#lib/money.ts';
+import {
+	invoiceState,
+	issueBlockers,
+	openAmount,
+	owedBack,
+	paymentsSeen,
+	type Invoice
+} from '#lib/invoice.ts';
+import { formatAmountInput, formatMoney, parseMoney } from '#lib/money.ts';
 import { getDb } from '#lib/server/db.ts';
 import { invoicePdf } from '#lib/server/invoice-files.ts';
 import { explainBlocker } from '#lib/server/invoice-form.ts';
@@ -14,11 +21,12 @@ import {
 	getInvoice,
 	issueInvoice,
 	numberSeries,
-	setPaidOn,
+	standingOf,
 	turnoverOfYear,
 	turnoverPassed
 } from '#lib/server/invoices.ts';
 import { parseId } from '#lib/server/params.ts';
+import { addPayment, removePayment } from '#lib/server/payments.ts';
 import { unprintable } from '#lib/server/pdf/invoice-pdf.ts';
 import { isFiled } from '#lib/server/vat-returns.ts';
 import { korSaleExceedsLimit } from '#lib/tax/kor.ts';
@@ -32,7 +40,9 @@ function invoiceFrom(param: string): Invoice {
 	return (id !== null && getInvoice(getDb(), id)) || error(404);
 }
 
-const DONE = ['issued', 'changed', 'stale', 'credit-removed'] as const;
+const DONE = ['issued', 'changed', 'stale', 'credit-removed', 'payments-changed'] as const;
+/** Ten million euros: more than that is a typing mistake. */
+const MAX_PAYMENT = 1_000_000_000;
 
 export const load: PageServerLoad = ({ params, locals, url }) => {
 	const db = getDb();
@@ -41,16 +51,10 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 	const today = todayInTheNetherlands();
 	const isCreditNote = invoice.creditFor !== null;
 	const document = invoiceDocument(invoice, t);
-	const standing = {
-		status: invoice.status,
-		isCreditNote,
-		paidOn: invoice.paidOn,
-		paidAmount: invoice.paidAmount,
-		total: invoice.totals.total,
-		// Only an issued credit note lowers what is still to be paid.
-		creditedTotal: invoice.creditedBy?.number ? (invoice.creditedBy.total ?? 0) : 0,
-		dueDate: invoice.dueDate
-	};
+	const standing = standingOf(invoice);
+	// After a credit note, money that goes back is recorded on the invoice it corrects.
+	const original = invoice.creditFor && getInvoice(db, invoice.creditFor.id)!;
+	const originalOwes = original && invoice.number ? owedBack(standingOf(original)) : 0;
 
 	let draft;
 	if (invoice.status === 'draft') {
@@ -102,8 +106,12 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 		state: invoiceState(standing, today),
 		open: openAmount(standing),
 		dueDate: invoice.dueDate,
-		paidOn: invoice.paidOn,
-		paidAmount: invoice.paidAmount,
+		owedBack: owedBack(standing),
+		payments: invoice.payments,
+		seen: paymentsSeen(invoice.payments),
+		// What the payment form starts with: all that is open, or all that goes back.
+		suggested: formatAmountInput(openAmount(standing) || owedBack(standing), t.locale),
+		originalOwes,
 		creditFor: invoice.creditFor && { id: invoice.creditFor.id, number: invoice.creditFor.number },
 		creditedBy: invoice.creditedBy && {
 			id: invoice.creditedBy.id,
@@ -140,9 +148,11 @@ export const actions: Actions = {
 	delete: async ({ params, request }) => {
 		const invoice = invoiceFrom(params.id);
 		// Only the invoice that was on the screen is removed, not one that was changed since.
-		const shown = (await request.formData()).get('revision');
+		const form = await request.formData();
+		const shown = form.get('revision');
 		const revision = parseId(typeof shown === 'string' ? shown : null) ?? 0;
-		const result = deleteInvoice(getDb(), invoice.id, { revision });
+		const seen = String(form.get('seen') ?? '');
+		const result = deleteInvoice(getDb(), invoice.id, { revision, seen });
 		// It was changed or got a credit note in another window: the screen shows how it is.
 		if (!result.ok) redirect(303, `/invoices/${invoice.id}`);
 		// A credit note leads back to the invoice it was for. Either way the next screen says
@@ -151,30 +161,55 @@ export const actions: Actions = {
 		redirect(303, `/invoices?removed=${invoice.number ?? 'draft'}`);
 	},
 
-	paid: async ({ params, request, locals }) => {
+	pay: async ({ params, request, locals }) => {
 		const t = texts(locals.language);
 		const invoice = invoiceFrom(params.id);
-		// The date as it was typed: "23-12-2026".
-		const typed = (await request.formData()).get('paidOn');
-		const paidOn =
-			typeof typed === 'string' ? parseDateInput(typed, todayInTheNetherlands()) : null;
-		if (!isIsoDate(paidOn)) {
-			return fail(400, { paidOn: '', paidOnError: t.invoices.invalid.date });
-		}
-		if (paidOn > todayInTheNetherlands()) {
-			return fail(400, { paidOn, paidOnError: t.invoices.dateInFuture });
-		}
+		const form = await request.formData();
+		const text = (name: string) => {
+			const value = form.get(name);
+			return typeof value === 'string' ? value.trim() : '';
+		};
+		const direction = text('direction') === 'refund' ? 'refund' : 'received';
+		// The date as it was typed: "23-12-2026". The amount is typed without a minus sign,
+		// also for money that goes back: the keypad of a phone has none.
+		const paidOn = parseDateInput(text('paidOn'), todayInTheNetherlands());
+		const amount = parseMoney(text('amount'));
+		const back = { direction, paidOn: paidOn ?? '', amount: text('amount') };
+		let paidOnError: string | undefined;
+		if (!isIsoDate(paidOn)) paidOnError = t.invoices.invalid.date;
+		else if (paidOn > todayInTheNetherlands()) paidOnError = t.invoices.dateInFuture;
 		// Paying ahead happens; a year ahead is a slip of the keys, such as 1927 for 2027.
-		if (paidOn < addDays(invoice.invoiceDate, -366)) {
-			return fail(400, { paidOn, paidOnError: t.invoices.dateTooEarly });
+		else if (paidOn < addDays(invoice.invoiceDate, -366)) paidOnError = t.invoices.dateTooEarly;
+		const amountError =
+			amount === null || amount <= 0 || amount > MAX_PAYMENT
+				? t.invoices.invalid.paymentAmount
+				: undefined;
+		if (paidOnError || amountError) return fail(400, { ...back, paidOnError, amountError });
+
+		const result = addPayment(
+			getDb(),
+			invoice.id,
+			{ paidOn: paidOn!, amount: direction === 'refund' ? -amount! : amount! },
+			{ seen: text('seen') }
+		);
+		if (!result.ok && result.reason === 'changed-meanwhile') {
+			redirect(303, `/invoices/${invoice.id}?done=payments-changed`);
 		}
-		setPaidOn(getDb(), invoice.id, paidOn);
+		if (!result.ok && result.reason === 'more-than-owed') {
+			const owed = owedBack(standingOf(invoice));
+			// Nothing is owed back any more: the refund form is gone, so say it on the page.
+			if (owed <= 0) redirect(303, `/invoices/${invoice.id}?done=payments-changed`);
+			const most = formatMoney(owed, t.locale);
+			return fail(400, { ...back, amountError: t.invoices.invalid.refundTooLarge(most) });
+		}
 		redirect(303, `/invoices/${invoice.id}`);
 	},
 
-	unpaid: ({ params }) => {
+	removePayment: async ({ params, request }) => {
 		const invoice = invoiceFrom(params.id);
-		setPaidOn(getDb(), invoice.id, null);
+		const given = (await request.formData()).get('payment');
+		const payment = parseId(typeof given === 'string' ? given : null);
+		if (payment !== null) removePayment(getDb(), invoice.id, payment);
 		redirect(303, `/invoices/${invoice.id}`);
 	},
 

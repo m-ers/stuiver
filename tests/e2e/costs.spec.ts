@@ -194,6 +194,27 @@ test('a cost is changed, and its receipt taken away', async ({ page }) => {
 	expect((await page.request.get(`${pathOf(page)}/receipt`)).status()).toBe(404);
 });
 
+test('that a cost was paid with private money stays when it is changed', async ({ page }) => {
+	await signIn(page, '/costs');
+	await row(page, 'Hetzner').click();
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	const paidWith = page.getByLabel('Betaald met');
+	await expect(paidWith).toHaveValue('business');
+	await paidWith.selectOption({ label: 'Privé' });
+	await save(page);
+	await expect(page.getByText('Privé')).toBeVisible();
+
+	// Changing something else leaves it as it was.
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(paidWith).toHaveValue('private');
+	await fill(page, { description: 'Hosting van de website' });
+	await save(page);
+	await expect(page.getByText('Hosting van de website')).toBeVisible();
+	await expect(page.getByText('Privé')).toBeVisible();
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(paidWith).toHaveValue('private');
+});
+
 test('removing a cost is asked first, and going back is the safe answer', async ({ page }) => {
 	await signIn(page, '/costs');
 	await row(page, 'NS').click();

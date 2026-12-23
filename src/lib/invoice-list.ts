@@ -28,7 +28,7 @@ export type ListQuery = {
 /** The states each tab lets through. */
 const STATES: Record<Exclude<Show, 'all'>, readonly InvoiceState[]> = {
 	draft: ['draft'],
-	open: ['open', 'late'],
+	open: ['open', 'late', 'refund'],
 	paid: ['paid']
 };
 

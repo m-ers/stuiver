@@ -1,5 +1,6 @@
 import { burdenOf, isOwedHere, type Cost } from '../cost.ts';
 import type { IsoDate } from '../dates.ts';
+import type { Payment } from '../invoice.ts';
 import type { Cents } from '../money.ts';
 import type { SaleVat, VatGroup } from '../tax/vat.ts';
 import { expenseAccount, type AccountId } from './accounts.ts';
@@ -16,6 +17,7 @@ export type BookingLine = { account: AccountId; amount: Cents };
 /** A set of lines that add up to zero, on one day. */
 export type Booking = {
 	date: IsoDate;
+	/** The id is that of the invoice, the payment or the cost. */
 	source: { type: 'invoice' | 'payment' | 'cost'; id: number };
 	/** The invoice number, or what the cost says it was for. */
 	reference: string;
@@ -32,8 +34,7 @@ export type LedgerInvoice = {
 	invoiceDate: IsoDate;
 	total: Cents;
 	vat: readonly Pick<VatGroup, 'kind' | 'base' | 'amount'>[];
-	paidOn: IsoDate | null;
-	paidAmount: Cents;
+	payments: readonly Payment[];
 };
 
 export type LedgerCost = Omit<Cost, 'receipt'>;
@@ -79,13 +80,13 @@ function booking(head: Omit<Booking, 'lines'>, lines: readonly BookingLine[]): B
 }
 
 /**
- * The bookings of an issued invoice: what was charged, on the invoice date, and what was
- * paid, on the day it was paid.
+ * The bookings of an issued invoice: what was charged, on the invoice date, and each
+ * payment, on the day it was made.
  *
  * A credit note has amounts below zero, so the same lines come out the other way round.
- * What was paid is what was recorded then. An invoice that was raised afterwards stays
- * partly open; one that was lowered or credited afterwards leaves the client's account
- * below zero, which is money to be paid back.
+ * A payment below zero is money paid back, and takes it from the bank again. An invoice
+ * that was raised after it was paid stays partly open; one that was lowered or credited
+ * leaves the client's account below zero until the money is paid back.
  */
 export function invoiceBookings(invoice: LedgerInvoice): Booking[] {
 	const head = { reference: invoice.number, party: invoice.clientName };
@@ -105,11 +106,11 @@ export function invoiceBookings(invoice: LedgerInvoice): Booking[] {
 			sale
 		)
 	];
-	if (invoice.paidOn !== null) {
+	for (const payment of invoice.payments) {
 		made.push(
-			booking({ ...head, date: invoice.paidOn, source: { type: 'payment', id: invoice.id } }, [
-				{ account: 'bank', amount: invoice.paidAmount },
-				{ account: 'receivable', amount: 0 - invoice.paidAmount }
+			booking({ ...head, date: payment.paidOn, source: { type: 'payment', id: payment.id } }, [
+				{ account: 'bank', amount: payment.amount },
+				{ account: 'receivable', amount: 0 - payment.amount }
 			])
 		);
 	}

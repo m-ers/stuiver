@@ -27,8 +27,7 @@ const invoice: LedgerInvoice = {
 		{ kind: 'high', base: 100_000, amount: 21_000 },
 		{ kind: 'low', base: 10_000, amount: 900 }
 	],
-	paidOn: null,
-	paidAmount: 0
+	payments: []
 };
 
 function cost(
@@ -72,13 +71,30 @@ describe('the bookings of an invoice', () => {
 	});
 
 	it('books a payment on the day it was made', () => {
-		const [, payment] = invoiceBookings({ ...invoice, paidOn: '2026-04-10', paidAmount: 131_900 });
-		expect(payment).toMatchObject({ date: '2026-04-10', source: { type: 'payment', id: 1 } });
+		const [, payment] = invoiceBookings({
+			...invoice,
+			payments: [{ id: 5, paidOn: '2026-04-10', amount: 131_900 }]
+		});
+		expect(payment).toMatchObject({ date: '2026-04-10', source: { type: 'payment', id: 5 } });
 		expect(linesOf(payment!)).toEqual({ bank: 131_900, receivable: -131_900 });
 	});
 
-	it('books no payment of nothing', () => {
-		expect(invoiceBookings({ ...invoice, paidOn: '2026-04-10', paidAmount: 0 })).toHaveLength(1);
+	it('books each payment on its own day, and money paid back the other way round', () => {
+		const [, first, second, back] = invoiceBookings({
+			...invoice,
+			payments: [
+				{ id: 1, paidOn: '2026-04-10', amount: 100_000 },
+				{ id: 2, paidOn: '2026-05-02', amount: 31_900 },
+				{ id: 3, paidOn: '2026-06-01', amount: -12_100 }
+			]
+		});
+		expect([first!.date, second!.date, back!.date]).toEqual([
+			'2026-04-10',
+			'2026-05-02',
+			'2026-06-01'
+		]);
+		expect(linesOf(second!)).toEqual({ bank: 31_900, receivable: -31_900 });
+		expect(linesOf(back!)).toEqual({ bank: -12_100, receivable: 12_100 });
 	});
 
 	it('turns a credit note around', () => {
@@ -210,7 +226,7 @@ describe('the booking of a cost', () => {
 describe('all bookings', () => {
 	it('come out oldest first', () => {
 		const made = deriveBookings(
-			[{ ...invoice, paidOn: '2026-04-02', paidAmount: 131_900 }],
+			[{ ...invoice, payments: [{ id: 1, paidOn: '2026-04-02', amount: 131_900 }] }],
 			[cost(100, 'none')]
 		);
 		expect(made.map((one) => [one.date, one.source.type])).toEqual([

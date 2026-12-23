@@ -42,9 +42,12 @@ describe('migrations', () => {
 			'invoice_pdf',
 			'invoice_series',
 			'invoice_vat',
+			'payment',
 			'profile',
 			'schema_migrations',
 			'session',
+			// SQLite keeps the last id of the payments here.
+			'sqlite_sequence',
 			'vat_return'
 		]);
 	});

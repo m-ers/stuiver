@@ -20,7 +20,6 @@ const invoice = (id: number, fields: Partial<InvoiceSummary>): InvoiceSummary =>
 	invoiceDate: '2026-06-01',
 	dueDate: '2026-06-15',
 	total: 10000,
-	paidOn: null,
 	paidAmount: 0,
 	isCreditNote: false,
 	creditedTotal: 0,
@@ -35,7 +34,6 @@ const paid = invoice(1, {
 	invoiceDate: '2025-03-01',
 	dueDate: '2025-03-15',
 	number: '2025-0001',
-	paidOn: '2025-03-10',
 	paidAmount: 30855,
 	total: 30855
 });

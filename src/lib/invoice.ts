@@ -39,6 +39,14 @@ export type DraftInput = {
 	lines: LineItem[];
 };
 
+/** Money that moved for an invoice. */
+export type Payment = {
+	id: number;
+	paidOn: IsoDate;
+	/** Above zero: received from the client. Below zero: paid back to the client. */
+	amount: Cents;
+};
+
 /**
  * An invoice or credit note. A draft shows your details and the client's as they are
  * now; an issued invoice shows them as they were when it was issued or last changed.
@@ -57,9 +65,8 @@ export type Invoice = DraftInput & {
 	seller: Company;
 	buyer: ClientDetails;
 	totals: InvoiceTotals;
-	paidOn: IsoDate | null;
-	/** What was paid on that day; 0 while nothing was paid. */
-	paidAmount: Cents;
+	/** What was received and paid back, the oldest first. A credit note has none. */
+	payments: Payment[];
 	/** For a credit note: the invoice it corrects. */
 	creditFor: {
 		id: number;
@@ -85,8 +92,7 @@ export type InvoiceSummary = {
 	invoiceDate: IsoDate;
 	dueDate: IsoDate;
 	total: Cents;
-	paidOn: IsoDate | null;
-	/** What was paid on that day; 0 while nothing was paid. */
+	/** What was received less what was paid back; 0 while nothing was paid. */
 	paidAmount: Cents;
 	isCreditNote: boolean;
 	/** The total of the issued credit note for this invoice: below zero, or 0 without one. */
@@ -127,28 +133,49 @@ export function totalsOf(lines: readonly LineItem[], invoiceDate: IsoDate): Invo
  * - credited: a credit note took back what was not paid.
  * - late: not paid in full and past its due date.
  * - open: not paid in full yet.
+ * - refund: more was paid than is asked now, so money has to go back to the client.
  */
-export type InvoiceState = 'draft' | 'credit-note' | 'paid' | 'credited' | 'late' | 'open';
+export type InvoiceState =
+	'draft' | 'credit-note' | 'paid' | 'credited' | 'late' | 'open' | 'refund';
 
-type Standing = Pick<
+export type Standing = Pick<
 	InvoiceSummary,
-	'status' | 'isCreditNote' | 'paidOn' | 'paidAmount' | 'total' | 'creditedTotal' | 'dueDate'
+	'status' | 'isCreditNote' | 'paidAmount' | 'total' | 'creditedTotal' | 'dueDate'
 >;
 
 export function invoiceState(invoice: Standing, today: IsoDate): InvoiceState {
 	if (invoice.status === 'draft') return 'draft';
 	if (invoice.isCreditNote) return 'credit-note';
 	if (openAmount(invoice) > 0) return invoice.dueDate < today ? 'late' : 'open';
-	return invoice.paidOn !== null || invoice.creditedTotal === 0 ? 'paid' : 'credited';
+	if (owedBack(invoice) > 0) return 'refund';
+	return invoice.paidAmount !== 0 || invoice.creditedTotal === 0 ? 'paid' : 'credited';
 }
 
 /**
- * What a client still has to pay for an invoice. A credit note lowers it, and so does
- * what was paid. An invoice that was raised after it was paid is open again for the rest.
+ * What stands between a client and you for an invoice: what it asks, less what a credit
+ * note took back and what was paid. Below zero the client has paid too much.
  */
-export function openAmount(invoice: Standing): Cents {
+function balanceOf(invoice: Standing): Cents {
 	if (invoice.status === 'draft' || invoice.isCreditNote) return 0;
-	return Math.max(0, invoice.total + invoice.creditedTotal - invoice.paidAmount);
+	return invoice.total + invoice.creditedTotal - invoice.paidAmount;
+}
+
+/** What a client still has to pay for an invoice. */
+export function openAmount(invoice: Standing): Cents {
+	return Math.max(0, balanceOf(invoice));
+}
+
+/** What still has to be paid back to the client of an invoice. */
+export function owedBack(invoice: Standing): Cents {
+	return Math.max(0, -balanceOf(invoice));
+}
+
+/**
+ * Says which payments a screen showed. A form sends it along, so that a screen that was
+ * left open cannot enter a payment a second time.
+ */
+export function paymentsSeen(payments: readonly Payment[]): string {
+	return payments.map((payment) => payment.id).join('.');
 }
 
 /**

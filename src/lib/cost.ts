@@ -1,7 +1,7 @@
 import type { VatScheme } from './company.ts';
 import { isIsoDate, parseDateInput, todayInTheNetherlands, yearOf, type IsoDate } from './dates.ts';
 import type { Texts } from './i18n/index.ts';
-import { parseMoney, type Cents } from './money.ts';
+import { formatAmountInput, parseMoney, type Cents } from './money.ts';
 import { hasRules, rulesFor } from './tax/rules/index.ts';
 import type { Purchase, PurchaseVat } from './tax/vat-return.ts';
 import { vatFromInclusive, vatOnExclusive } from './tax/vat.ts';
@@ -198,23 +198,15 @@ export const emptyCostForm = (today: IsoDate): CostFormValues => ({
 	paidWith: 'business'
 });
 
-/** An amount as it is typed into a field: "12,50". */
-const typedAmount = (cents: Cents, locale: string) =>
-	new Intl.NumberFormat(locale, {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-		useGrouping: false
-	}).format(cents / 100);
-
 export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
 	return {
 		date: cost.date,
 		supplier: cost.supplier,
 		description: cost.description,
 		category: cost.category,
-		total: typedAmount(cost.total, locale),
+		total: formatAmountInput(cost.total, locale),
 		vat: cost.vat,
-		vatAmount: cost.vat === 'mixed' ? typedAmount(cost.vatAmount, locale) : '',
+		vatAmount: cost.vat === 'mixed' ? formatAmountInput(cost.vatAmount, locale) : '',
 		paidWith: cost.paidWith
 	};
 }
