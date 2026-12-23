@@ -355,6 +355,9 @@ export const nl = {
 		creditTitle: (number: string) => `Creditfactuur ${number}`,
 		change: 'Wijzigen',
 		viewPdf: 'Pdf bekijken',
+		share: 'Delen',
+		copy: 'Kopiëren',
+		copied: 'De kopie staat klaar als concept.',
 		issue: 'Factuur aanmaken',
 		issueCredit: 'Creditfactuur aanmaken',
 		/** Followed by the number and a full stop. */
@@ -464,6 +467,7 @@ export const nl = {
 		search: 'Zoek op leverancier of bedrag',
 		edit: 'Kosten wijzigen',
 		change: 'Wijzigen',
+		copy: 'Kopiëren',
 		checkFields: 'Controleer de gemarkeerde velden.',
 		added: 'De kosten zijn opgeslagen.',
 		removed: 'De kosten zijn verwijderd.',

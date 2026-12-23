@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { FileCheck, FileText, Pencil, Trash2, Undo2 } from '@lucide/svelte';
+	import { Copy, FileCheck, FileText, Pencil, Trash2, Undo2 } from '@lucide/svelte';
 	import DateField from '#lib/components/DateField.svelte';
 	import InvoicePaper from '#lib/components/InvoicePaper.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Question from '#lib/components/Question.svelte';
+	import SharePdf from '#lib/components/SharePdf.svelte';
 	import StateBadge from '#lib/components/StateBadge.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
@@ -77,6 +78,8 @@
 	</Notice>
 {:else if data.done === 'credit-removed' && !data.creditedBy}
 	<Notice kind="good"><p>{t.invoices.creditRemoved}</p></Notice>
+{:else if data.done === 'copied' && data.draft}
+	<Notice kind="good"><p>{t.invoices.copied}</p></Notice>
 {:else if data.done === 'changed'}
 	<Notice kind="good"><p>{t.invoices.changed}</p></Notice>
 {:else if data.done === 'stale' && data.draft}
@@ -90,6 +93,9 @@
 {/if}
 {#if form?.creditError}
 	<Notice kind="serious"><p>{form.creditError}</p></Notice>
+{/if}
+{#if form?.copyError}
+	<Notice kind="serious"><p>{form.copyError}</p></Notice>
 {/if}
 
 <!-- On a wide screen the invoice is on the left and what goes with it on the right: where
@@ -222,6 +228,17 @@
 				<FileText size={20} aria-hidden="true" />
 				{t.invoices.viewPdf}
 			</a>
+			{#if data.number}
+				<SharePdf href={pdfHref} revision={data.revision} />
+			{/if}
+			{#if !data.isCreditNote}
+				<form method="POST" action="?/copy" {@attach enhance(submitting)}>
+					<button class="button quiet" disabled={busy}>
+						<Copy size={20} aria-hidden="true" />
+						{t.invoices.copy}
+					</button>
+				</form>
+			{/if}
 			{#if !data.draft && !data.isCreditNote && !data.creditedBy}
 				<form method="POST" action="?/credit" {@attach enhance(submitting)}>
 					<button class="button quiet" disabled={busy}>

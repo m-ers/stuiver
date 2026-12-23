@@ -29,5 +29,5 @@
 	scheme={data.scheme}
 	suppliers={data.suppliers}
 	today={data.today}
-	back="/costs"
+	back={data.back}
 />

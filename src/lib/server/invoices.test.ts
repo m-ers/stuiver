@@ -17,6 +17,7 @@ import { createClient, updateClient } from './clients.ts';
 import { saveCompany } from './company.ts';
 import { openDatabase } from './db.ts';
 import {
+	copyInvoice,
 	createCreditDraft,
 	createDraft,
 	deleteInvoice,
@@ -2511,5 +2512,80 @@ describe('the small-business scheme (KOR)', () => {
 		const id = draft();
 		expect(issueInvoice(db, id)).toEqual({ ok: true, number: '2026-0001' });
 		expect(get(id).seller).toEqual({ ...company, vatScheme: 'kor', vatId: '' });
+	});
+});
+
+describe('copying an invoice', () => {
+	function withInvoice(extra: Partial<DraftInput> = {}) {
+		const db = openDatabase(':memory:');
+		saveCompany(db, company);
+		const clientId = createClient(db, client);
+		const id = createDraft(db, {
+			clientId,
+			invoiceDate: '2026-03-02',
+			deliveryDate: '2026-02-27',
+			reference: 'Order 7',
+			note: 'Dank u wel',
+			lines: [hours, books],
+			...extra
+		});
+		return { db, id, clientId };
+	}
+
+	it('gives a new draft of today with the same client and lines', () => {
+		const { db, id, clientId } = withInvoice();
+		issueInvoice(db, id);
+		setPaidOn(db, id, '2026-03-20');
+		const result = copyInvoice(db, id, '2026-12-23');
+		if (!result.ok) throw new Error(result.reason);
+		expect(result.id).not.toBe(id);
+		expect(getInvoice(db, result.id)).toMatchObject({
+			status: 'draft',
+			number: null,
+			clientId,
+			invoiceDate: '2026-12-23',
+			deliveryDate: '2026-12-23',
+			dueDate: '2027-01-06',
+			reference: '',
+			note: '',
+			paidOn: null,
+			lines: [hours, books],
+			totals
+		});
+		// The invoice it was copied from stays as it was.
+		expect(getInvoice(db, id)).toMatchObject({ status: 'issued', paidOn: '2026-03-20' });
+	});
+
+	it('fits the lines to the VAT scheme of now', () => {
+		const { db, id } = withInvoice();
+		issueInvoice(db, id);
+		saveCompany(db, { ...company, vatScheme: 'kor' });
+		const result = copyInvoice(db, id, '2026-12-23');
+		if (!result.ok) throw new Error(result.reason);
+		// Stored without VAT, so it stays so: going back to VAT starts them at the usual rate.
+		saveCompany(db, company);
+		expect(getInvoice(db, result.id)!.lines.map((line) => line.vat)).toEqual(['high', 'high']);
+		saveCompany(db, { ...company, vatScheme: 'kor' });
+		expect(getInvoice(db, result.id)!.totals).toMatchObject({ vatTotal: 0, total: 67_748 });
+	});
+
+	it('copies a draft too', () => {
+		const { db, id } = withInvoice();
+		expect(copyInvoice(db, id, '2026-12-23')).toMatchObject({ ok: true });
+		expect(listInvoices(db)).toHaveLength(2);
+	});
+
+	it('does not copy a credit note, nor in a year without VAT rates', () => {
+		const { db, id } = withInvoice();
+		issueInvoice(db, id);
+		const credit = createCreditDraft(db, id, '2026-04-01');
+		if (!credit.ok) throw new Error(credit.reason);
+		expect(copyInvoice(db, credit.id, '2026-12-23')).toEqual({
+			ok: false,
+			reason: 'is-credit-note'
+		});
+		expect(copyInvoice(db, id, '2031-01-01')).toEqual({ ok: false, reason: 'year-unknown' });
+		expect(copyInvoice(db, 999, '2026-12-23')).toEqual({ ok: false, reason: 'not-found' });
+		expect(listInvoices(db)).toHaveLength(2);
 	});
 });

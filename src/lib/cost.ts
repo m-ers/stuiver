@@ -219,6 +219,23 @@ export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
 	};
 }
 
+/**
+ * The form for a new cost that starts from an earlier one: everything of it except the date,
+ * which is today, and the receipt. A business that deducts nothing is not asked for the VAT
+ * on a receipt, so none comes along.
+ */
+export function copyCostForm(
+	cost: CostDetails,
+	scheme: VatScheme,
+	locale: string,
+	today: IsoDate
+): CostFormValues {
+	const values = { ...toCostForm(cost, locale), date: today };
+	return costVatChoices(scheme).includes(cost.vat)
+		? values
+		: { ...values, vat: 'none', vatAmount: '' };
+}
+
 const among = <T extends string>(values: readonly T[], value: string): T | null =>
 	values.includes(value as T) ? (value as T) : null;
 

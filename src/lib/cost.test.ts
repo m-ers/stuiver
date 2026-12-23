@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	baseOf,
+	copyCostForm,
 	burdenOf,
 	readCostForm,
 	receiptTypeOf,
@@ -293,5 +294,40 @@ describe('the scheme under which a cost is changed', () => {
 	it('is that of now for owed VAT on food and drink', () => {
 		expect(schemeForEdit(saved({ category: 'hospitality' }), 'kor')).toBe('kor');
 		expect(schemeForEdit(saved({ category: 'hospitality' }), 'standard')).toBe('standard');
+	});
+});
+
+describe('copying a cost', () => {
+	const cost: CostDetails = {
+		date: '2026-03-02',
+		supplier: 'Bruna',
+		description: 'Printpapier',
+		category: 'office',
+		total: 12_100,
+		vat: 'mixed',
+		vatAmount: 1500,
+		deductibleVat: 1500,
+		paidWith: 'private'
+	};
+
+	it('fills the form with everything but the date, which is today', () => {
+		expect(copyCostForm(cost, 'standard', 'nl-NL', '2026-12-23')).toEqual({
+			date: '2026-12-23',
+			supplier: 'Bruna',
+			description: 'Printpapier',
+			category: 'office',
+			total: '121,00',
+			vat: 'mixed',
+			vatAmount: '15,00',
+			paidWith: 'private'
+		});
+	});
+
+	it('leaves the VAT of a receipt behind for a business that deducts nothing', () => {
+		expect(copyCostForm(cost, 'kor', 'nl-NL', '2026-12-23')).toMatchObject({
+			vat: 'none',
+			vatAmount: ''
+		});
+		expect(copyCostForm({ ...cost, vat: 'eu' }, 'kor', 'nl-NL', '2026-12-23').vat).toBe('eu');
 	});
 });

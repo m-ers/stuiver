@@ -502,6 +502,34 @@ export function createCreditDraft(db: Database.Database, id: number, today: IsoD
 	})();
 }
 
+export type CopyResult =
+	{ ok: true; id: number } | { ok: false; reason: 'not-found' | 'is-credit-note' | 'year-unknown' };
+
+/**
+ * Starts a new draft with the client and the lines of an invoice. It is a new invoice:
+ * dated today, with the VAT rates of this year, and with lines that fit the VAT scheme of
+ * the business as it is now. The reference and the note belonged to the old one and stay
+ * behind. A credit note is not copied.
+ */
+export function copyInvoice(db: Database.Database, id: number, today: IsoDate): CopyResult {
+	return db.transaction((): CopyResult => {
+		const invoice = getInvoice(db, id);
+		if (!invoice) return { ok: false, reason: 'not-found' };
+		if (invoice.creditFor) return { ok: false, reason: 'is-credit-note' };
+		if (!hasRules(yearOf(today))) return { ok: false, reason: 'year-unknown' };
+		const { vatScheme } = getCompany(db);
+		const copyId = createDraft(db, {
+			clientId: invoice.clientId,
+			invoiceDate: today,
+			deliveryDate: today,
+			reference: '',
+			note: '',
+			lines: invoice.lines.map((line) => ({ ...line, vat: fitVat(line.vat, vatScheme) }))
+		});
+		return { ok: true, id: copyId };
+	})();
+}
+
 /** The PDF that was kept for a revision of an issued invoice, when there is one. */
 export function storedPdf(db: Database.Database, id: number, revision: number): Buffer | undefined {
 	return db

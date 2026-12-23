@@ -8,6 +8,7 @@ import { getDb } from '#lib/server/db.ts';
 import { invoicePdf } from '#lib/server/invoice-files.ts';
 import { explainBlocker } from '#lib/server/invoice-form.ts';
 import {
+	copyInvoice,
 	createCreditDraft,
 	deleteInvoice,
 	earlierPdfs,
@@ -32,7 +33,7 @@ function invoiceFrom(param: string): Invoice {
 	return (id !== null && getInvoice(getDb(), id)) || error(404);
 }
 
-const DONE = ['issued', 'changed', 'stale', 'credit-removed'] as const;
+const DONE = ['issued', 'changed', 'stale', 'credit-removed', 'copied'] as const;
 
 export const load: PageServerLoad = ({ params, locals, url }) => {
 	const db = getDb();
@@ -175,6 +176,18 @@ export const actions: Actions = {
 	unpaid: ({ params }) => {
 		const invoice = invoiceFrom(params.id);
 		setPaidOn(getDb(), invoice.id, null);
+		redirect(303, `/invoices/${invoice.id}`);
+	},
+
+	copy: ({ params, locals }) => {
+		const invoice = invoiceFrom(params.id);
+		const today = todayInTheNetherlands();
+		const result = copyInvoice(getDb(), invoice.id, today);
+		if (result.ok) redirect(303, `/invoices/${result.id}?done=copied`);
+		if (result.reason === 'year-unknown') {
+			const t = texts(locals.language);
+			return fail(400, { copyError: t.invoices.invalid.yearUnknown(yearOf(today)) });
+		}
 		redirect(303, `/invoices/${invoice.id}`);
 	},
 

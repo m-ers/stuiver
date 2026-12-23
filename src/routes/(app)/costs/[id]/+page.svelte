@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FileText, Pencil, Trash2 } from '@lucide/svelte';
+	import { Copy, FileText, Pencil, Trash2 } from '@lucide/svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Question from '#lib/components/Question.svelte';
 	import ReceiptView from '#lib/components/ReceiptView.svelte';
@@ -36,6 +36,10 @@
 		<a class="button quiet" href="/costs/{cost.id}/edit">
 			<Pencil size={20} aria-hidden="true" />
 			{t.costs.change}
+		</a>
+		<a class="button quiet" href="/costs/new?copy={cost.id}">
+			<Copy size={20} aria-hidden="true" />
+			{t.costs.copy}
 		</a>
 		{#if cost.receipt}
 			<!-- In a new window: opened from the home screen of a phone, the app has no way
