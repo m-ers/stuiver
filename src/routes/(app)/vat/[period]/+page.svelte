@@ -151,6 +151,9 @@
 	</div>
 </div>
 
+{#if data.over && !quarter.filed && quarter.state !== 'none'}
+	<p class="muted">{t.vat.takeOver}</p>
+{/if}
 {#if data.over}
 	<form class="actions" method="POST">
 		<input type="hidden" name="seen" value={seen} />

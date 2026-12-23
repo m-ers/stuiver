@@ -1,7 +1,14 @@
 import type { VatScheme } from './company.ts';
+import {
+	DEFAULT_YEARS,
+	isDepreciable,
+	MAX_YEARS,
+	MIN_YEARS,
+	type Depreciation
+} from './depreciation.ts';
 import { isIsoDate, parseDateInput, todayInTheNetherlands, yearOf, type IsoDate } from './dates.ts';
 import type { Texts } from './i18n/index.ts';
-import { parseMoney, type Cents } from './money.ts';
+import { formatAmountInput, formatMoney, parseMoney, type Cents } from './money.ts';
 import { hasRules, rulesFor } from './tax/rules/index.ts';
 import type { Purchase, PurchaseVat } from './tax/vat-return.ts';
 import { vatFromInclusive, vatOnExclusive } from './tax/vat.ts';
@@ -81,6 +88,8 @@ export type CostDetails = {
 	/** The part of that VAT the business may deduct. */
 	deductibleVat: Cents;
 	paidWith: PaidWith;
+	/** Set for a purchase that is depreciated; absent or null for one that counts at once. */
+	depreciation?: Depreciation | null;
 };
 
 export type Cost = CostDetails & {
@@ -97,8 +106,9 @@ export const baseOf = (cost: Pick<CostDetails, 'total' | 'vat' | 'vatAmount'>): 
  * What the business bears itself: the amount without VAT, and the VAT it cannot deduct.
  * This is the figure that lowers the profit.
  */
-export const burdenOf = (cost: CostDetails): Cents =>
-	baseOf(cost) + cost.vatAmount - cost.deductibleVat;
+export const burdenOf = (
+	cost: Pick<CostDetails, 'total' | 'vat' | 'vatAmount' | 'deductibleVat'>
+): Cents => baseOf(cost) + cost.vatAmount - cost.deductibleVat;
 
 const PURCHASE_VAT: Record<CostVat, PurchaseVat> = {
 	high: 'dutch',
@@ -179,6 +189,10 @@ export type CostFormValues = {
 	vat: string;
 	vatAmount: string;
 	paidWith: string;
+	/** "1" when the purchase is used for more than a year. */
+	depreciate: string;
+	usefulYears: string;
+	residualValue: string;
 };
 export type CostFormErrors = Partial<Record<keyof CostFormValues | 'receipt', string>>;
 
@@ -195,16 +209,11 @@ export const emptyCostForm = (today: IsoDate): CostFormValues => ({
 	total: '',
 	vat: 'high',
 	vatAmount: '',
-	paidWith: 'business'
+	paidWith: 'business',
+	depreciate: '',
+	usefulYears: String(DEFAULT_YEARS),
+	residualValue: ''
 });
-
-/** An amount as it is typed into a field: "12,50". */
-const typedAmount = (cents: Cents, locale: string) =>
-	new Intl.NumberFormat(locale, {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-		useGrouping: false
-	}).format(cents / 100);
 
 export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
 	return {
@@ -212,11 +221,33 @@ export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
 		supplier: cost.supplier,
 		description: cost.description,
 		category: cost.category,
-		total: typedAmount(cost.total, locale),
+		total: formatAmountInput(cost.total, locale),
 		vat: cost.vat,
-		vatAmount: cost.vat === 'mixed' ? typedAmount(cost.vatAmount, locale) : '',
-		paidWith: cost.paidWith
+		vatAmount: cost.vat === 'mixed' ? formatAmountInput(cost.vatAmount, locale) : '',
+		paidWith: cost.paidWith,
+		depreciate: cost.depreciation ? '1' : '',
+		usefulYears: String(cost.depreciation?.years ?? DEFAULT_YEARS),
+		residualValue: cost.depreciation?.residualValue
+			? formatAmountInput(cost.depreciation.residualValue, locale)
+			: ''
 	};
+}
+
+/**
+ * The form for a new cost that starts from an earlier one: everything of it except the date,
+ * which is today, and the receipt. A business that deducts nothing is not asked for the VAT
+ * on a receipt, so none comes along.
+ */
+export function copyCostForm(
+	cost: CostDetails,
+	scheme: VatScheme,
+	locale: string,
+	today: IsoDate
+): CostFormValues {
+	const values = { ...toCostForm(cost, locale), date: today };
+	return costVatChoices(scheme).includes(cost.vat)
+		? values
+		: { ...values, vat: 'none', vatAmount: '' };
 }
 
 const among = <T extends string>(values: readonly T[], value: string): T | null =>
@@ -245,7 +276,10 @@ export function readCostForm(
 		// Without deduction a rate that is sent along means nothing: only owed VAT does.
 		vat: scheme === 'standard' || isOwedHere(text('vat') as CostVat) ? text('vat') : 'none',
 		vatAmount: text('vatAmount'),
-		paidWith: text('paidWith') || 'business'
+		paidWith: text('paidWith') || 'business',
+		depreciate: text('depreciate'),
+		usefulYears: text('usefulYears') || String(DEFAULT_YEARS),
+		residualValue: text('residualValue')
 	};
 	const errors: CostFormErrors = {};
 	const e = t.costs.invalid;
@@ -291,7 +325,34 @@ export function readCostForm(
 		values.vatAmount = '';
 	}
 
-	if (Object.keys(errors).length > 0 || !category || !vat || !paidWith || total === null) {
+	// Depreciation is asked for a large enough purchase only, which shows once the amount
+	// and its VAT are known. What is sent along for a smaller one means nothing.
+	const vatted =
+		total !== null && vat && category && !errors.date && !errors.total
+			? vatOf({ date: values.date, total, vat, typedVat, category }, scheme)
+			: null;
+	const burden = vatted && total !== null ? burdenOf({ total, ...vatted }) : null;
+	let depreciation: Depreciation | null = null;
+	if (burden !== null && !isDepreciable(burden, yearOf(values.date))) values.depreciate = '';
+	if (values.depreciate !== '1') {
+		Object.assign(values, {
+			depreciate: '',
+			usefulYears: String(DEFAULT_YEARS),
+			residualValue: ''
+		});
+	} else {
+		const years = /^\d{1,2}$/.test(values.usefulYears) ? Number(values.usefulYears) : 0;
+		if (years < MIN_YEARS || years > MAX_YEARS) {
+			errors.usefulYears = e.usefulYears(MIN_YEARS, MAX_YEARS);
+		}
+		const residualValue = values.residualValue === '' ? 0 : parseMoney(values.residualValue);
+		if (residualValue === null || residualValue < 0) errors.residualValue = e.amount;
+		else if (burden !== null && residualValue >= burden) {
+			errors.residualValue = e.residualValueTooLarge(formatMoney(burden, t.locale));
+		} else depreciation = { years, residualValue };
+	}
+
+	if (Object.keys(errors).length > 0 || !category || !vatted || !paidWith || total === null) {
 		return { values, errors };
 	}
 	return {
@@ -304,7 +365,8 @@ export function readCostForm(
 			category,
 			total,
 			paidWith,
-			...vatOf({ date: values.date, total, vat, typedVat, category }, scheme)
+			...vatted,
+			...(depreciation && { depreciation })
 		}
 	};
 }

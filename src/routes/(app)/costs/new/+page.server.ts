@@ -1,18 +1,28 @@
-import { fail, redirect } from '@sveltejs/kit';
-import { emptyCostForm, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
+import { error, fail, redirect } from '@sveltejs/kit';
+import { copyCostForm, emptyCostForm, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { getCompany } from '#lib/server/company.ts';
-import { createCost, listSuppliers, readReceipt } from '#lib/server/costs.ts';
+import { createCost, getCost, listSuppliers, readReceipt } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
+import { parseId } from '#lib/server/params.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = ({ url, locals }) => {
 	const db = getDb();
 	const today = todayInTheNetherlands();
+	const scheme = getCompany(db).vatScheme;
+	// "?copy=" starts from an earlier cost. Nothing is stored until the form is saved.
+	const asked = url.searchParams.get('copy');
+	const id = parseId(asked);
+	const source = id === null ? undefined : getCost(db, id);
+	if (asked !== null && !source) error(404);
 	return {
-		values: emptyCostForm(today),
-		scheme: getCompany(db).vatScheme,
+		values: source
+			? copyCostForm(source, scheme, texts(locals.language).locale, today)
+			: emptyCostForm(today),
+		back: source ? `/costs/${source.id}` : '/costs',
+		scheme,
 		suppliers: listSuppliers(db),
 		today
 	};

@@ -14,6 +14,13 @@ const todayInWords = new Intl.DateTimeFormat('nl-NL', {
 	dateStyle: 'long',
 	timeZone: 'Europe/Amsterdam'
 }).format(now);
+// As the list of payments writes it: "23 dec 2026".
+const todayShort = new Intl.DateTimeFormat('nl-NL', {
+	day: 'numeric',
+	month: 'short',
+	year: 'numeric',
+	timeZone: 'Europe/Amsterdam'
+}).format(now);
 const year = Number(today.slice(0, 4));
 /** The invoice number of this year with that number after the year: "2026-0037". */
 const number = (sequence: number) => `${year}-${String(sequence).padStart(4, '0')}`;
@@ -39,7 +46,7 @@ const pathOf = (page: Page) => new URL(page.url()).pathname;
 const line = (page: Page, n: number) => page.getByRole('listitem', { name: `Regel ${n}` });
 const price = (item: Locator) => item.getByLabel('Prijs');
 const vat = (item: Locator) => item.getByLabel('Btw', { exact: true });
-const save = (page: Page) => page.getByRole('button', { name: 'Opslaan' }).click();
+const save = (page: Page) => page.getByRole('button', { name: 'Opslaan', exact: true }).click();
 const issue = (page: Page) => page.getByRole('button', { name: 'Factuur aanmaken' }).click();
 const paper = (page: Page) => page.getByRole('article');
 
@@ -76,7 +83,7 @@ async function newInvoice(page: Page) {
 async function change(page: Page) {
 	await page.getByRole('link', { name: 'Wijzigen', exact: true }).click();
 	const sure = page.getByRole('link', { name: 'Ja, wijzigen' });
-	await expect(sure.or(page.getByRole('button', { name: 'Opslaan' }))).toBeVisible();
+	await expect(sure.or(page.getByRole('button', { name: 'Opslaan', exact: true }))).toBeVisible();
 	if (await sure.isVisible()) await sure.click();
 	await page.waitForURL(/\/edit$/);
 }
@@ -213,11 +220,36 @@ test('a draft cannot be issued while details of the client are missing', async (
 	await page.getByLabel('Straat en huisnummer').fill('Molenweg 4');
 	await page.getByLabel('Plaats').fill('Amersfoort');
 	await save(page);
-	await expect(page.getByRole('heading', { level: 1, name: client })).toBeVisible();
-	// The draft follows the client: it shows the address right away.
-	await open(page, page.getByRole('link', { name: /^Concept/ }));
+	// Saving leads back to the draft, which follows the client: it shows the address.
+	await expect(page.getByRole('heading', { level: 1, name: 'Conceptfactuur' })).toBeVisible();
 	await expect(paper(page)).toContainText('Molenweg 4');
 	await expect(page.getByRole('button', { name: 'Factuur aanmaken' })).toBeVisible();
+});
+
+test('after saving on a phone the mistake or the message is on the screen', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await signIn(page, '/settings/company?back=//example.com');
+	const name = page.getByLabel('Bedrijfsnaam');
+	await name.fill('');
+	await save(page);
+	await expect(name).toBeFocused();
+	await expect(name).toBeInViewport();
+
+	// An address outside Stuiver is not followed: the screen stays and says it was saved.
+	await name.fill('Jansen Ontwerp');
+	await save(page);
+	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeInViewport();
+	expect(pathOf(page)).toBe('/settings/company');
+
+	await page.goto('/invoices/new');
+	await save(page);
+	await expect(page.getByRole('combobox', { name: 'Klant' })).toBeFocused();
+	await expect(page.getByRole('combobox', { name: 'Klant' })).toBeInViewport();
+
+	await page.goto('/costs/new');
+	await save(page);
+	await expect(page.getByLabel('Leverancier')).toBeFocused();
+	await expect(page.getByLabel('Leverancier')).toBeInViewport();
 });
 
 test('the number an invoice gets can be set before the first one of the year', async ({ page }) => {
@@ -403,17 +435,61 @@ test('the list of invoices can be searched and sorted', async ({ page }) => {
 	await expect(search).toHaveValue(number(37));
 });
 
-test('an invoice is marked as paid, and that can be undone', async ({ page }) => {
+test('the list of invoices can be narrowed down to a period, with its totals', async ({ page }) => {
+	await signIn(page, '/invoices?sort=amount');
+	const rows = page.locator('.list li a');
+	const totals = page.locator('.totals');
+	const quarter = Math.ceil(Number(today.slice(5, 7)) / 3);
+	const name = `${quarter}e kwartaal ${year}`;
+	const picker = page.locator('summary', { hasText: 'Periode' });
+	const all = await rows.count();
+	await expect(totals).toContainText(`${all} facturen`);
+
+	await picker.click();
+	await page.getByRole('link', { name, exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`period=${year}-${quarter}&sort=amount`));
+	await expect(picker).toContainText(name);
+	// The panel closes after a choice, and the period stays after a reload.
+	await expect(page.getByRole('link', { name, exact: true })).toBeHidden();
+	await page.reload();
+	await expect(picker).toContainText(name);
+
+	// The totals are of what is shown: here one invoice of € 100 at 21% and 9% or so.
+	await page.getByRole('searchbox').fill(number(38));
+	await expect(rows).toHaveCount(1);
+	await expect(totals).toContainText('1 factuur');
+	await expect(totals).toContainText(/Met btw\s*€\s114,95/);
+	await expect(totals).toContainText(/Zonder btw\s*€\s95,00/);
+
+	// A year without invoices is empty; going back brings the list of before.
+	await picker.click();
+	await expect(page.getByRole('button', { name: 'Volgend jaar' })).toBeDisabled();
+	await page.getByRole('link', { name: 'Alle perioden' }).click();
+	await expect(page).not.toHaveURL(/period=/);
+	await page.goBack();
+	await expect(picker).toContainText(name);
+	await expect(page).toHaveURL(new RegExp(`period=${year}-${quarter}`));
+
+	// Escape and a click elsewhere put the panel away.
+	await picker.click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('link', { name: 'Alle perioden' })).toBeHidden();
+	await picker.click();
+	await page.getByRole('heading', { level: 1 }).click();
+	await expect(page.getByRole('link', { name: 'Alle perioden' })).toBeHidden();
+});
+
+test('an invoice is paid, and a payment can be removed', async ({ page }) => {
 	await signIn(page, '/invoices');
 	// € 2.327,46 and € 114,95 are waiting to be paid.
-	await expect(page.getByText('€ 2.442,41')).toBeVisible();
+	await expect(page.getByRole('paragraph').getByText('€ 2.442,41')).toBeVisible();
 	await open(page, row(page, 38));
 
 	await page.getByLabel('Betaald op').fill('2999-01-01');
-	await page.getByRole('button', { name: 'Markeer als betaald' }).click();
+	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
 	await expect(page.getByText('Deze datum ligt in de toekomst.')).toBeVisible();
 	await page.getByLabel('Betaald op').fill(`${year - 2}-01-01`);
-	await page.getByRole('button', { name: 'Markeer als betaald' }).click();
+	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
 	await expect(
 		page.getByText('Deze datum ligt meer dan een jaar voor de factuurdatum.')
 	).toBeVisible();
@@ -426,8 +502,8 @@ test('an invoice is marked as paid, and that can be undone', async ({ page }) =>
 	await page.getByRole('button', { name: 'Vorige maand' }).click();
 	await page.getByRole('button', { name: todayInWords }).click();
 	await expect(page.getByLabel('Betaald op')).toHaveValue(today.split('-').reverse().join('-'));
-	await page.getByRole('button', { name: 'Markeer als betaald' }).click();
-	await expect(page.getByText(`Betaald op ${todayInWords}`)).toBeVisible();
+	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
+	await expect(page.getByText(`Ontvangen op ${todayShort}`)).toBeVisible();
 	await expect(page.locator('.badge')).toHaveText('Betaald');
 
 	await page.goto('/invoices?show=paid');
@@ -436,7 +512,9 @@ test('an invoice is marked as paid, and that can be undone', async ({ page }) =>
 	await expect(page.getByText('€ 2.327,46').first()).toBeVisible();
 
 	await open(page, row(page, 38));
-	await page.getByRole('button', { name: 'Betaling ongedaan maken' }).click();
+	// Removing a payment is asked first.
+	await page.getByRole('button', { name: /^Betaling van € 114,95 .* verwijderen$/ }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Ja, verwijderen' }).click();
 	await expect(page.getByText('Nog te betalen: € 114,95')).toBeVisible();
 });
 
@@ -451,7 +529,7 @@ test('a credit note takes an invoice back and gets the next number', async ({ pa
 	await expect(page.getByRole('heading', { level: 1, name: 'Conceptcreditfactuur' })).toBeVisible();
 	// The draft says what it does and what is still to do.
 	await expect(
-		page.getByText(`Deze creditfactuur neemt factuur ${number(38)} helemaal terug.`, {
+		page.getByText(`Deze creditfactuur neemt de factuur helemaal terug.`, {
 			exact: false
 		})
 	).toBeVisible();
@@ -494,7 +572,58 @@ test('a credit note takes an invoice back and gets the next number', async ({ pa
 	// Only the first invoice is still waiting to be paid.
 	await page.goto('/');
 	await expect(page.getByText('€ 2.327,46').first()).toBeVisible();
-	await expect(page.getByText('€ 2.442,41')).toHaveCount(0);
+	await expect(page.getByRole('paragraph').getByText('€ 2.442,41')).toHaveCount(0);
+});
+
+test('a payment on a credited invoice can be removed and entered again, and paid back', async ({
+	page
+}) => {
+	await signIn(page, '/invoices');
+	await open(page, row(page, 38));
+	const invoicePath = pathOf(page);
+	// By role, so that the closed form for another payment is not meant.
+	const amount = page.getByRole('textbox', { name: 'Bedrag' });
+	const owed = page.getByText('Nog terug te betalen: € 114,95', { exact: true });
+
+	// Nothing is asked any more, but the money the client sent can still be entered.
+	await page.getByText('Betaling toevoegen', { exact: true }).click();
+	await amount.fill('abc');
+	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
+	await expect(page.getByText('Vul een bedrag in, bijvoorbeeld 85,00.')).toBeVisible();
+	await amount.fill('114,95');
+	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
+	await expect(owed).toBeVisible();
+	await expect(page.locator('.badge')).toHaveText('Terugbetalen');
+
+	// Removing it does not get in the way of entering it again.
+	await page.getByRole('button', { name: /^Betaling van .* verwijderen$/ }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.locator('.badge')).toHaveText('Gecrediteerd');
+	await page.getByText('Betaling toevoegen', { exact: true }).click();
+	await amount.fill('114,95');
+	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
+	await expect(owed).toBeVisible();
+
+	// The list and the credit note say that money has to go back.
+	await page.goto('/invoices?show=open');
+	await expect(row(page, 38)).toContainText('Terugbetalen');
+	await page.goto('/invoices');
+	await open(page, row(page, 39));
+	await page.getByRole('link', { name: /^Nog terug te betalen: € 114,95/ }).click();
+	await page.waitForURL(`**${invoicePath}`);
+
+	await expect(amount).toHaveValue('114,95');
+	await amount.fill('200');
+	await page.getByRole('button', { name: 'Terugbetaling opslaan' }).click();
+	await expect(page.getByText('U hoeft niet meer dan € 114,95 terug te betalen.')).toBeVisible();
+	await amount.fill('100');
+	await page.getByRole('button', { name: 'Terugbetaling opslaan' }).click();
+	await expect(page.getByText(`Terugbetaald op ${todayShort}`)).toBeVisible();
+	await expect(page.getByText('Nog terug te betalen: € 14,95')).toBeVisible();
+	await expect(amount).toHaveValue('14,95');
+	await page.getByRole('button', { name: 'Terugbetaling opslaan' }).click();
+	await expect(page.locator('.badge')).toHaveText('Gecrediteerd');
+	await expect(page.getByRole('button', { name: /^Betaling van .* verwijderen$/ })).toHaveCount(3);
 });
 
 test('a client with invoices stays; one without can be removed', async ({ page }) => {
@@ -674,7 +803,7 @@ test('on a small phone nothing sticks out sideways', async ({ browser }) => {
 	];
 	await page.goto('/invoices');
 	for (const link of await page
-		.getByRole('link', { name: new RegExp(`${number(37)}|^Concept(?!en)`) })
+		.getByRole('link', { name: new RegExp(`${number(37)}|${number(38)}|^Concept(?!en)`) })
 		.all()) {
 		const path = (await link.getAttribute('href'))!;
 		paths.push(path, `${path}/edit`);

@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { FileCheck, FileText, Pencil, Trash2, Undo2 } from '@lucide/svelte';
+	import { Copy, FileCheck, FileText, Pencil, Trash2, Undo2 } from '@lucide/svelte';
 	import DateField from '#lib/components/DateField.svelte';
+	import Field from '#lib/components/Field.svelte';
 	import InvoicePaper from '#lib/components/InvoicePaper.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Question from '#lib/components/Question.svelte';
+	import SharePdf from '#lib/components/SharePdf.svelte';
 	import StateBadge from '#lib/components/StateBadge.svelte';
-	import { formatDate } from '#lib/dates.ts';
+	import { formatDate, formatDateShort } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
+	import type { Payment } from '#lib/invoice.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -30,6 +33,11 @@
 	// What is asked in a pop-up before it happens: changing an invoice that has its number,
 	// and removing.
 	let asking = $state<'change' | 'remove' | null>(null);
+	// The payment that is asked about before it is removed.
+	let removing = $state<Payment | null>(null);
+	const money = (cents: number) => formatMoney(cents, t.locale);
+	/** Which way the money of the payment form at the top of the card goes. */
+	const direction = $derived(data.owedBack > 0 ? 'refund' : 'received');
 	const removeLabel = $derived(
 		data.draft
 			? t.invoices.deleteDraft
@@ -48,6 +56,7 @@
 		return async ({ update }: { update: () => Promise<void> }) => {
 			await update();
 			busy = false;
+			removing = null;
 		};
 	};
 </script>
@@ -67,7 +76,7 @@
 
 {#if data.draft && data.creditFor}
 	<!-- A credit note is made for you: say what it does and what is still to do. -->
-	<p class="muted explained">{t.invoices.creditDraftExplained(data.creditFor.number)}</p>
+	<p class="muted explained">{t.invoices.creditDraftExplained}</p>
 {/if}
 {#if data.done === 'issued' && data.number}
 	<Notice kind="good">
@@ -77,8 +86,12 @@
 	</Notice>
 {:else if data.done === 'credit-removed' && !data.creditedBy}
 	<Notice kind="good"><p>{t.invoices.creditRemoved}</p></Notice>
+{:else if data.done === 'copied' && data.draft}
+	<Notice kind="good"><p>{t.invoices.copied}</p></Notice>
 {:else if data.done === 'changed'}
 	<Notice kind="good"><p>{t.invoices.changed}</p></Notice>
+{:else if data.done === 'payments-changed'}
+	<Notice kind="warn"><p>{t.invoices.paymentsChanged}</p></Notice>
 {:else if data.done === 'stale' && data.draft}
 	<Notice kind="warn"><p>{t.invoices.changedBeforeIssue}</p></Notice>
 {/if}
@@ -91,6 +104,42 @@
 {#if form?.creditError}
 	<Notice kind="serious"><p>{form.creditError}</p></Notice>
 {/if}
+{#if form?.copyError}
+	<Notice kind="serious"><p>{form.copyError}</p></Notice>
+{/if}
+
+{#snippet paymentForm(way: 'received' | 'refund', suggested: string)}
+	{const sent = $derived(form?.direction === way ? form : undefined)}
+	<!-- Made anew after each change, so that it starts from what is open now. -->
+	{#key `${data.seen}/${suggested}`}
+		<form class="pay" method="POST" action="?/pay" novalidate {@attach enhance(submitting)}>
+			<input type="hidden" name="direction" value={way} />
+			<input type="hidden" name="seen" value={data.seen} />
+			<DateField
+				label={way === 'refund' ? t.invoices.refundedOn : t.invoices.paidOn}
+				name="paidOn"
+				value={sent?.paidOn ?? data.today}
+				max={data.today}
+				error={sent?.paidOnError}
+				width="short"
+				required
+			/>
+			<Field
+				label={t.invoices.paymentAmount}
+				name="amount"
+				value={sent?.amount ?? suggested}
+				error={sent?.amountError}
+				inputmode="decimal"
+				autocomplete="off"
+				width="short"
+				required
+			/>
+			<button class="button" disabled={busy}>
+				{way === 'refund' ? t.invoices.saveRefund : t.invoices.savePayment}
+			</button>
+		</form>
+	{/key}
+{/snippet}
 
 <!-- On a wide screen the invoice is on the left and what goes with it on the right: where
      it stands, the payment and its earlier versions. On a phone that comes first. -->
@@ -101,44 +150,79 @@
 				<p>
 					<a href="/invoices/{data.creditFor.id}">{t.invoices.creditFor(data.creditFor.number)}</a>
 				</p>
+				{#if data.originalOwes > 0}
+					<p>
+						<a href="/invoices/{data.creditFor.id}">
+							{t.invoices.owedBackOn(money(data.originalOwes), data.creditFor.number)}
+						</a>
+					</p>
+				{/if}
 			{/if}
 
 			{#if !data.draft && !data.isCreditNote}
 				<section class="card standing">
 					{#if data.state === 'open' || data.state === 'late'}
 						<div>
-							<p class="lead figures">{t.invoices.openAmount(formatMoney(data.open, t.locale))}</p>
+							<p class="lead figures">{t.invoices.openAmount(money(data.open))}</p>
 							<p class="muted">{t.invoices.dueOn(date(data.dueDate))}</p>
-							{#if data.paidOn}
-								<!-- The invoice was raised after it was paid: the rest is open again. -->
-								<p class="muted">
-									{t.invoices.paidBefore(formatMoney(data.paidAmount, t.locale), date(data.paidOn))}
-								</p>
-							{/if}
 						</div>
-						<form
-							class="pay"
-							method="POST"
-							action="?/paid"
-							novalidate
-							{@attach enhance(submitting)}
-						>
-							<DateField
-								label={t.invoices.paidOn}
-								name="paidOn"
-								value={form?.paidOn ?? data.today}
-								max={data.today}
-								error={form?.paidOnError}
-								width="short"
-								required
-							/>
-							<button class="button" disabled={busy}>{t.invoices.markPaid}</button>
-						</form>
-					{:else if data.paidOn}
-						<p class="lead">{t.invoices.paidOnLine(date(data.paidOn))}</p>
-						<form method="POST" action="?/unpaid" {@attach enhance(submitting)}>
-							<button class="button quiet" disabled={busy}>{t.invoices.undoPaid}</button>
-						</form>
+					{:else if data.state === 'refund'}
+						<div>
+							<p class="lead figures">{t.invoices.owedBack(money(data.owedBack))}</p>
+							<p class="muted">{t.invoices.owedBackExplained}</p>
+						</div>
+					{/if}
+					{#if data.payments.length > 0}
+						<div class="paid-so-far">
+							<h2>{t.invoices.payments}</h2>
+							<ul class="payments">
+								{#each data.payments as payment (payment.id)}
+									{const amount = $derived(money(Math.abs(payment.amount)))}
+									{const label = $derived(
+										t.invoices.removePaymentLabel(amount, date(payment.paidOn))
+									)}
+									<li>
+										<span>
+											<span class="figures amount">{amount}</span>
+											<span class="muted when">
+												{payment.amount > 0
+													? t.invoices.received(formatDateShort(payment.paidOn, t.locale))
+													: t.invoices.refunded(formatDateShort(payment.paidOn, t.locale))}
+											</span>
+										</span>
+										<form method="POST" action="?/removePayment">
+											<input type="hidden" name="payment" value={payment.id} />
+											<!-- Without scripts the button removes at once. -->
+											<button
+												class="remove"
+												aria-label={label}
+												title={label}
+												aria-haspopup="dialog"
+												onclick={(event) => {
+													event.preventDefault();
+													removing = payment;
+												}}
+											>
+												<Trash2 size={18} aria-hidden="true" />
+											</button>
+										</form>
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+					{#if direction === 'refund' || data.open > 0}
+						{@render paymentForm(direction, data.suggested)}
+					{/if}
+					{#if data.open === 0}
+						<!-- Nothing is asked, but money can still have come in: a payment that was
+						     removed by mistake, or a client who paid twice. -->
+						<details open={form?.direction === 'received'}>
+							<summary>
+								{data.owedBack > 0 ? t.invoices.addReceipt : t.invoices.addPayment}
+							</summary>
+							{@render paymentForm('received', '')}
+						</details>
 					{/if}
 					{#if data.creditedBy?.number}
 						<p>
@@ -222,6 +306,17 @@
 				<FileText size={20} aria-hidden="true" />
 				{t.invoices.viewPdf}
 			</a>
+			{#if data.number}
+				<SharePdf href={pdfHref} revision={data.revision} />
+			{/if}
+			{#if !data.isCreditNote}
+				<form method="POST" action="?/copy" {@attach enhance(submitting)}>
+					<button class="button quiet" disabled={busy}>
+						<Copy size={20} aria-hidden="true" />
+						{t.invoices.copy}
+					</button>
+				</form>
+			{/if}
 			{#if !data.draft && !data.isCreditNote && !data.creditedBy}
 				<form method="POST" action="?/credit" {@attach enhance(submitting)}>
 					<button class="button quiet" disabled={busy}>
@@ -243,6 +338,25 @@
 				</button>
 			{/if}
 		</div>
+
+		{#if removing}
+			{const amount = $derived(money(Math.abs(removing.amount)))}
+			{const on = $derived(date(removing.paidOn))}
+			<Question tone="caution" title={t.invoices.removePayment} onclose={() => (removing = null)}>
+				<p>
+					{removing.amount > 0
+						? t.invoices.removePaymentQuestion(amount, on)
+						: t.invoices.removeRefundQuestion(amount, on)}
+				</p>
+				<form class="answers" method="POST" action="?/removePayment" {@attach enhance(submitting)}>
+					<input type="hidden" name="payment" value={removing.id} />
+					<button type="button" class="button quiet" onclick={() => (removing = null)}>
+						{t.cancel}
+					</button>
+					<button class="button caution" disabled={busy}>{t.invoices.deleteConfirm}</button>
+				</form>
+			</Question>
+		{/if}
 
 		{#if asking === 'change' && data.number}
 			<Question
@@ -271,6 +385,9 @@
 							: t.invoices.deleteInvoiceQuestion(data.number)}
 					</p>
 					<p>{data.isCreditNote ? t.invoices.deleteCreditSent : t.invoices.deleteSent}</p>
+					{#if data.payments.length > 0}
+						<p>{t.invoices.deletePayments}</p>
+					{/if}
 					{#if data.leavesGap}
 						<p>{t.invoices.deleteLeavesGap}</p>
 					{/if}
@@ -279,6 +396,7 @@
 				{/if}
 				<form class="answers" method="POST" action="?/delete">
 					<input type="hidden" name="revision" value={data.revision} />
+					<input type="hidden" name="seen" value={data.seen} />
 					{#if data.number && !data.isCreditNote}
 						<!-- What the question advises for an invoice that was sent, one click away. -->
 						<button class="button quiet instead" formaction="?/credit">
@@ -360,6 +478,53 @@
 		flex-wrap: wrap;
 		align-items: end;
 		gap: 12px;
+		width: 100%;
+	}
+	.paid-so-far {
+		width: 100%;
+	}
+	.paid-so-far h2 {
+		font-size: 1rem;
+	}
+	.payments {
+		padding: 0;
+		gap: 0;
+		list-style: none;
+	}
+	.payments li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px;
+		padding: 6px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+	.amount,
+	.when {
+		display: block;
+	}
+	.amount {
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.when {
+		font-size: 0.875rem;
+	}
+	.remove {
+		display: grid;
+		place-items: center;
+		width: var(--tap);
+		height: var(--tap);
+		border: 0;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.remove:hover {
+		color: var(--serious);
+	}
+	details {
 		width: 100%;
 	}
 	.tools {

@@ -51,6 +51,15 @@ export function parseMoney(input: string): Cents | null {
 	return (before || after) && amount !== 0 ? -amount : amount;
 }
 
+/** Writes an amount as it is typed into a field: "1234,50" in Dutch. */
+export function formatAmountInput(cents: Cents, locale: string): string {
+	return new Intl.NumberFormat(locale, {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+		useGrouping: false
+	}).format(cents / 100);
+}
+
 /** Writes an amount in euros the way the given language does: "€ 1.234,56" in Dutch. */
 export function formatMoney(cents: Cents, locale: string): string {
 	if (!Number.isSafeInteger(cents)) throw new RangeError('Amounts are whole cents');

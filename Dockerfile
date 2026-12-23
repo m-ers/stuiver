@@ -21,6 +21,8 @@ COPY --from=build /app/node_modules node_modules
 COPY package.json LICENSE ./
 COPY licenses licenses
 COPY scripts scripts
+# scripts/restore.js reads which database changes this version knows.
+COPY src/lib/server/migrations src/lib/server/migrations
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir /data && chown node:node /data
 VOLUME /data

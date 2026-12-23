@@ -7,7 +7,8 @@ import {
 	isIsoDate,
 	parseDateInput,
 	todayInTheNetherlands,
-	yearOf
+	yearOf,
+	daysBetween
 } from './dates.ts';
 
 describe('isIsoDate', () => {
@@ -100,5 +101,13 @@ describe('typed dates', () => {
 	it('refuses what is not a date that exists', () => {
 		for (const text of ['', '31-02-2027', '1-13-2027', 'morgen', '2027', '31-01-20270'])
 			expect(parseDateInput(text, '2026-12-23')).toBeNull();
+	});
+});
+
+describe('daysBetween', () => {
+	it('counts the days, also over a change of clock and a year', () => {
+		expect(daysBetween('2026-12-23', '2027-01-31')).toBe(39);
+		expect(daysBetween('2027-03-27', '2027-03-29')).toBe(2);
+		expect(daysBetween('2027-01-02', '2027-01-01')).toBe(-1);
 	});
 });

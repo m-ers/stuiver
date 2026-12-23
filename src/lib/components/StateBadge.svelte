@@ -11,6 +11,7 @@
 		draft: 'draft',
 		open: 'open',
 		late: 'late',
+		refund: 'refund',
 		paid: 'paid',
 		credited: 'credit',
 		'credit-note': 'credit'

@@ -4,7 +4,7 @@ import { texts } from '#lib/i18n/index.ts';
 import { getClient, updateClient } from '#lib/server/clients.ts';
 import { getCompany } from '#lib/server/company.ts';
 import { getDb } from '#lib/server/db.ts';
-import { parseId } from '#lib/server/params.ts';
+import { parseId, returnPath } from '#lib/server/params.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The client the address points to, or the "not found" page. */
@@ -24,7 +24,7 @@ export const load: PageServerLoad = ({ params }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ params, request, locals }) => {
+	default: async ({ params, request, locals, url }) => {
 		const { id } = clientFrom(params.id);
 		const { values, errors, client } = readClientForm(
 			await request.formData(),
@@ -32,6 +32,6 @@ export const actions: Actions = {
 		);
 		if (!client) return fail(400, { values, errors });
 		if (!updateClient(getDb(), id, client)) error(404);
-		redirect(303, `/clients/${id}`);
+		redirect(303, returnPath(url) ?? `/clients/${id}`);
 	}
 };

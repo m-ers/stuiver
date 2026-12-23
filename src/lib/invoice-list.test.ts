@@ -4,7 +4,6 @@ import {
 	listHref,
 	readListQuery,
 	sortChange,
-	yearsOf,
 	type ListQuery
 } from './invoice-list.ts';
 import type { InvoiceSummary } from './invoice.ts';
@@ -19,8 +18,8 @@ const invoice = (id: number, fields: Partial<InvoiceSummary>): InvoiceSummary =>
 	clientName: 'Bakkerij De Korenbloem B.V.',
 	invoiceDate: '2026-06-01',
 	dueDate: '2026-06-15',
+	subtotal: 0,
 	total: 10000,
-	paidOn: null,
 	paidAmount: 0,
 	isCreditNote: false,
 	creditedTotal: 0,
@@ -35,7 +34,6 @@ const paid = invoice(1, {
 	invoiceDate: '2025-03-01',
 	dueDate: '2025-03-15',
 	number: '2025-0001',
-	paidOn: '2025-03-10',
 	paidAmount: 30855,
 	total: 30855
 });
@@ -47,21 +45,21 @@ const arrange = (text: string) => ids(arrangeInvoices(all, query(text), today, '
 
 describe('readListQuery', () => {
 	it('starts with everything in the usual order', () => {
-		expect(query()).toEqual({ show: 'all', q: '', year: null, sort: null, direction: 'asc' });
+		expect(query()).toEqual({ show: 'all', q: '', period: null, sort: null, direction: 'asc' });
 	});
 
 	it('reads what was chosen', () => {
-		expect(query('show=open&q=+koren+&year=2026&sort=amount&dir=asc')).toEqual({
+		expect(query('show=open&q=+koren+&period=2026-3&sort=amount&dir=asc')).toEqual({
 			show: 'open',
 			q: 'koren',
-			year: 2026,
+			period: { year: 2026, unit: 'quarter', n: 3 },
 			sort: 'amount',
 			direction: 'asc'
 		});
 	});
 
 	it('takes what it cannot read for not chosen', () => {
-		expect(query('show=late&year=26&sort=colour&dir=up')).toEqual(query());
+		expect(query('show=late&period=26&sort=colour&dir=up')).toEqual(query());
 	});
 
 	it('starts dates and amounts at the top, names and numbers at the bottom', () => {
@@ -79,15 +77,15 @@ describe('listHref', () => {
 	});
 
 	it('keeps the other choices when one changes', () => {
-		const href = listHref(query('show=open&q=koren&year=2026'), { show: 'paid' });
-		expect(href).toBe('/invoices?show=paid&q=koren&year=2026');
+		const href = listHref(query('show=open&q=koren&period=2026-3'), { show: 'paid' });
+		expect(href).toBe('/invoices?show=paid&q=koren&period=2026-3');
 	});
 
 	it('reads back what it wrote', () => {
 		const chosen: ListQuery = {
 			show: 'draft',
 			q: 'café zon',
-			year: 2025,
+			period: { year: 2025, unit: 'year', n: 1 },
 			sort: 'client',
 			direction: 'desc'
 		};
@@ -109,12 +107,12 @@ describe('arrangeInvoices', () => {
 		expect(arrange('')).toEqual([9, 3, 2, 1]);
 	});
 
-	it('narrows down by tab and by year', () => {
+	it('narrows down by tab and by period', () => {
 		expect(arrange('show=draft')).toEqual([9]);
 		expect(arrange('show=open')).toEqual([3, 2]);
 		expect(arrange('show=paid')).toEqual([1]);
-		expect(arrange('year=2025')).toEqual([1]);
-		expect(arrange('year=2026&show=paid')).toEqual([]);
+		expect(arrange('period=2025-y')).toEqual([1]);
+		expect(arrange('period=2026-y&show=paid')).toEqual([]);
 	});
 
 	it('finds by number, by client and by amount', () => {
@@ -145,12 +143,5 @@ describe('arrangeInvoices', () => {
 		expect(arrange('sort=number&dir=desc')).toEqual([3, 2, 1, 9]);
 		expect(arrange('sort=due')).toEqual([1, 2, 3, 9]);
 		expect(arrange('sort=due&dir=desc')).toEqual([3, 2, 1, 9]);
-	});
-});
-
-describe('yearsOf', () => {
-	it('gives the years with invoices, the latest first', () => {
-		expect(yearsOf(all)).toEqual([2026, 2025]);
-		expect(yearsOf([])).toEqual([]);
 	});
 });

@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientDetails } from '../client.ts';
 import type { Company } from '../company.ts';
-import type { DraftInput, LineItem } from '../invoice.ts';
+import { openAmount, type DraftInput, type LineItem } from '../invoice.ts';
 import { createClient } from './clients.ts';
 import { saveCompany } from './company.ts';
-import { createCost, deleteCost } from './costs.ts';
+import { createCost, deleteCost, getCost, updateCost } from './costs.ts';
 import { openDatabase } from './db.ts';
 import {
 	createCreditDraft,
 	createDraft,
 	deleteInvoice,
+	getInvoice,
 	issueInvoice,
-	setPaidOn,
+	standingOf,
 	updateInvoice
 } from './invoices.ts';
 import { readBalances, readBookings } from './ledger.ts';
+import { addPayment } from './payments.ts';
 
 const company: Company = {
 	name: 'Voorbeeld Advies',
@@ -50,6 +52,12 @@ const line = (unitPrice: number): LineItem => ({
 	unitPrice,
 	vat: 'high'
 });
+
+/** Records a payment of all that is open. */
+function payInFull(db: ReturnType<typeof openDatabase>, id: number, paidOn: string) {
+	const amount = openAmount(standingOf(getInvoice(db, id)!));
+	expect(addPayment(db, id, { paidOn, amount })).toMatchObject({ ok: true });
+}
 
 function setup(changes: Partial<Company> = {}) {
 	const db = openDatabase(':memory:');
@@ -103,7 +111,7 @@ describe('the ledger of the database', () => {
 			},
 			null
 		);
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		// € 121,00 came in and € 12,10 went out.
 		expect(closing()).toEqual({
 			bank: 10_890,
@@ -120,6 +128,42 @@ describe('the ledger of the database', () => {
 		deleteCost(db, costId);
 		deleteInvoice(db, id);
 		expect(readBookings(db)).toEqual([]);
+	});
+
+	it('depreciates a purchase as it was stored, until it is changed back', () => {
+		const { db } = setup();
+		const laptop = {
+			date: '2026-04-02',
+			supplier: 'Coolblue',
+			description: 'Laptop',
+			category: 'equipment' as const,
+			total: 181_500,
+			vat: 'high' as const,
+			vatAmount: 31_500,
+			deductibleVat: 31_500,
+			paidWith: 'business' as const,
+			depreciation: { years: 5, residualValue: 30_000 }
+		};
+		const id = createCost(db, laptop, null);
+		expect(getCost(db, id)).toMatchObject({ depreciation: { years: 5, residualValue: 30_000 } });
+
+		const year = () =>
+			Object.fromEntries(
+				readBalances(db, { from: '2026-01-01', to: '2026-12-31' }, '2026-12-23')
+					.filter((balance) => balance.closing !== 0)
+					.map((balance) => [balance.id, balance.closing])
+			);
+		// (1500 - 300) / 5 = € 240 a year; 9 months of it is € 180.
+		expect(year()).toEqual({
+			bank: -181_500,
+			'vat-input': 31_500,
+			'fixed-assets': 132_000,
+			depreciation: 18_000
+		});
+
+		updateCost(db, id, { ...laptop, depreciation: null }, 'keep');
+		expect(getCost(db, id)).not.toHaveProperty('depreciation');
+		expect(year()).toEqual({ bank: -181_500, 'vat-input': 31_500, 'expense-equipment': 150_000 });
 	});
 
 	it('books a cost paid with private money as money put in', () => {
@@ -146,7 +190,7 @@ describe('the ledger of the database', () => {
 	it('leaves the difference open when a paid invoice is raised', () => {
 		const { db, input, issued, closing } = setup();
 		const id = issued(10_000);
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		updateInvoice(db, id, input(15_000));
 		// € 181,50 charged, € 121,00 paid.
 		expect(closing()).toMatchObject({ bank: 12_100, receivable: 6050 });
@@ -155,7 +199,7 @@ describe('the ledger of the database', () => {
 	it('shows money to pay back when a paid invoice is lowered', () => {
 		const { db, input, issued, closing } = setup();
 		const id = issued(10_000);
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		updateInvoice(db, id, input(5000));
 		expect(closing()).toMatchObject({ bank: 12_100, receivable: -6050 });
 	});
@@ -163,11 +207,33 @@ describe('the ledger of the database', () => {
 	it('shows money to pay back when a paid invoice is credited', () => {
 		const { db, issued, closing } = setup();
 		const id = issued(10_000);
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		const credit = createCreditDraft(db, id, '2026-03-20');
 		if (!credit.ok) throw new Error(credit.reason);
 		issueInvoice(db, credit.id);
 		expect(closing()).toEqual({ bank: 12_100, receivable: -12_100 });
+	});
+
+	it('books both payments of a raised invoice, and what goes back after a credit note', () => {
+		const { db, input, issued, closing } = setup();
+		const id = issued(10_000);
+		payInFull(db, id, '2026-03-10');
+		updateInvoice(db, id, input(15_000));
+		payInFull(db, id, '2026-04-02');
+		expect(
+			readBookings(db)
+				.filter((one) => one.source.type === 'payment')
+				.map((one) => [one.date, one.lines[0]!.amount])
+		).toEqual([
+			['2026-03-10', 12_100],
+			['2026-04-02', 6050]
+		]);
+		const credit = createCreditDraft(db, id, '2026-04-03');
+		if (!credit.ok) throw new Error(credit.reason);
+		issueInvoice(db, credit.id);
+		addPayment(db, id, { paidOn: '2026-04-05', amount: -18_150 });
+		// Nothing was earned, nobody owes anything and the account is where it started.
+		expect(closing()).toEqual({});
 	});
 
 	it('books the turnover of a small business without VAT', () => {

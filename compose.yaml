@@ -12,6 +12,13 @@ services:
       # Inloggen werkt alleen via dit adres.
       ORIGIN: http://localhost:3000
       TZ: Europe/Amsterdam
+      # Ook inloggen met Pocket ID (passkeys)? Haal de # weg en vul in: zie de README.
+      # Je wachtwoord blijft daarnaast werken.
+      # OIDC_ISSUER: https://id.voorbeeld.ts.net
+      # OIDC_CLIENT_ID: ''
+      # OIDC_CLIENT_SECRET: ''
+      # Het ID van het enige Pocket ID-account dat mag inloggen.
+      # OIDC_SUBJECT: ''
     volumes:
       # Hier staat je hele administratie. Neem deze map mee in je back-up.
       # Terugzetten doe je met de kopie in data/backup: zie de README.

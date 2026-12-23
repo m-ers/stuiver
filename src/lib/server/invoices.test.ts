@@ -6,6 +6,7 @@ import {
 	invoiceState,
 	openAmount,
 	outstandingOf,
+	owedBack,
 	readInvoiceForm,
 	type Blocker,
 	type DraftInput,
@@ -17,6 +18,7 @@ import { createClient, updateClient } from './clients.ts';
 import { saveCompany } from './company.ts';
 import { openDatabase } from './db.ts';
 import {
+	copyInvoice,
 	createCreditDraft,
 	createDraft,
 	deleteInvoice,
@@ -27,12 +29,13 @@ import {
 	nextNumber,
 	numberSeries,
 	setNextSequence,
-	setPaidOn,
+	standingOf,
 	storedPdf,
 	storePdf,
 	turnoverOfYear,
 	updateInvoice
 } from './invoices.ts';
+import { addPayment, removePayment } from './payments.ts';
 
 const company: Company = {
 	name: 'Voorbeeld Advies',
@@ -77,6 +80,17 @@ const totals = {
 	vatTotal: 13_748,
 	total: 81_496
 };
+
+/** Records a payment of all that is open on an invoice. */
+function payInFull(db: ReturnType<typeof openDatabase>, id: number, paidOn: string) {
+	const amount = openAmount(standingOf(getInvoice(db, id)!));
+	return addPayment(db, id, { paidOn, amount });
+}
+
+/** Removes every payment of an invoice. */
+function undoPayments(db: ReturnType<typeof openDatabase>, id: number) {
+	for (const payment of getInvoice(db, id)!.payments) removePayment(db, id, payment.id);
+}
 
 function setup() {
 	const db = openDatabase(':memory:');
@@ -144,6 +158,7 @@ function stored(db: Context['db'], id: number) {
 		invoice: db.prepare('SELECT * FROM invoice WHERE id = ?').all(id),
 		lines: db.prepare('SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY id').all(id),
 		vat: db.prepare('SELECT * FROM invoice_vat WHERE invoice_id = ? ORDER BY kind').all(id),
+		payments: db.prepare('SELECT * FROM payment WHERE invoice_id = ? ORDER BY id').all(id),
 		pdf: db.prepare('SELECT * FROM invoice_pdf WHERE invoice_id = ? ORDER BY revision').all(id)
 	};
 }
@@ -158,8 +173,7 @@ describe('drafts', () => {
 			status: 'draft',
 			number: null,
 			revision: 1,
-			paidOn: null,
-			paidAmount: 0,
+			payments: [],
 			creditFor: null,
 			creditedBy: null
 		});
@@ -177,9 +191,7 @@ describe('drafts', () => {
 			subtotal: null,
 			vat_total: null,
 			total: null,
-			issued_at: null,
-			paid_on: null,
-			paid_amount: null
+			issued_at: null
 		});
 	});
 
@@ -633,8 +645,8 @@ describe('the revision of an invoice', () => {
 		const id = issued();
 		expect(get(id).revision).toBe(2);
 		keepPdf(id);
-		setPaidOn(db, id, '2026-03-10');
-		setPaidOn(db, id, null);
+		payInFull(db, id, '2026-03-10');
+		undoPayments(db, id);
 		const noteId = credit(id);
 		// The credit note is an invoice of its own, with its own count.
 		expect(get(noteId).revision).toBe(1);
@@ -901,11 +913,10 @@ describe('changing an issued invoice', () => {
 	it('may be done to a paid invoice, which keeps its day of payment and what was paid', () => {
 		const { db, issued, input, get } = setup();
 		const id = issued();
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		expect(updateInvoice(db, id, input({ lines: [books] }))).toEqual({ ok: true });
 		expect(get(id)).toMatchObject({
-			paidOn: '2026-03-10',
-			paidAmount: 81_496,
+			payments: [{ paidOn: '2026-03-10', amount: 81_496 }],
 			number: '2026-0001'
 		});
 		expect(get(id).totals.total).toBe(4358);
@@ -1308,10 +1319,6 @@ describe('kept in the database itself', () => {
 		'UPDATE invoice SET subtotal = subtotal + 1 WHERE id = @id',
 		'UPDATE invoice SET vat_total = vat_total - 1 WHERE id = @id',
 		'UPDATE invoice SET subtotal = 0, vat_total = 0 WHERE id = @id',
-		// The day of payment and what was paid go together.
-		"UPDATE invoice SET paid_on = '2026-03-10' WHERE id = @id",
-		'UPDATE invoice SET paid_amount = 81496 WHERE id = @id',
-		'UPDATE invoice SET paid_amount = 0 WHERE id = @id',
 		// An invoice is not its own credit note.
 		'UPDATE invoice SET credit_for_id = id WHERE id = @id',
 		'UPDATE invoice SET revision = 0 WHERE id = @id'
@@ -1323,49 +1330,36 @@ describe('kept in the database itself', () => {
 		expect(stored(db, id)).toEqual(before);
 	});
 
-	it.each([
-		'UPDATE invoice SET paid_on = NULL WHERE id = @id',
-		'UPDATE invoice SET paid_amount = NULL WHERE id = @id'
-	])('refuses on a paid invoice: %s', (sql) => {
-		const { db, issued } = setup();
-		const id = issued();
-		setPaidOn(db, id, '2026-03-10');
-		const before = stored(db, id);
-		expect(() => db.prepare(sql).run({ id })).toThrow(/CHECK constraint failed/);
-		expect(stored(db, id)).toEqual(before);
-	});
-
-	it('lets the amounts and the payment be written when they agree', () => {
-		const { db, issued, row } = setup();
-		const id = issued();
-		db.prepare(
-			`UPDATE invoice SET subtotal = 100, vat_total = 21, total = 121, paid_on = '2026-03-10',
-				paid_amount = 121 WHERE id = ?`
-		).run(id);
-		expect(row(id)).toMatchObject({ total: 121, paid_on: '2026-03-10', paid_amount: 121 });
-	});
-
-	it('refuses a payment on a credit note', () => {
-		const { db, issued, issuedCredit, credit } = setup();
-		const noteId = issuedCredit(issued());
-		const draftNote = credit(issued());
-		const pay = db.prepare(
-			"UPDATE invoice SET paid_on = '2026-03-10', paid_amount = 0 WHERE id = ?"
+	it('takes payments only for an issued invoice, and never changes one', () => {
+		const { db, draft, issued, issuedCredit, credit } = setup();
+		const insert = db.prepare(
+			"INSERT INTO payment (invoice_id, paid_on, amount, created_at) VALUES (?, '2026-03-10', ?, 'x')"
 		);
-		for (const id of [noteId, draftNote]) {
-			const before = stored(db, id);
-			expect(() => pay.run(id)).toThrow(/CHECK constraint failed/);
-			expect(stored(db, id)).toEqual(before);
+		for (const id of [draft(), issuedCredit(issued()), credit(issued())]) {
+			expect(() => insert.run(id, 100)).toThrow(/Only an issued invoice can be paid/);
 		}
-		// Nor does a paid invoice become the credit note of another one.
 		const paid = issued();
+		expect(() => insert.run(paid, 0)).toThrow(/CHECK constraint failed/);
+		insert.run(paid, 100);
+		expect(() => db.prepare('UPDATE payment SET amount = 200').run()).toThrow(
+			/A payment is not changed/
+		);
+		// Nor does a paid invoice become the credit note of another one.
 		const other = issued();
-		setPaidOn(db, paid, '2026-03-10');
 		const before = stored(db, paid);
 		expect(() =>
 			db.prepare('UPDATE invoice SET credit_for_id = ? WHERE id = ?').run(other, paid)
-		).toThrow(/CHECK constraint failed/);
+		).toThrow(/A paid invoice cannot become a credit note/);
 		expect(stored(db, paid)).toEqual(before);
+	});
+
+	it('lets the amounts be written when they agree', () => {
+		const { db, issued, row } = setup();
+		const id = issued();
+		db.prepare('UPDATE invoice SET subtotal = 100, vat_total = 21, total = 121 WHERE id = ?').run(
+			id
+		);
+		expect(row(id)).toMatchObject({ total: 121 });
 	});
 
 	// Everything issuing writes, as SQL. The number has to be the year and the sequence
@@ -1510,7 +1504,7 @@ describe('removing an issued invoice', () => {
 	it('removes a paid invoice as well', () => {
 		const { db, issued, get } = setup();
 		const id = issued();
-		expect(setPaidOn(db, id, '2026-03-10')).toBe(true);
+		expect(payInFull(db, id, '2026-03-10')).toMatchObject({ ok: true });
 		expect(deleteInvoice(db, id)).toEqual({ ok: true });
 		expect(get(id)).toBeUndefined();
 	});
@@ -1575,59 +1569,111 @@ describe('removing an issued invoice', () => {
 	});
 });
 
-describe('setPaidOn', () => {
-	it('sets the day of payment and what was paid, and clears both', () => {
-		const { db, issued, get, row, summary } = setup();
+describe('addPayment and removePayment', () => {
+	const pay = (amount: number, paidOn = '2026-03-10') => ({ paidOn, amount });
+
+	it('keeps several payments of an invoice, the oldest first', () => {
+		const { db, issued, get, summary } = setup();
 		const id = issued();
-		expect(get(id)).toMatchObject({ paidOn: null, paidAmount: 0 });
-		expect(setPaidOn(db, id, '2026-03-10')).toBe(true);
-		expect(get(id)).toMatchObject({ paidOn: '2026-03-10', paidAmount: 81_496 });
-		expect(summary(id)).toMatchObject({ paidOn: '2026-03-10', paidAmount: 81_496 });
-		expect(row(id)).toMatchObject({ paid_on: '2026-03-10', paid_amount: 81_496 });
-		expect(setPaidOn(db, id, null)).toBe(true);
-		expect(get(id)).toMatchObject({ paidOn: null, paidAmount: 0 });
-		expect(summary(id)).toMatchObject({ paidOn: null, paidAmount: 0 });
-		expect(row(id)).toMatchObject({ paid_on: null, paid_amount: null });
+		expect(get(id).payments).toEqual([]);
+		addPayment(db, id, pay(1496, '2026-03-12'));
+		addPayment(db, id, pay(80_000, '2026-03-10'));
+		expect(get(id).payments.map(({ paidOn, amount }) => [paidOn, amount])).toEqual([
+			['2026-03-10', 80_000],
+			['2026-03-12', 1496]
+		]);
+		expect(summary(id)).toMatchObject({ paidAmount: 81_496 });
 	});
 
-	it('can move the day of payment', () => {
+	it('removes one payment, only through its own invoice, and never gives its id again', () => {
 		const { db, issued, get } = setup();
 		const id = issued();
-		setPaidOn(db, id, '2026-03-10');
-		expect(setPaidOn(db, id, '2026-03-12')).toBe(true);
-		expect(get(id)).toMatchObject({ paidOn: '2026-03-12', paidAmount: 81_496 });
+		const other = issued();
+		addPayment(db, id, pay(100));
+		const last = addPayment(db, id, pay(200));
+		if (!last.ok) throw new Error(last.reason);
+		expect(removePayment(db, other, last.id)).toBe(false);
+		expect(removePayment(db, id, last.id)).toBe(true);
+		expect(removePayment(db, id, last.id)).toBe(false);
+		expect(get(id).payments.map((payment) => payment.amount)).toEqual([100]);
+		const next = addPayment(db, id, pay(300));
+		expect(next.ok && next.id).toBeGreaterThan(last.id);
+	});
+
+	it('refuses a second entry from a screen that did not show the first', () => {
+		const { db, issued, get } = setup();
+		const id = issued();
+		expect(addPayment(db, id, pay(100), { seen: '' })).toMatchObject({ ok: true });
+		expect(addPayment(db, id, pay(100), { seen: '' })).toEqual({
+			ok: false,
+			reason: 'changed-meanwhile'
+		});
+		expect(get(id).payments).toHaveLength(1);
+	});
+
+	it('pays back no more than the client paid too much', () => {
+		const { db, issued, issuedCredit, summary } = setup();
+		const id = issued();
+		const refused = { ok: false, reason: 'more-than-owed' };
+		expect(addPayment(db, id, pay(-1))).toEqual(refused);
+		addPayment(db, id, pay(81_496));
+		issuedCredit(id);
+		expect(addPayment(db, id, pay(-81_497))).toEqual(refused);
+		expect(addPayment(db, id, pay(-1496, '2026-03-20'))).toMatchObject({ ok: true });
+		expect(invoiceState(summary(id), '2026-03-20')).toBe('refund');
+		expect(addPayment(db, id, pay(-80_000, '2026-03-21'))).toMatchObject({ ok: true });
+		expect(summary(id)).toMatchObject({ paidAmount: 0 });
+		expect(invoiceState(summary(id), '2026-03-21')).toBe('credited');
+	});
+
+	// Undoing used to leave nothing to enter on a credited invoice.
+	it('lets money be entered again after it was removed from a credited invoice', () => {
+		const { db, issued, issuedCredit, get, summary } = setup();
+		const id = issued();
+		addPayment(db, id, pay(81_496));
+		issuedCredit(id);
+		undoPayments(db, id);
+		expect(invoiceState(summary(id), '2026-03-20')).toBe('credited');
+		expect(addPayment(db, id, pay(81_496))).toMatchObject({ ok: true });
+		expect(get(id).payments).toHaveLength(1);
+		expect(invoiceState(summary(id), '2026-03-20')).toBe('refund');
 	});
 
 	it('leaves what the invoice says as it was', () => {
 		const { db, issued, keepPdf, get } = setup();
 		const id = issued();
 		keepPdf(id);
-		const { paidOn: _paidOn, paidAmount: _paidAmount, ...before } = get(id);
+		const { payments: _payments, ...before } = get(id);
 		const kept = stored(db, id).pdf;
-		setPaidOn(db, id, '2026-03-10');
-		expect(get(id)).toEqual({ ...before, paidOn: '2026-03-10', paidAmount: 81_496 });
+		addPayment(db, id, pay(81_496));
+		expect(get(id)).toMatchObject(before);
 		expect(stored(db, id).pdf).toEqual(kept);
 	});
 
-	it('refuses drafts, credit notes and unknown invoices', () => {
-		const { db, draft, issued, credit, get } = setup();
-		const open = draft();
-		const note = credit(issued());
-		expect(setPaidOn(db, open, '2026-03-10')).toBe(false);
-		expect(setPaidOn(db, note, '2026-03-10')).toBe(false);
-		expect(issueInvoice(db, note).ok).toBe(true);
-		expect(setPaidOn(db, note, '2026-03-10')).toBe(false);
-		expect(get(note)).toMatchObject({ paidOn: null, paidAmount: 0 });
-		expect(get(open)).toMatchObject({ paidOn: null, paidAmount: 0 });
-		expect(setPaidOn(db, 999, '2026-03-10')).toBe(false);
+	it('goes with the invoice when that is removed', () => {
+		const { db, issued } = setup();
+		const id = issued();
+		addPayment(db, id, pay(100));
+		expect(deleteInvoice(db, id)).toEqual({ ok: true });
+		expect(db.prepare('SELECT COUNT(*) FROM payment').pluck().get()).toBe(0);
 	});
 
-	it('throws on something that is not a date', () => {
+	it('refuses drafts, credit notes and unknown invoices', () => {
+		const { db, draft, issued, credit, issuedCredit } = setup();
+		const refused = { ok: false, reason: 'not-payable' };
+		for (const id of [draft(), credit(issued()), issuedCredit(issued()), 999]) {
+			expect(addPayment(db, id, pay(100))).toEqual(refused);
+		}
+	});
+
+	it('throws on something that is not a date or not an amount', () => {
 		const { db, issued, get } = setup();
 		const id = issued();
-		expect(() => setPaidOn(db, id, '2026-02-30')).toThrow(RangeError);
-		expect(() => setPaidOn(db, id, '10-03-2026')).toThrow(RangeError);
-		expect(get(id)).toMatchObject({ paidOn: null, paidAmount: 0 });
+		expect(() => addPayment(db, id, pay(100, '2026-02-30'))).toThrow(RangeError);
+		expect(() => addPayment(db, id, pay(100, '10-03-2026'))).toThrow(RangeError);
+		expect(() => addPayment(db, id, pay(0))).toThrow(RangeError);
+		expect(() => addPayment(db, id, pay(1.5))).toThrow(RangeError);
+		expect(get(id).payments).toEqual([]);
 	});
 });
 
@@ -1642,18 +1688,14 @@ describe('what was paid on an invoice', () => {
 	it('stays as it was when the invoice is raised afterwards: the rest is open again', () => {
 		const { db, issued, input, get, summary } = setup();
 		const id = issued({ lines: [one] });
-		setPaidOn(db, id, '2026-03-05');
+		payInFull(db, id, '2026-03-05');
 		expect(summary(id)).toMatchObject({ total: 12_100, paidAmount: 12_100 });
 		expect(invoiceState(summary(id), overdue)).toBe('paid');
 		expect(outstandingOf(listInvoices(db), overdue)).toEqual({ outstanding: 0, late: 0 });
 
 		expect(updateInvoice(db, id, input({ lines: [ten] }))).toEqual({ ok: true });
-		expect(get(id)).toMatchObject({ paidOn: '2026-03-05', paidAmount: 12_100 });
-		expect(summary(id)).toMatchObject({
-			total: 121_000,
-			paidOn: '2026-03-05',
-			paidAmount: 12_100
-		});
+		expect(get(id).payments).toMatchObject([{ paidOn: '2026-03-05', amount: 12_100 }]);
+		expect(summary(id)).toMatchObject({ total: 121_000, paidAmount: 12_100 });
 		// € 1.210,00 − € 121,00 = € 1.089,00
 		expect(openAmount(summary(id))).toBe(108_900);
 		expect(invoiceState(summary(id), notDue)).toBe('open');
@@ -1664,31 +1706,35 @@ describe('what was paid on an invoice', () => {
 			late: 108_900
 		});
 
-		// Marking it as paid again takes the whole amount it has now.
-		setPaidOn(db, id, '2026-03-20');
-		expect(summary(id)).toMatchObject({ paidOn: '2026-03-20', paidAmount: 121_000 });
+		// Paying the rest keeps the first payment and its date.
+		payInFull(db, id, '2026-03-20');
+		expect(get(id).payments).toMatchObject([
+			{ paidOn: '2026-03-05', amount: 12_100 },
+			{ paidOn: '2026-03-20', amount: 108_900 }
+		]);
 		expect(openAmount(summary(id))).toBe(0);
 		expect(invoiceState(summary(id), overdue)).toBe('paid');
 		expect(outstandingOf(listInvoices(db), overdue)).toEqual({ outstanding: 0, late: 0 });
 	});
 
-	it('stays as it was when the invoice is lowered afterwards: nothing is open', () => {
+	it('stays as it was when the invoice is lowered afterwards: the difference goes back', () => {
 		const { db, issued, input, summary } = setup();
 		const id = issued({ lines: [ten] });
-		setPaidOn(db, id, '2026-03-05');
+		payInFull(db, id, '2026-03-05');
 		expect(updateInvoice(db, id, input({ lines: [one] }))).toEqual({ ok: true });
 		expect(summary(id)).toMatchObject({ total: 12_100, paidAmount: 121_000 });
 		expect(openAmount(summary(id))).toBe(0);
-		expect(invoiceState(summary(id), overdue)).toBe('paid');
+		expect(owedBack(summary(id))).toBe(108_900);
+		expect(invoiceState(summary(id), overdue)).toBe('refund');
 	});
 
 	it('is everything again once the payment is undone', () => {
 		const { db, issued, input, summary } = setup();
 		const id = issued({ lines: [one] });
-		setPaidOn(db, id, '2026-03-05');
+		payInFull(db, id, '2026-03-05');
 		updateInvoice(db, id, input({ lines: [ten] }));
-		setPaidOn(db, id, null);
-		expect(summary(id)).toMatchObject({ paidOn: null, paidAmount: 0 });
+		undoPayments(db, id);
+		expect(summary(id)).toMatchObject({ paidAmount: 0 });
 		expect(openAmount(summary(id))).toBe(121_000);
 	});
 
@@ -1705,46 +1751,34 @@ describe('what was paid on an invoice', () => {
 			input({ invoiceDate: '2026-03-05', lines: [{ ...books, quantity: -200 }] })
 		);
 		// A credit note that is still a draft has taken nothing back yet.
-		setPaidOn(db, id, '2026-03-10');
-		expect(get(id).paidAmount).toBe(81_496);
-		setPaidOn(db, id, null);
+		payInFull(db, id, '2026-03-10');
+		expect(summary(id).paidAmount).toBe(81_496);
+		undoPayments(db, id);
 
 		expect(issueInvoice(db, noteId).ok).toBe(true);
 		expect(openAmount(summary(id))).toBe(77_138);
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		// € 814,96 − € 43,58 = € 771,38
-		expect(get(id).paidAmount).toBe(77_138);
 		expect(summary(id)).toMatchObject({ paidAmount: 77_138, creditedTotal: -4358 });
 		expect(openAmount(summary(id))).toBe(0);
 		expect(invoiceState(summary(id), overdue)).toBe('paid');
-		expect(summary(other)).toMatchObject({ paidOn: null, paidAmount: 0 });
-	});
-
-	it('is nothing for an invoice that was credited in full', () => {
-		const { db, issued, issuedCredit, row, summary } = setup();
-		const id = issued();
-		issuedCredit(id);
-		expect(invoiceState(summary(id), overdue)).toBe('credited');
-		expect(setPaidOn(db, id, '2026-03-10')).toBe(true);
-		expect(row(id)).toMatchObject({ paid_on: '2026-03-10', paid_amount: 0 });
-		expect(openAmount(summary(id))).toBe(0);
+		expect(summary(other)).toMatchObject({ paidAmount: 0 });
 	});
 
 	it('is not lowered by a credit note that comes after the payment', () => {
 		const { db, issued, issuedCredit, summary } = setup();
 		const id = issued();
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		issuedCredit(id);
 		expect(summary(id)).toMatchObject({ paidAmount: 81_496, creditedTotal: -81_496 });
 		expect(openAmount(summary(id))).toBe(0);
-		expect(invoiceState(summary(id), overdue)).toBe('paid');
+		expect(invoiceState(summary(id), overdue)).toBe('refund');
 	});
 
 	it('leaves the rest open again when the credit note is made smaller afterwards', () => {
 		const { db, issued, issuedCredit, input, summary } = setup();
 		const id = issued();
 		const noteId = issuedCredit(id);
-		setPaidOn(db, id, '2026-03-10');
 		// The credit note took everything back; now it only takes the books back.
 		const lines = [{ ...books, quantity: -200 }];
 		expect(updateInvoice(db, noteId, input({ invoiceDate: '2026-03-05', lines }))).toEqual({
@@ -1759,7 +1793,7 @@ describe('what was paid on an invoice', () => {
 	it('is nothing for an invoice of exactly zero, which counts as paid without a payment', () => {
 		const { issued, summary } = setup();
 		const id = issued({ lines: [one, { ...one, quantity: -100 }] });
-		expect(summary(id)).toMatchObject({ total: 0, paidOn: null, paidAmount: 0 });
+		expect(summary(id)).toMatchObject({ total: 0, paidAmount: 0 });
 		expect(invoiceState(summary(id), overdue)).toBe('paid');
 	});
 });
@@ -2193,7 +2227,7 @@ describe('listInvoices', () => {
 	it('says what an issued invoice is', () => {
 		const { db, clientId, issued, summary } = setup();
 		const id = issued();
-		setPaidOn(db, id, '2026-03-10');
+		payInFull(db, id, '2026-03-10');
 		expect(summary(id)).toEqual({
 			id,
 			status: 'issued',
@@ -2202,8 +2236,8 @@ describe('listInvoices', () => {
 			clientName: 'Bakkerij Jansen',
 			invoiceDate: '2026-03-01',
 			dueDate: '2026-03-15',
+			subtotal: 67_748,
 			total: 81_496,
-			paidOn: '2026-03-10',
 			paidAmount: 81_496,
 			isCreditNote: false,
 			creditedTotal: 0
@@ -2345,8 +2379,8 @@ describe('the kept PDFs', () => {
 		const { db, issued, issuedCredit, keepPdf, pdf } = setup();
 		const id = issued();
 		const revision = keepPdf(id, 'first');
-		setPaidOn(db, id, '2026-03-10');
-		setPaidOn(db, id, null);
+		payInFull(db, id, '2026-03-10');
+		undoPayments(db, id);
 		issuedCredit(id);
 		expect(pdf(id, revision)).toBe('first');
 		expect(earlierPdfs(db, id)).toEqual([]);
@@ -2511,5 +2545,93 @@ describe('the small-business scheme (KOR)', () => {
 		const id = draft();
 		expect(issueInvoice(db, id)).toEqual({ ok: true, number: '2026-0001' });
 		expect(get(id).seller).toEqual({ ...company, vatScheme: 'kor', vatId: '' });
+	});
+});
+
+describe('removing from an old screen', () => {
+	it('is refused when a payment was recorded since', () => {
+		const { db, issued } = setup();
+		const id = issued();
+		addPayment(db, id, { paidOn: '2026-03-10', amount: 100 });
+		expect(deleteInvoice(db, id, { seen: '' })).toEqual({ ok: false, reason: 'changed-meanwhile' });
+		expect(getInvoice(db, id)).not.toBeNull();
+	});
+});
+
+describe('copying an invoice', () => {
+	function withInvoice(extra: Partial<DraftInput> = {}) {
+		const db = openDatabase(':memory:');
+		saveCompany(db, company);
+		const clientId = createClient(db, client);
+		const id = createDraft(db, {
+			clientId,
+			invoiceDate: '2026-03-02',
+			deliveryDate: '2026-02-27',
+			reference: 'Order 7',
+			note: 'Dank u wel',
+			lines: [hours, books],
+			...extra
+		});
+		return { db, id, clientId };
+	}
+
+	it('gives a new draft of today with the same client and lines', () => {
+		const { db, id, clientId } = withInvoice();
+		issueInvoice(db, id);
+		payInFull(db, id, '2026-03-20');
+		const result = copyInvoice(db, id, '2026-12-23');
+		if (!result.ok) throw new Error(result.reason);
+		expect(result.id).not.toBe(id);
+		expect(getInvoice(db, result.id)).toMatchObject({
+			status: 'draft',
+			number: null,
+			clientId,
+			invoiceDate: '2026-12-23',
+			deliveryDate: '2026-12-23',
+			dueDate: '2027-01-06',
+			reference: '',
+			note: '',
+			payments: [],
+			lines: [hours, books],
+			totals
+		});
+		// The invoice it was copied from stays as it was.
+		expect(getInvoice(db, id)).toMatchObject({
+			status: 'issued',
+			payments: [{ paidOn: '2026-03-20' }]
+		});
+	});
+
+	it('fits the lines to the VAT scheme of now', () => {
+		const { db, id } = withInvoice();
+		issueInvoice(db, id);
+		saveCompany(db, { ...company, vatScheme: 'kor' });
+		const result = copyInvoice(db, id, '2026-12-23');
+		if (!result.ok) throw new Error(result.reason);
+		// Stored without VAT, so it stays so: going back to VAT starts them at the usual rate.
+		saveCompany(db, company);
+		expect(getInvoice(db, result.id)!.lines.map((line) => line.vat)).toEqual(['high', 'high']);
+		saveCompany(db, { ...company, vatScheme: 'kor' });
+		expect(getInvoice(db, result.id)!.totals).toMatchObject({ vatTotal: 0, total: 67_748 });
+	});
+
+	it('copies a draft too', () => {
+		const { db, id } = withInvoice();
+		expect(copyInvoice(db, id, '2026-12-23')).toMatchObject({ ok: true });
+		expect(listInvoices(db)).toHaveLength(2);
+	});
+
+	it('does not copy a credit note, nor in a year without VAT rates', () => {
+		const { db, id } = withInvoice();
+		issueInvoice(db, id);
+		const credit = createCreditDraft(db, id, '2026-04-01');
+		if (!credit.ok) throw new Error(credit.reason);
+		expect(copyInvoice(db, credit.id, '2026-12-23')).toEqual({
+			ok: false,
+			reason: 'is-credit-note'
+		});
+		expect(copyInvoice(db, id, '2031-01-01')).toEqual({ ok: false, reason: 'year-unknown' });
+		expect(copyInvoice(db, 999, '2026-12-23')).toEqual({ ok: false, reason: 'not-found' });
+		expect(listInvoices(db)).toHaveLength(2);
 	});
 });

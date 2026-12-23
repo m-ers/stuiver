@@ -5,6 +5,8 @@
 	import type { SortDirection, SortKey } from '#lib/invoice-list.ts';
 	import { invoiceState, type InvoiceSummary } from '#lib/invoice.ts';
 	import { formatMoney } from '#lib/money.ts';
+	import type { Totals } from '#lib/list-period.ts';
+	import ListTotals from './ListTotals.svelte';
 	import StateBadge from './StateBadge.svelte';
 
 	type Props = {
@@ -13,11 +15,13 @@
 		today: IsoDate;
 		/** Leave the client's name out where every invoice is of the same client. */
 		showClient?: boolean;
+		/** What the invoices add up to, shown under the list. */
+		totals?: Totals;
 		/** Makes the heads of the columns sort the list: what it is sorted by, and where a
 		    click on a head leads. */
 		sort?: { key: SortKey | null; direction: SortDirection; href: (key: SortKey) => string };
 	};
-	let { invoices, today, showClient = true, sort }: Props = $props();
+	let { invoices, today, showClient = true, sort, totals }: Props = $props();
 	const t = $derived(pageTexts());
 	const c = $derived(t.invoices.columns);
 	/** The class of each column, shared by its head and its cells. */
@@ -88,6 +92,9 @@
 			{/each}
 		</ul>
 	</div>
+	{#if totals}
+		<ListTotals {totals} label={t.invoices.count(totals.count)} />
+	{/if}
 </div>
 
 <style>

@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import type { VatScheme } from '#lib/company.ts';
 	import {
+		burdenOf,
 		COST_CATEGORIES,
 		COST_VAT_KINDS,
 		costVatChoices,
@@ -18,8 +19,10 @@
 		type ReceiptType
 	} from '#lib/cost.ts';
 	import { isIsoDate, yearOf, type IsoDate } from '#lib/dates.ts';
+	import { isDepreciable, MAX_YEARS, MIN_YEARS } from '#lib/depreciation.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney, parseMoney } from '#lib/money.ts';
+	import { showOutcome } from '#lib/show-outcome.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
 	import DateField from './DateField.svelte';
@@ -38,8 +41,19 @@
 		receipt?: { name: string; href: string; type: ReceiptType } | null;
 		/** Where "Annuleren" leads. */
 		back: string;
+		/** Entered from a bank line: it was paid from the business account. */
+		fromBank?: boolean;
 	};
-	let { values, errors, scheme, suppliers, today, receipt = null, back }: Props = $props();
+	let {
+		values,
+		errors,
+		scheme,
+		suppliers,
+		today,
+		receipt = null,
+		back,
+		fromBank = false
+	}: Props = $props();
 	const t = $derived(pageTexts());
 	const id = $props.id();
 	let busy = $state(false);
@@ -53,6 +67,10 @@
 		scheme === 'standard' || isOwedHere(values.vat as CostVat) ? values.vat : 'none'
 	);
 	let category = $derived(values.category);
+	let typedVat = $derived(values.vatAmount);
+	let depreciate = $derived(values.depreciate === '1');
+	let usefulYears = $derived(values.usefulYears);
+	let residualValue = $derived(values.residualValue);
 
 	const withVat = $derived(scheme === 'standard');
 	const year = $derived(isIsoDate(date) && hasRules(yearOf(date)) ? yearOf(date) : yearOf(today));
@@ -92,6 +110,27 @@
 	const vatInAmount = $derived(withVat && (vat === 'high' || vat === 'low' || vat === 'mixed'));
 	const notDeductible = $derived(
 		withVat && category === 'hospitality' && (vat === 'high' || vat === 'low' || vat === 'mixed')
+	);
+
+	/** Depreciation is asked from the amount on that the business bears itself. */
+	const depreciable = $derived.by(() => {
+		const amount = parseMoney(total);
+		const kind = COST_VAT_KINDS.find((one) => one === vat);
+		if (!amount || !kind) return false;
+		const result = vatOf(
+			{
+				date: `${year}-01-01`,
+				total: amount,
+				vat: kind,
+				typedVat: parseMoney(typedVat) ?? 0,
+				category: (category || 'other') as CostCategory
+			},
+			scheme
+		);
+		return isDepreciable(burdenOf({ total: amount, ...result }), year);
+	});
+	const threshold = $derived(
+		formatMoney(rulesFor(year).depreciation.threshold, t.locale).replace(/,00$/, '')
 	);
 
 	// The receipt: the file that was picked, made smaller when it is a large photo.
@@ -149,8 +188,9 @@
 		{@attach enhance(({ formData }) => {
 			busy = true;
 			if (smaller) formData.set('receipt', smaller, smaller.name);
-			return async ({ update }) => {
+			return async ({ result, update }) => {
 				await update({ reset: false });
+				if (result.type === 'failure') await showOutcome();
 				busy = false;
 			};
 		})}
@@ -214,6 +254,7 @@
 					name="vatAmount"
 					value={values.vatAmount}
 					error={errors.vatAmount}
+					oninput={(event) => (typedVat = event.currentTarget.value)}
 					inputmode="decimal"
 					autocomplete="off"
 					width="short"
@@ -221,6 +262,9 @@
 				/>
 			{/if}
 			{#if worked}<p class="worked muted" aria-live="polite">{worked}</p>{/if}
+			{#if (parseMoney(total) ?? 0) < 0}
+				<p class="muted">{t.costs.returnedRefund}</p>
+			{/if}
 
 			<div class="field">
 				<label for="{id}-category">{t.costs.category}</label>
@@ -242,20 +286,59 @@
 				{#if notDeductible}<p class="muted">{t.costs.vatNotDeductible}</p>{/if}
 			</div>
 
-			<div class="field">
-				<label for="{id}-paid-with">{t.costs.paidWith}</label>
-				<select
-					id="{id}-paid-with"
-					name="paidWith"
-					value={values.paidWith}
-					aria-invalid={errors.paidWith ? 'true' : undefined}
-				>
-					{#each PAID_WITH as one (one)}
-						<option value={one}>{t.costs.paidWithChoices[one]}</option>
-					{/each}
-				</select>
-				{#if errors.paidWith}<p class="error">{errors.paidWith}</p>{/if}
-			</div>
+			{#if depreciable}
+				<div class="field">
+					<label class="check">
+						<input type="checkbox" name="depreciate" value="1" bind:checked={depreciate} />
+						{t.costs.longUse}
+					</label>
+					<p class="muted">{t.costs.longUseNote(threshold, withVat)}</p>
+				</div>
+				{#if depreciate}
+					<Field
+						label={t.costs.usefulYears}
+						name="usefulYears"
+						value={usefulYears}
+						error={errors.usefulYears}
+						oninput={(event) => (usefulYears = event.currentTarget.value)}
+						inputmode="numeric"
+						autocomplete="off"
+						width="short"
+						min={MIN_YEARS}
+						max={MAX_YEARS}
+						required
+					/>
+					<Field
+						label={t.costs.residualValue}
+						name="residualValue"
+						value={residualValue}
+						error={errors.residualValue}
+						oninput={(event) => (residualValue = event.currentTarget.value)}
+						note={t.optional}
+						inputmode="decimal"
+						autocomplete="off"
+						width="short"
+					/>
+					<p class="worked muted">{t.costs.residualValueNote}</p>
+				{/if}
+			{/if}
+
+			{#if !fromBank}
+				<div class="field">
+					<label for="{id}-paid-with">{t.costs.paidWith}</label>
+					<select
+						id="{id}-paid-with"
+						name="paidWith"
+						value={values.paidWith}
+						aria-invalid={errors.paidWith ? 'true' : undefined}
+					>
+						{#each PAID_WITH as one (one)}
+							<option value={one}>{t.costs.paidWithChoices[one]}</option>
+						{/each}
+					</select>
+					{#if errors.paidWith}<p class="error">{errors.paidWith}</p>{/if}
+				</div>
+			{/if}
 
 			<Field
 				label={t.costs.description}
@@ -365,6 +448,20 @@
 	label,
 	.label {
 		font-weight: 600;
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-height: var(--tap);
+		cursor: pointer;
+	}
+	.check input {
+		flex: none;
+		width: 20px;
+		height: 20px;
+		margin: 0;
+		accent-color: var(--action);
 	}
 	.note {
 		color: var(--muted);

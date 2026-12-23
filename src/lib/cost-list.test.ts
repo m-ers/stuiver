@@ -4,7 +4,6 @@ import {
 	costListHref,
 	costSortChange,
 	readCostListQuery,
-	yearsOfCosts,
 	type CostListQuery
 } from './cost-list.ts';
 import type { Cost } from './cost.ts';
@@ -39,7 +38,7 @@ const costs = [
 	cost(1, { date: '2025-12-30', supplier: 'NS', category: 'travel', total: 2680 })
 ];
 
-const usual: CostListQuery = { q: '', year: null, sort: null, direction: 'desc' };
+const usual: CostListQuery = { q: '', period: null, sort: null, direction: 'desc' };
 const ids = (query: Partial<CostListQuery>) =>
 	arrangeCosts(costs, { ...usual, ...query }, nl.costs.categories, 'nl-NL').map((one) => one.id);
 
@@ -51,20 +50,22 @@ describe('the choices in the address of the list of costs', () => {
 	});
 
 	it('are read, and what cannot be read counts as not chosen', () => {
-		expect(read('q=+bruna+&year=2026&sort=supplier')).toEqual({
+		expect(read('q=+bruna+&period=2026-m3&sort=supplier')).toEqual({
 			q: 'bruna',
-			year: 2026,
+			period: { year: 2026, unit: 'month', n: 3 },
 			sort: 'supplier',
 			direction: 'asc'
 		});
-		expect(read('year=26&sort=colour&dir=asc')).toEqual(usual);
+		expect(read('period=26&sort=colour&dir=asc')).toEqual(usual);
 		expect(read('sort=amount').direction).toBe('desc');
 		expect(read('sort=amount&dir=asc').direction).toBe('asc');
 	});
 
 	it('are written back without what is the usual', () => {
 		expect(costListHref(usual)).toBe('/costs');
-		expect(costListHref(usual, { q: 'ns', year: 2025 })).toBe('/costs?q=ns&year=2025');
+		expect(costListHref(usual, { q: 'ns', period: { year: 2025, unit: 'year', n: 1 } })).toBe(
+			'/costs?q=ns&period=2025-y'
+		);
 		expect(costListHref(usual, { sort: 'date', direction: 'desc' })).toBe('/costs?sort=date');
 		expect(costListHref(usual, { sort: 'date', direction: 'asc' })).toBe(
 			'/costs?sort=date&dir=asc'
@@ -90,9 +91,8 @@ describe('the list of costs', () => {
 		expect(ids({ q: 'bruna hosting' })).toEqual([]);
 	});
 
-	it('is narrowed down to a year', () => {
-		expect(ids({ year: 2025 })).toEqual([1]);
-		expect(yearsOfCosts(costs)).toEqual([2026, 2025]);
+	it('is narrowed down to a period', () => {
+		expect(ids({ period: { year: 2025, unit: 'year', n: 1 } })).toEqual([1]);
 	});
 
 	it('is sorted by a column, either way', () => {

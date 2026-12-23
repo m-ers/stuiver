@@ -21,6 +21,7 @@
 	import { formatMoney, parseMoney } from '#lib/money.ts';
 	import { parseQuantity } from '#lib/quantity.ts';
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
+	import { showOutcome } from '#lib/show-outcome.ts';
 	import { isSaleVat, vatRateOf } from '#lib/tax/vat.ts';
 	import Field from './Field.svelte';
 	import Notice from './Notice.svelte';
@@ -187,7 +188,10 @@
 			// No answer, or one that makes no sense, as on a train: everything that was typed
 			// stays where it is, to try again.
 			if (result.type === 'error') notSent = true;
-			else await update({ reset: false });
+			else {
+				await update({ reset: false });
+				if (result.type === 'failure') await showOutcome();
+			}
 			busy = false;
 		};
 	})}

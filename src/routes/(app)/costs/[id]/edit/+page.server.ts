@@ -9,6 +9,7 @@ import {
 } from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
+import { bankLineOfCost } from '#lib/server/bank.ts';
 import { getCompany } from '#lib/server/company.ts';
 import { getCost, listSuppliers, readReceipt, updateCost } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
@@ -36,6 +37,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		},
 		scheme: schemeFor(cost),
 		suppliers: listSuppliers(getDb()),
+		paidByBank: bankLineOfCost(getDb(), cost.id) !== null,
 		today: todayInTheNetherlands()
 	};
 };

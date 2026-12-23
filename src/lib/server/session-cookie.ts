@@ -34,7 +34,9 @@ export function endSession(cookies: Cookies): void {
 
 /** Only paths inside Stuiver are accepted as a place to return to after signing in. */
 export function safeReturnPath(value: string | null): string {
-	if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\'))
+	// Browsers drop tabs and line breaks from an address, so "/<tab>/site" would leave Stuiver.
+	if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value))
 		return '/';
-	return value;
+	// The address goes into a header, which holds plain characters only.
+	return value.toWellFormed().replace(/[^\u0020-\u007e]+/g, encodeURIComponent);
 }

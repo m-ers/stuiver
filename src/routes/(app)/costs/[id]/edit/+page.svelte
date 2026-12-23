@@ -22,6 +22,9 @@
 {#if hasErrors}
 	<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
 {/if}
+{#if data.paidByBank}
+	<Notice kind="warn"><p>{t.bank.costChangeUnlinks}</p></Notice>
+{/if}
 
 <CostForm
 	{values}
