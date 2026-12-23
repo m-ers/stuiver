@@ -9,7 +9,8 @@
 	let { data }: PageProps = $props();
 	const t = $derived(pageTexts());
 	const quarter = $derived(data.result);
-	const figures = $derived(quarter.figures);
+	// A filed period that needs, or had, a separate correction shows the corrected amounts.
+	const figures = $derived(quarter.corrected ?? quarter.figures);
 	const title = $derived(t.vat.periodName(quarter));
 	const money = (cents: number) => formatMoney(cents, t.locale);
 	// The return is in whole euros.
@@ -26,7 +27,9 @@
 		{ box: '5a', base: null, vat: figures['5a'].vat },
 		{ box: '5b', base: null, vat: figures['5b'].vat }
 	] as const);
-	const difference = $derived(quarter.filed ? figures.total - quarter.filed.figures.total : 0);
+	const outstanding = $derived(quarter.outstanding);
+	// Sent along with a button, so that nothing is recorded that was not on the screen.
+	const seen = $derived(JSON.stringify(quarter.filed ? quarter.corrected : figures));
 </script>
 
 <svelte:head>
@@ -50,22 +53,35 @@
 	{/if}
 </div>
 
-{#if quarter.state === 'changed'}
+{#if data.stale}
+	<Notice kind="warn"><p>{t.vat.stale}</p></Notice>
+{/if}
+{#if quarter.filed?.correctedOn}
+	<p class="muted">{t.vat.correctedOn(formatDate(quarter.filed.correctedOn, t.locale))}</p>
+{/if}
+{#if outstanding}
 	<Notice kind="warn">
+		<p>{t.vat.changed(euros(outstanding.total))}</p>
 		<p>
-			{t.vat.changed(euros(quarter.filed!.figures.total), euros(figures.total))}
+			{#if outstanding.carriedTo}
+				{t.vat.correctNext(t.vat.periodName(outstanding.carriedTo))}
+			{:else}
+				{t.vat.correctYourself}
+			{/if}
 		</p>
-		{#if data.correctionLimit !== null}
-			<p>
-				{Math.abs(difference) * 100 <= data.correctionLimit
-					? t.vat.correctNext(money(data.correctionLimit))
-					: t.vat.correctSeparately(money(data.correctionLimit))}
-			</p>
-		{/if}
 	</Notice>
 {/if}
+{#each quarter.corrections as correction (t.vat.periodName(correction.period))}
+	<p class="muted">
+		{t.vat.includes(t.vat.periodName(correction.period), euros(correction.total))}
+	</p>
+{/each}
 {#if quarter.drafts > 0}
 	<Notice kind="warn"><p>{t.vat.drafts(quarter.drafts)}</p></Notice>
+{/if}
+
+{#if quarter.corrected}
+	<p>{t.vat.correctedAmounts(euros(quarter.filed!.figures.total))}</p>
 {/if}
 
 <div class="columns">
@@ -137,11 +153,19 @@
 
 {#if data.over}
 	<form class="actions" method="POST">
-		{#if !quarter.filed || quarter.state === 'changed'}
+		<input type="hidden" name="seen" value={seen} />
+		<input type="hidden" name="separate" value={quarter.filed?.separate ?? 0} />
+		{#if !quarter.filed}
 			<button class="button" formaction="?/file">{t.vat.markFiled}</button>
-		{/if}
-		{#if quarter.filed}
-			<button class="button quiet" formaction="?/unfile">{t.vat.unmarkFiled}</button>
+		{:else}
+			{#if outstanding && !outstanding.carriedTo}
+				<button class="button" formaction="?/correct">{t.vat.markCorrected}</button>
+			{/if}
+			{#if quarter.filed.correctedOn}
+				<button class="button quiet" formaction="?/uncorrect">{t.vat.unmarkCorrected}</button>
+			{:else if !quarter.filed.locked}
+				<button class="button quiet" formaction="?/unfile">{t.vat.unmarkFiled}</button>
+			{/if}
 		{/if}
 	</form>
 {/if}

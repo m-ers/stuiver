@@ -15,7 +15,8 @@ import {
 	issueInvoice,
 	numberSeries,
 	setPaidOn,
-	turnoverOfYear
+	turnoverOfYear,
+	turnoverPassed
 } from '#lib/server/invoices.ts';
 import { parseId } from '#lib/server/params.ts';
 import { unprintable } from '#lib/server/pdf/invoice-pdf.ts';
@@ -58,7 +59,8 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 		const series = numberSeries(db, year);
 		const overKorLimit =
 			invoice.seller.vatScheme === 'kor' &&
-			korSaleExceedsLimit(turnoverOfYear(db, year), invoice.totals.subtotal, rules);
+			((invoice.totals.subtotal > 0 && turnoverPassed(db, year, rules.korTurnoverLimit)) ||
+				korSaleExceedsLimit(turnoverOfYear(db, year), invoice.totals.subtotal, rules));
 		draft = {
 			blockers: issueBlockers(invoice).map((blocker) => explainBlocker(blocker, invoice, t)),
 			// A number cannot be taken back once it is given. So before the first invoice of

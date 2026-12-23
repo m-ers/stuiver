@@ -3,10 +3,18 @@ import { emptyCompany, type VatPeriod } from '../company.ts';
 import { parsePeriod, periodDueDate, periodsBetween } from '../vat-period.ts';
 import { createClient } from './clients.ts';
 import { getCompany, saveCompany } from './company.ts';
-import { createCost } from './costs.ts';
+import { createCost, deleteCost } from './costs.ts';
 import { openDatabase } from './db.ts';
 import { createCreditDraft, createDraft, issueInvoice } from './invoices.ts';
-import { getReturn, isFiled, listReturns, markFiled, unmarkFiled } from './vat-returns.ts';
+import {
+	getReturn,
+	isFiled,
+	listReturns,
+	markCorrected,
+	markFiled,
+	unmarkCorrected,
+	unmarkFiled
+} from './vat-returns.ts';
 
 const q4 = { year: 2026, unit: 'quarter', n: 4 } as const;
 const getQuarter = (...args: Parameters<typeof getReturn>) => getReturn(...args)!;
@@ -105,14 +113,14 @@ describe('the return of a quarter', () => {
 	it('is remembered as filed, and shows a later change', () => {
 		const { db, invoice, cost } = setup();
 		invoice('2026-10-05');
-		expect(markFiled(db, q4, '2026-12-31')).toBe(false);
-		expect(markFiled(db, q4, '2027-01-10')).toBe(true);
+		expect(markFiled(db, q4, '2026-12-31')).toBe('no');
+		expect(markFiled(db, q4, '2027-01-10')).toBe('ok');
 		expect(isFiled(db, '2026-11-11')).toBe(true);
 		expect(getQuarter(db, q4, '2027-03-01').state).toBe('filed');
 		cost('2026-12-01');
 		const changed = getQuarter(db, q4, '2027-03-01');
 		expect(changed.state).toBe('changed');
-		expect([changed.filed!.figures.total, changed.figures.total]).toEqual([210, 189]);
+		expect([changed.filed!.figures.total, changed.outstanding!.total]).toEqual([210, -21]);
 		unmarkFiled(db, q4);
 		expect(getQuarter(db, q4, '2027-03-01').state).toBe('late');
 	});
@@ -125,6 +133,150 @@ describe('the return of a quarter', () => {
 		// The first quarter of 2027, the fourth of 2026 with € 21 owed, and the third.
 		expect(states).toEqual(['none', 'open', 'none']);
 		expect(getQuarter(db, q4, '2027-01-10').figures.total).toBe(21);
+	});
+});
+
+describe('corrections', () => {
+	const q3 = { year: 2026, unit: 'quarter', n: 3 } as const;
+
+	it('go into the next return when small, and are not counted twice', () => {
+		const { db, invoice } = setup();
+		invoice('2026-08-01');
+		expect(markFiled(db, q3, '2026-10-02')).toBe('ok');
+		// A forgotten invoice of € 1.000 in the filed quarter: € 210 more VAT.
+		invoice('2026-09-01');
+		expect(getQuarter(db, q3, '2026-12-23').outstanding).toMatchObject({
+			total: 210,
+			carriedTo: q4
+		});
+		const next = getQuarter(db, q4, '2027-01-10');
+		expect(next.figures.total).toBe(210);
+		expect(next.corrections).toEqual([{ period: q3, total: 210 }]);
+
+		expect(markFiled(db, q4, '2027-01-10', next.figures)).toBe('ok');
+		expect(getQuarter(db, q3, '2027-02-01')).toMatchObject({
+			state: 'filed',
+			filed: { locked: true, figures: { total: 210 } }
+		});
+		expect(getQuarter(db, q4, '2027-02-01').state).toBe('filed');
+		unmarkFiled(db, q3);
+		expect(getQuarter(db, q3, '2027-02-01').state).toBe('filed');
+	});
+
+	it('are filed separately when large', () => {
+		const { db, invoice } = setup();
+		invoice('2026-08-01');
+		markFiled(db, q3, '2026-10-02');
+		// Five more of € 210: € 1.050, which is over the € 1.000.
+		for (let i = 0; i < 5; i++) invoice('2026-09-01');
+		expect(getQuarter(db, q3, '2026-12-23').outstanding).toMatchObject({
+			total: 1050,
+			carriedTo: null
+		});
+		expect(getQuarter(db, q4, '2026-12-23').figures.total).toBe(0);
+		const shown = getQuarter(db, q3, '2026-12-23').corrected!;
+		expect(shown['1a']).toEqual({ base: 6000, vat: 1260 });
+		expect(markCorrected(db, q3, '2026-12-23', { ...shown, total: 1 })).toBe('stale');
+		expect(markCorrected(db, q3, '2026-12-23', shown)).toBe('ok');
+		expect(getQuarter(db, q3, '2026-12-23').figures).toEqual(shown);
+		unmarkFiled(db, q3);
+		expect(getQuarter(db, q3, '2026-12-23').filed).not.toBeNull();
+		expect(getQuarter(db, q3, '2026-12-23')).toMatchObject({
+			state: 'filed',
+			outstanding: null,
+			filed: { correctedOn: '2026-12-23' }
+		});
+	});
+
+	it('can be taken back without losing the return as filed', () => {
+		const { db, invoice } = setup();
+		invoice('2026-08-01');
+		markFiled(db, q3, '2026-10-02');
+		for (let i = 0; i < 5; i++) invoice('2026-09-01');
+		markCorrected(db, q3, '2026-12-23');
+		unmarkCorrected(db, q3);
+		expect(getQuarter(db, q3, '2026-12-23').outstanding?.total).toBe(1050);
+	});
+
+	it('go on a return after the last one filed, not into a gap', () => {
+		const { db, invoice } = setup();
+		invoice('2026-02-01');
+		markFiled(db, { year: 2026, unit: 'quarter', n: 1 }, '2026-04-02');
+		markFiled(db, q3, '2026-10-02');
+		invoice('2026-03-01');
+		const first = getQuarter(db, { year: 2026, unit: 'quarter', n: 1 }, '2026-12-23');
+		expect(first.outstanding?.carriedTo).toEqual(q4);
+	});
+
+	it('do not take along what a later return already declared', () => {
+		const { db, invoice } = setup();
+		invoice('2026-08-01');
+		markFiled(db, q3, '2026-10-02');
+		for (let i = 0; i < 4; i++) invoice('2026-09-01');
+		markFiled(db, q4, '2027-01-02');
+		for (let i = 0; i < 4; i++) invoice('2026-09-01');
+		// € 210 filed and € 840 carried: of the € 1.890 in the quarter, € 1.050 is its own.
+		expect(getQuarter(db, q3, '2027-01-10').corrected?.total).toBe(1050);
+	});
+
+	it('are kept one by one', () => {
+		const { db, invoice } = setup();
+		invoice('2026-08-01');
+		markFiled(db, q3, '2026-10-02');
+		for (let i = 0; i < 5; i++) invoice('2026-09-01');
+		markCorrected(db, q3, '2026-11-01');
+		for (let i = 0; i < 5; i++) invoice('2026-09-02');
+		markCorrected(db, q3, '2026-12-01');
+		unmarkCorrected(db, q3, 2);
+		// Pressed twice: the screen still showed two.
+		unmarkCorrected(db, q3, 2);
+		expect(getQuarter(db, q3, '2026-12-23')).toMatchObject({
+			outstanding: { total: 1050 },
+			filed: { correctedOn: '2026-11-01', figures: { total: 1260 } }
+		});
+	});
+
+	it('count together towards the limit', () => {
+		const { db, invoice } = setup();
+		const q2 = { year: 2026, unit: 'quarter', n: 2 } as const;
+		invoice('2026-05-01');
+		invoice('2026-08-01');
+		markFiled(db, q2, '2026-07-02');
+		markFiled(db, q3, '2026-10-02');
+		// € 840 in each of the two: together over € 1.000.
+		for (let i = 0; i < 4; i++) {
+			invoice('2026-06-01');
+			invoice('2026-09-01');
+		}
+		expect(getQuarter(db, q2, '2026-12-23').outstanding?.carriedTo).toEqual(q4);
+		expect(getQuarter(db, q3, '2026-12-23').outstanding?.carriedTo).toBeNull();
+		expect(getQuarter(db, q4, '2026-12-23').figures.total).toBe(840);
+	});
+
+	it('are not recorded from a screen with other figures', () => {
+		const { db, invoice } = setup();
+		invoice('2026-10-05');
+		const shown = getQuarter(db, q4, '2027-01-10').figures;
+		invoice('2026-11-05');
+		expect(markFiled(db, q4, '2027-01-10', shown)).toBe('stale');
+		expect(getQuarter(db, q4, '2027-01-10').filed).toBeNull();
+	});
+
+	it('keep a filed period in the list after its documents are gone', () => {
+		const { db, cost } = setup();
+		const id = cost('2026-02-01');
+		markFiled(db, { year: 2026, unit: 'quarter', n: 1 }, '2026-04-02');
+		deleteCost(db, id);
+		const list = listReturns(db, '2026-12-23');
+		expect(list.at(-1)).toMatchObject({ n: 1, state: 'changed' });
+	});
+
+	it('warn about a draft in the period it will count in', () => {
+		const { db, invoice } = setup();
+		// Delivered in March and dated in July: it was to be sent by 15 April.
+		invoice('2026-07-01', '2026-03-05', false);
+		expect(getQuarter(db, { year: 2026, unit: 'quarter', n: 2 }, '2026-12-23').drafts).toBe(1);
+		expect(getQuarter(db, q3, '2026-12-23').drafts).toBe(0);
 	});
 });
 
@@ -155,7 +307,7 @@ describe('monthly and yearly returns', () => {
 	it('leave a year that was partly filed as it was', () => {
 		const { db, invoice } = setup();
 		invoice('2026-07-01');
-		expect(markFiled(db, { year: 2026, unit: 'quarter', n: 3 }, '2026-10-02')).toBe(true);
+		expect(markFiled(db, { year: 2026, unit: 'quarter', n: 3 }, '2026-10-02')).toBe('ok');
 		chooses(db, 'year');
 		const keys = listReturns(db, '2027-02-01').map(({ year, unit }) => `${year} ${unit}`);
 		expect(keys).toEqual(['2027 year', '2026 quarter', '2026 quarter']);

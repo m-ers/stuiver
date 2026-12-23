@@ -1,6 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { VatScheme } from '#lib/company.ts';
-import { isOwedHere, MAX_RECEIPT_BYTES, readCostForm, toCostForm, type Cost } from '#lib/cost.ts';
+import {
+	MAX_RECEIPT_BYTES,
+	readCostForm,
+	schemeForEdit,
+	toCostForm,
+	type Cost
+} from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { getCompany } from '#lib/server/company.ts';
@@ -15,20 +21,7 @@ function costFrom(param: string): Cost {
 	return (id !== null && getCost(getDb(), id)) || error(404);
 }
 
-/**
- * Changing an old cost follows the scheme it was saved under, so that a later change of
- * scheme neither drops VAT that was deducted nor deducts VAT that was not. A cost that
- * holds no VAT says nothing about that, and follows the scheme of now.
- */
-function schemeFor(cost: Cost): VatScheme {
-	const current = getCompany(getDb()).vatScheme;
-	if (cost.vat === 'none') return current;
-	// Owed here and not deducted: saved by a business that deducts nothing.
-	const without =
-		isOwedHere(cost.vat) && cost.deductibleVat === 0 && cost.category !== 'hospitality';
-	if (!without) return 'standard';
-	return current === 'standard' ? 'kor' : current;
-}
+const schemeFor = (cost: Cost): VatScheme => schemeForEdit(cost, getCompany(getDb()).vatScheme);
 
 export const load: PageServerLoad = ({ params, locals }) => {
 	const cost = costFrom(params.id);

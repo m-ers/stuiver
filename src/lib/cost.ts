@@ -157,6 +157,19 @@ export function vatOf(
 	};
 }
 
+/**
+ * The scheme under which a saved cost is changed: the one it was saved under, as far as the
+ * cost shows it, so that a later change of scheme neither drops VAT that was deducted nor
+ * deducts VAT that was not. A cost without VAT says nothing, and neither does owed VAT on
+ * food and drink, which nobody deducts: those follow the scheme of now.
+ */
+export function schemeForEdit(cost: CostDetails, current: VatScheme): VatScheme {
+	if (cost.vat === 'none') return current;
+	if (!isOwedHere(cost.vat) || cost.deductibleVat !== 0) return 'standard';
+	if (cost.category === 'hospitality') return current;
+	return current === 'standard' ? 'kor' : current;
+}
+
 export type CostFormValues = {
 	date: string;
 	supplier: string;

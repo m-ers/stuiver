@@ -637,12 +637,18 @@ export const nl = {
 		markFiled: 'Markeren als ingediend',
 		unmarkFiled: 'Toch niet ingediend',
 		filedOn: (date: string) => `Ingediend op ${date}`,
-		changed: (filed: string, now: string) =>
-			`Na het indienen is er iets gewijzigd. Ingediend: ${filed}, nu: ${now}.`,
-		correctNext: (limit: string) =>
-			`Een verschil tot en met ${limit} mag u in uw volgende aangifte verwerken.`,
-		correctSeparately: (limit: string) =>
-			`Bij een verschil van meer dan ${limit} moet u de aangifte apart corrigeren.`,
+		changed: (difference: string) =>
+			`Na het indienen is er iets gewijzigd. Verschil in de btw: ${difference}.`,
+		correctNext: (period: string) => `Dit verschil is verwerkt in de aangifte over ${period}.`,
+		includes: (period: string, amount: string) =>
+			`Inclusief een correctie over ${period}: ${amount}.`,
+		correctYourself: 'Corrigeer dit apart bij de Belastingdienst.',
+		correctedAmounts: (filed: string) =>
+			`Hieronder staan de bedragen na correctie. Eerder ingediend: ${filed}.`,
+		markCorrected: 'Apart gecorrigeerd',
+		unmarkCorrected: 'Correctie toch niet ingediend',
+		correctedOn: (date: string) => `Correctie ingediend op ${date}`,
+		stale: 'De cijfers zijn intussen gewijzigd. Controleer ze opnieuw.',
 		drafts: (count: number) =>
 			count === 1
 				? 'Er is 1 conceptfactuur in deze periode. Die telt nog niet mee.'
