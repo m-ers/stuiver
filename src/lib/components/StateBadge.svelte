@@ -5,14 +5,15 @@
 	let { state }: { state: InvoiceState } = $props();
 	const t = $derived(pageTexts());
 
-	// The word carries the meaning; the colour only helps to find it.
+	// The word carries the meaning; the colour helps to find it in a list. A credit note
+	// and the invoice it took back share a colour: they belong together.
 	const look: Record<InvoiceState, string> = {
-		draft: '',
-		open: 'plain',
-		late: 'serious',
-		paid: 'good',
-		credited: '',
-		'credit-note': ''
+		draft: 'draft',
+		open: 'open',
+		late: 'late',
+		paid: 'paid',
+		credited: 'credit',
+		'credit-note': 'credit'
 	};
 </script>
 
