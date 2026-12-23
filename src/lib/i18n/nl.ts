@@ -50,6 +50,24 @@ export const nl = {
 		descending: 'aflopend'
 	},
 
+	ledger: {
+		/** The accounts of the bookkeeping. Costs are named after their category. */
+		accounts: {
+			bank: 'Zakelijke rekening',
+			private: 'Privé',
+			receivable: 'Debiteuren',
+			'vat-input': 'Voorbelasting',
+			'vat-sales-high': 'Af te dragen btw hoog tarief',
+			'vat-sales-low': 'Af te dragen btw laag tarief',
+			'vat-reverse-charge': 'Af te dragen verlegde btw',
+			'revenue-high': 'Omzet hoog tarief',
+			'revenue-low': 'Omzet laag tarief',
+			'revenue-zero': 'Omzet 0%',
+			'revenue-reversed': 'Omzet btw verlegd',
+			'revenue-untaxed': 'Omzet zonder btw'
+		}
+	},
+
 	overview: {
 		title: 'Overzicht',
 		greeting: {
@@ -480,6 +498,8 @@ export const nl = {
 		},
 		amount: 'Bedrag',
 		amountWithVat: 'Bedrag inclusief btw',
+		paidWith: 'Betaald met',
+		paidWithChoices: { business: 'Zakelijke rekening', private: 'Privé' },
 		vat: 'Btw',
 		vatKinds: {
 			high: (percent: number) => `${percent}%`,
@@ -517,6 +537,7 @@ export const nl = {
 		deleteWithReceipt: 'De bon wordt ook verwijderd.',
 		deleteConfirm: 'Ja, verwijderen',
 		invalid: {
+			paidWith: 'Kies waarmee is betaald.',
 			date: 'Vul een geldige datum in.',
 			yearUnknown: (year: number) =>
 				`Stuiver kent de btw-tarieven van ${year} nog niet. Werk Stuiver bij naar de nieuwste versie.`,

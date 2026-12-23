@@ -1,0 +1,53 @@
+import { COST_CATEGORIES, type CostCategory } from '../cost.ts';
+import type { Texts } from '../i18n/index.ts';
+
+/*
+  The chart of accounts: the places money can be booked to. It is fixed, and as small as
+  invoices and costs need. Their names are in the language files.
+*/
+
+export type AccountKind = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
+
+export type ExpenseAccount = `expense-${CostCategory}`;
+
+const FIXED_ACCOUNTS = {
+	bank: 'asset',
+	receivable: 'asset',
+	'vat-input': 'asset',
+	// What the owner paid for the business with private money.
+	private: 'equity',
+	'vat-sales-high': 'liability',
+	'vat-sales-low': 'liability',
+	'vat-reverse-charge': 'liability',
+	'revenue-high': 'revenue',
+	'revenue-low': 'revenue',
+	'revenue-zero': 'revenue',
+	'revenue-reversed': 'revenue',
+	'revenue-untaxed': 'revenue'
+} as const satisfies Record<string, AccountKind>;
+
+export type FixedAccount = keyof typeof FIXED_ACCOUNTS;
+export type AccountId = FixedAccount | ExpenseAccount;
+export type Account = { id: AccountId; kind: AccountKind };
+
+export const expenseAccount = (category: CostCategory): ExpenseAccount => `expense-${category}`;
+
+/** All accounts, in the order in which they are listed. */
+export const ACCOUNTS: readonly Account[] = [
+	...(Object.keys(FIXED_ACCOUNTS) as FixedAccount[]).map((id) => ({
+		id,
+		kind: FIXED_ACCOUNTS[id]
+	})),
+	// One per cost category, so the year overview can tell them apart.
+	...COST_CATEGORIES.map((category) => ({
+		id: expenseAccount(category),
+		kind: 'expense' as const
+	}))
+];
+
+/** The name of an account on screen. An expense account is named after its category. */
+export function accountName(id: AccountId, t: Texts): string {
+	return id.startsWith('expense-')
+		? t.costs.categories[id.slice('expense-'.length) as CostCategory]
+		: t.ledger.accounts[id as FixedAccount];
+}

@@ -20,6 +20,7 @@ const cost = (id: number, fields: Partial<Cost>): Cost => ({
 	vat: 'high',
 	vatAmount: 210,
 	deductibleVat: 210,
+	paidWith: 'business',
 	receipt: null,
 	...fields
 });

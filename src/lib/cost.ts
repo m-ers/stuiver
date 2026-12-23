@@ -64,6 +64,10 @@ export const isOwedHere = (kind: CostVat) => OWED_HERE.includes(kind);
 export const costVatChoices = (scheme: VatScheme): readonly CostVat[] =>
 	scheme === 'standard' ? COST_VAT_KINDS : ['none', ...OWED_HERE];
 
+/** What a cost was paid with: the business account, or private money. */
+export const PAID_WITH = ['business', 'private'] as const;
+export type PaidWith = (typeof PAID_WITH)[number];
+
 export type CostDetails = {
 	date: IsoDate;
 	supplier: string;
@@ -76,6 +80,7 @@ export type CostDetails = {
 	vatAmount: Cents;
 	/** The part of that VAT the business may deduct. */
 	deductibleVat: Cents;
+	paidWith: PaidWith;
 };
 
 export type Cost = CostDetails & {
@@ -160,6 +165,7 @@ export type CostFormValues = {
 	total: string;
 	vat: string;
 	vatAmount: string;
+	paidWith: string;
 };
 export type CostFormErrors = Partial<Record<keyof CostFormValues | 'receipt', string>>;
 
@@ -175,7 +181,8 @@ export const emptyCostForm = (today: IsoDate): CostFormValues => ({
 	category: '',
 	total: '',
 	vat: 'high',
-	vatAmount: ''
+	vatAmount: '',
+	paidWith: 'business'
 });
 
 /** An amount as it is typed into a field: "12,50". */
@@ -194,7 +201,8 @@ export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
 		category: cost.category,
 		total: typedAmount(cost.total, locale),
 		vat: cost.vat,
-		vatAmount: cost.vat === 'mixed' ? typedAmount(cost.vatAmount, locale) : ''
+		vatAmount: cost.vat === 'mixed' ? typedAmount(cost.vatAmount, locale) : '',
+		paidWith: cost.paidWith
 	};
 }
 
@@ -223,7 +231,8 @@ export function readCostForm(
 		total: text('total'),
 		// Without deduction a rate that is sent along means nothing: only owed VAT does.
 		vat: scheme === 'standard' || isOwedHere(text('vat') as CostVat) ? text('vat') : 'none',
-		vatAmount: text('vatAmount')
+		vatAmount: text('vatAmount'),
+		paidWith: text('paidWith') || 'business'
 	};
 	const errors: CostFormErrors = {};
 	const e = t.costs.invalid;
@@ -240,6 +249,9 @@ export function readCostForm(
 
 	const category = among(COST_CATEGORIES, values.category);
 	if (!category) errors.category = e.categoryMissing;
+
+	const paidWith = among(PAID_WITH, values.paidWith);
+	if (!paidWith) errors.paidWith = e.paidWith;
 
 	const total = values.total === '' ? null : parseMoney(values.total);
 	if (values.total === '') errors.total = e.amountMissing;
@@ -266,7 +278,7 @@ export function readCostForm(
 		values.vatAmount = '';
 	}
 
-	if (Object.keys(errors).length > 0 || !category || !vat || total === null) {
+	if (Object.keys(errors).length > 0 || !category || !vat || !paidWith || total === null) {
 		return { values, errors };
 	}
 	return {
@@ -278,6 +290,7 @@ export function readCostForm(
 			description: values.description,
 			category,
 			total,
+			paidWith,
 			...vatOf({ date: values.date, total, vat, typedVat, category }, scheme)
 		}
 	};
