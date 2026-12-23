@@ -10,7 +10,9 @@ const installations = [
 	{ name: 'foundation', port: 4173 },
 	{ name: 'invoices', port: 4174 },
 	{ name: 'costs', port: 4175 },
-	{ name: 'vat', port: 4176 }
+	{ name: 'vat', port: 4176 },
+	// Its tests start a second Stuiver on the port after this one, to restore into.
+	{ name: 'export', port: 4179 }
 ];
 const origin = (port: number) => `http://localhost:${port}`;
 // Made once and handed on, because Playwright reads this file again in its workers.

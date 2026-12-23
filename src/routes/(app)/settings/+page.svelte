@@ -110,6 +110,12 @@
 		</a>
 	</li>
 	<li>
+		<a href="/settings/data">
+			<span>{t.settings.data}</span>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+		</a>
+	</li>
+	<li>
 		<a href="/settings/password">
 			<span>{t.settings.changePassword}</span>
 			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>

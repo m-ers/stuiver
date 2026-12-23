@@ -29,15 +29,68 @@ Alles staat in de map `data` naast `compose.yaml`. Neem die map mee in je back-u
 Stuiver zet in `data/backup/stuiver.db` een complete kopie van de database klaar: elk
 kwartier als er iets is veranderd, en bij het stoppen. Gebruik bij het terugzetten die
 kopie. Het bestand `data/stuiver.db` zelf verandert terwijl Stuiver draait en kan daardoor
-in een back-up onvolledig zijn.
+in een back-up onvolledig zijn. Staat er in `data/backup` al een kopie van een andere
+administratie, dan overschrijft Stuiver die niet, maar bewaart hem als
+`stuiver-kept-<datum>.db`. Ook terugzetten doet dat met de kopie die er al staat.
 
-Terugzetten:
+Je kunt ook zelf een back-up downloaden, onder **Instellingen > Exporteren en back-up**. Dat
+bestand bevat je hele administratie en is niet versleuteld: bewaar het op een veilige plek.
 
-1. Stop Stuiver met `docker compose down`.
-2. Zet de map `data` terug uit je back-up.
-3. Verwijder `data/stuiver.db`, `data/stuiver.db-wal` en `data/stuiver.db-shm` als ze er
-   staan, en kopieer `data/backup/stuiver.db` naar `data/stuiver.db`.
-4. Start Stuiver met `docker compose up -d`.
+### Terugzetten
+
+Terugzetten kan alleen in een lege installatie, zodat je niet per ongeluk je administratie
+overschrijft. Je hebt een gedownloade back-up nodig, of `data/backup/stuiver.db` uit de
+back-up van je server.
+
+1. Stop Stuiver:
+
+   ```bash
+   docker compose down
+   ```
+
+2. Staat er al een map `data`, zet die dan opzij en gooi hem nog niet weg:
+
+   ```bash
+   sudo mv data data-oud
+   ```
+
+3. Maak een lege map `data` en zet de back-up erin als `restore.db`. Vervang
+   `pad/naar/back-up.db` door je eigen bestand:
+
+   ```bash
+   mkdir data
+   sudo cp pad/naar/back-up.db data/restore.db
+   ```
+
+4. Zet de back-up terug en start Stuiver:
+
+   ```bash
+   docker compose run --rm stuiver node scripts/restore.js /data/restore.db
+   docker compose up -d
+   ```
+
+5. Log in met het wachtwoord dat je had toen de back-up werd gemaakt. Controleer je
+   facturen en kosten en verwijder daarna `data/restore.db`.
+6. Heb je na het maken van de back-up nog facturen verstuurd? Die staan er niet in. Zet dan
+   onder **Instellingen > Volgend factuurnummer** het nummer op één hoger dan dat van de
+   laatste factuur die je echt hebt verstuurd, zodat je geen nummer twee keer gebruikt.
+
+Mis je facturen of kosten, kijk dan of er in `data-oud/backup` een bestand
+`stuiver-kept-….db` staat en zet dat terug.
+
+Start Stuiver niet zomaar op een map `data` uit de back-up van je server. Het bestand
+`stuiver.db` daarin kan verouderd zijn en overschrijft dan de goede kopie in `data/backup`.
+Volg de stappen hierboven met `data/backup/stuiver.db`.
+
+Zegt het commando dat de installatie niet leeg is, dan is er niets veranderd: begin opnieuw
+bij stap 2.
+
+## Exporteren
+
+Onder **Instellingen > Exporteren en back-up** download je per jaar de aangemaakte facturen
+en de kosten als csv-bestand, geschikt voor een Nederlandse spreadsheet. De zip bevat beide
+bestanden met de pdf's van de facturen, ook de eerdere versies, en je bonnen. Een export is
+geen back-up: je kunt hem niet terugzetten.
 
 ## Wachtwoord vergeten
 

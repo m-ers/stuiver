@@ -2,7 +2,8 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { DEFAULT_LANGUAGE } from '#lib/i18n/index.ts';
 import { hasAdmin } from '#lib/server/admin.ts';
-import { getDb, keepSnapshotFresh } from '#lib/server/db.ts';
+import { removeUnfinishedBackups } from '#lib/server/backup.ts';
+import { dataDir, getDb, keepSnapshotFresh } from '#lib/server/db.ts';
 import { setSessionCookie } from '#lib/server/session-cookie.ts';
 import { deleteExpiredSessions, SESSION_COOKIE, validateSession } from '#lib/server/sessions.ts';
 
@@ -11,6 +12,7 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 /** Runs once when the server starts: opens the database and brings it up to date. */
 export const init: ServerInit = () => {
 	deleteExpiredSessions(getDb(), nowSeconds());
+	removeUnfinishedBackups(dataDir);
 	keepSnapshotFresh();
 };
 

@@ -148,9 +148,83 @@ export const nl = {
 		name: 'Naam',
 		nextInvoiceNumber: 'Volgend factuurnummer',
 		changePassword: 'Wachtwoord wijzigen',
+		data: 'Exporteren en back-up',
 		logout: 'Uitloggen',
 		built: (date: string) => `Gebouwd op ${date}`,
 		builtFromCommit: (commit: string, date: string) => `Commit ${commit}, gebouwd op ${date}`
+	},
+
+	/** Taking the bookkeeping elsewhere, and the backup. */
+	dataExport: {
+		title: 'Exporteren en back-up',
+		heading: 'Exporteren',
+		year: 'Jaar',
+		nothing: 'Nog niets te exporteren.',
+		explanation:
+			'Aangemaakte facturen en kosten van één jaar. De csv-bestanden openen in Excel en andere spreadsheets.',
+		invoicesCsv: 'Facturen (csv)',
+		costsCsv: 'Kosten (csv)',
+		everything: 'Alles met pdf’s en bonnen (zip)',
+		backup: 'Back-up',
+		backupExplanation: 'De hele administratie in één bestand, om te bewaren of te verhuizen.',
+		backupWarning:
+			'Het bestand is niet versleuteld. Wie het heeft, kan uw hele administratie lezen.',
+		restoreExplanation: 'Terugzetten gaat op de server en alleen in een lege installatie.',
+		download: 'Back-up downloaden',
+		backupFileName: (moment: string) => `stuiver-back-up-${moment}.db`,
+		zipFileName: (year: number) => `stuiver-${year}.zip`,
+		fileNames: {
+			invoices: (year: number) => `facturen-${year}.csv`,
+			costs: (year: number) => `kosten-${year}.csv`
+		},
+		invoiceFolder: 'facturen',
+		receiptFolder: 'bonnen',
+		invoiceColumns: {
+			number: 'Factuurnummer',
+			kind: 'Soort',
+			date: 'Factuurdatum',
+			deliveryDate: 'Leverdatum',
+			dueDate: 'Vervaldatum',
+			client: 'Klant',
+			clientVatId: 'Btw-id klant',
+			reference: 'Referentie',
+			baseHigh: 'Omzet hoog tarief',
+			vatHigh: 'Btw hoog tarief',
+			baseLow: 'Omzet laag tarief',
+			vatLow: 'Btw laag tarief',
+			baseZero: 'Omzet 0%',
+			baseReversed: 'Omzet btw verlegd',
+			baseNone: 'Omzet zonder btw',
+			subtotal: 'Totaal exclusief btw',
+			vat: 'Totaal btw',
+			total: 'Totaal inclusief btw',
+			paidOn: 'Betaald op',
+			paidAmount: 'Betaald bedrag',
+			related: 'Hoort bij factuur'
+		},
+		costColumns: {
+			date: 'Datum',
+			supplier: 'Leverancier',
+			description: 'Omschrijving',
+			category: 'Categorie',
+			vatKind: 'Soort btw',
+			total: 'Bedrag',
+			base: 'Bedrag zonder btw',
+			vat: 'Btw',
+			deductibleVat: 'Aftrekbare btw',
+			paidWith: 'Betaald met',
+			receipt: 'Bon'
+		},
+		/** The kind of VAT of a cost, without the rate of a particular year. */
+		vatKinds: {
+			high: 'Hoog tarief',
+			low: 'Laag tarief',
+			mixed: 'Meerdere tarieven',
+			none: 'Geen btw',
+			reverse: 'Btw verlegd',
+			eu: 'Buitenland, binnen de EU',
+			'outside-eu': 'Buitenland, buiten de EU'
+		}
 	},
 
 	account: {
