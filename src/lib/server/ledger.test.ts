@@ -4,7 +4,7 @@ import type { Company } from '../company.ts';
 import type { DraftInput, LineItem } from '../invoice.ts';
 import { createClient } from './clients.ts';
 import { saveCompany } from './company.ts';
-import { createCost, deleteCost } from './costs.ts';
+import { createCost, deleteCost, getCost, updateCost } from './costs.ts';
 import { openDatabase } from './db.ts';
 import {
 	createCreditDraft,
@@ -120,6 +120,42 @@ describe('the ledger of the database', () => {
 		deleteCost(db, costId);
 		deleteInvoice(db, id);
 		expect(readBookings(db)).toEqual([]);
+	});
+
+	it('depreciates a purchase as it was stored, until it is changed back', () => {
+		const { db } = setup();
+		const laptop = {
+			date: '2026-04-02',
+			supplier: 'Coolblue',
+			description: 'Laptop',
+			category: 'equipment' as const,
+			total: 181_500,
+			vat: 'high' as const,
+			vatAmount: 31_500,
+			deductibleVat: 31_500,
+			paidWith: 'business' as const,
+			depreciation: { years: 5, residualValue: 30_000 }
+		};
+		const id = createCost(db, laptop, null);
+		expect(getCost(db, id)).toMatchObject({ depreciation: { years: 5, residualValue: 30_000 } });
+
+		const year = () =>
+			Object.fromEntries(
+				readBalances(db, { from: '2026-01-01', to: '2026-12-31' }, '2026-12-23')
+					.filter((balance) => balance.closing !== 0)
+					.map((balance) => [balance.id, balance.closing])
+			);
+		// (1500 - 300) / 5 = € 240 a year; 9 months of it is € 180.
+		expect(year()).toEqual({
+			bank: -181_500,
+			'vat-input': 31_500,
+			'fixed-assets': 132_000,
+			depreciation: 18_000
+		});
+
+		updateCost(db, id, { ...laptop, depreciation: null }, 'keep');
+		expect(getCost(db, id)).not.toHaveProperty('depreciation');
+		expect(year()).toEqual({ bank: -181_500, 'vat-input': 31_500, 'expense-equipment': 150_000 });
 	});
 
 	it('books a cost paid with private money as money put in', () => {

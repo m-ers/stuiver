@@ -9,6 +9,8 @@ describe('tax rules per year', () => {
 		expect(rules.vatRates).toEqual({ high: 21, low: 9 });
 		expect(rules.korTurnoverLimit).toBe(2_000_000); // € 20.000
 		expect(rules.vatCorrectionLimit).toBe(100_000); // € 1.000
+		// € 450 and 20%; to be checked at the source.
+		expect(rules.depreciation).toEqual({ threshold: 45_000, maxRateBasisPoints: 2000 });
 		expect(rules.profit).toEqual({
 			smeExemptionBasisPoints: 1270, // 12,7%
 			selfEmployedDeduction: 120_000, // € 1.200
@@ -46,6 +48,7 @@ describe('tax rules per year', () => {
 			check(sources.vatRates);
 			check(sources.korTurnoverLimit);
 			check(sources.vatCorrectionLimit);
+			for (const source of sources.depreciation) expect(source.url).toMatch(/^https:/);
 			expect(sources.profit === null).toBe(profit === null);
 			if (sources.profit) Object.values(sources.profit).forEach(check);
 		}

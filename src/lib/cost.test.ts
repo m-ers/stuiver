@@ -247,7 +247,10 @@ describe('the form of a cost', () => {
 			total: '1234,50',
 			vat: 'mixed',
 			vatAmount: '100,00',
-			paidWith: 'business'
+			paidWith: 'business',
+			depreciate: '',
+			usefulYears: '5',
+			residualValue: ''
 		});
 	});
 });
@@ -293,5 +296,55 @@ describe('the scheme under which a cost is changed', () => {
 	it('is that of now for owed VAT on food and drink', () => {
 		expect(schemeForEdit(saved({ category: 'hospitality' }), 'kor')).toBe('kor');
 		expect(schemeForEdit(saved({ category: 'hospitality' }), 'standard')).toBe('standard');
+	});
+});
+
+describe('the question about depreciation', () => {
+	const read = (fields: Record<string, string>, scheme: 'standard' | 'kor' = 'standard') => {
+		const form = new FormData();
+		const all = {
+			date: '2026-04-02',
+			supplier: 'Coolblue',
+			category: 'equipment',
+			total: '544,50',
+			vat: 'high',
+			depreciate: '1',
+			usefulYears: '5',
+			...fields
+		};
+		for (const [name, value] of Object.entries(all)) form.set(name, value);
+		return readCostForm(form, scheme, nl, '2026-12-23');
+	};
+
+	it('is kept from € 450 without the VAT that is deducted', () => {
+		// € 544,50 is € 450,00 and € 94,50 VAT.
+		expect(read({}).cost?.depreciation).toEqual({ years: 5, residualValue: 0 });
+		// € 544,49 is € 449,99: too small, whatever is sent along.
+		const small = read({ total: '544,49', usefulYears: 'x' });
+		expect(small.cost).toBeDefined();
+		expect(small.cost).not.toHaveProperty('depreciation');
+		expect(small.values.depreciate).toBe('');
+	});
+
+	it('counts VAT that cannot be deducted as part of the cost', () => {
+		expect(read({ total: '450' }, 'kor').cost?.depreciation).toBeDefined();
+		expect(read({ total: '450' }).cost).not.toHaveProperty('depreciation');
+	});
+
+	it('is not answered yes by itself', () => {
+		expect(read({ depreciate: '' }).cost).not.toHaveProperty('depreciation');
+	});
+
+	it('takes a residual value below the cost', () => {
+		expect(read({ residualValue: '100' }).cost?.depreciation).toEqual({
+			years: 5,
+			residualValue: 10_000
+		});
+		expect(read({ residualValue: '450' }).errors.residualValue).toBeDefined();
+		expect(read({ residualValue: '-1' }).errors.residualValue).toBeDefined();
+	});
+
+	it.each(['1', '51', '2,5', 'vijf'])('refuses %s years', (usefulYears) => {
+		expect(read({ usefulYears }).errors.usefulYears).toBeDefined();
 	});
 });

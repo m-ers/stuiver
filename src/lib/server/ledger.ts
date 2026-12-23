@@ -45,13 +45,20 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 	}));
 }
 
-/** The bookings of all issued invoices and all costs, the oldest first. */
-export function readBookings(db: Database.Database): Booking[] {
+/**
+ * The bookings of all issued invoices and all costs, the oldest first. Depreciation is
+ * worked out up to `today`.
+ */
+export function readBookings(db: Database.Database, today?: IsoDate): Booking[] {
 	// In one transaction, so that invoices and costs are read as of the same moment.
-	return db.transaction(() => deriveBookings(ledgerInvoices(db), listCosts(db)))();
+	return db.transaction(() => deriveBookings(ledgerInvoices(db), listCosts(db), today))();
 }
 
 /** The balance of every account over a period. */
-export function readBalances(db: Database.Database, period: Period): AccountBalance[] {
-	return accountBalances(readBookings(db), period);
+export function readBalances(
+	db: Database.Database,
+	period: Period,
+	today?: IsoDate
+): AccountBalance[] {
+	return accountBalances(readBookings(db, today), period);
 }

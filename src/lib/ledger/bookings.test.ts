@@ -11,6 +11,7 @@ import {
 	type LedgerCost,
 	type LedgerInvoice
 } from './bookings.ts';
+import { accountBalances } from './balances.ts';
 
 /** The lines of a booking as "account: amount", debit above zero. */
 const linesOf = (booking: Booking) =>
@@ -204,6 +205,63 @@ describe('the booking of a cost', () => {
 			reference: 'Iets',
 			party: 'Leverancier'
 		});
+	});
+});
+
+describe('a purchase that is depreciated', () => {
+	// € 1.815,00 holds € 315,00 VAT: € 1.500,00 goes to the assets.
+	const laptop: LedgerCost = {
+		...cost(181_500, 'high', { category: 'equipment' }),
+		depreciation: { years: 5, residualValue: 0 }
+	};
+
+	/** What was depreciated in the bookings dated from the one day up to the other. */
+	const depreciated = (bookings: Booking[], from: string, to: string) =>
+		accountBalances(bookings, { from, to }).find((one) => one.id === 'depreciation')!.debit;
+
+	it('goes to the assets and from there to the expenses, month by month', () => {
+		const [purchase, ...months] = costBookings(laptop, '2027-02-15');
+		expect(linesOf(purchase!)).toEqual({
+			'fixed-assets': 150_000,
+			'vat-input': 31_500,
+			bank: -181_500
+		});
+		// April 2026 to February 2027, € 25,00 each.
+		expect(months).toHaveLength(11);
+		expect(months[0]).toMatchObject({
+			date: '2026-04-30',
+			source: { type: 'depreciation', id: 7 },
+			party: 'Leverancier'
+		});
+		expect(linesOf(months[0]!)).toEqual({ depreciation: 2_500, 'fixed-assets': -2_500 });
+		expect(months.at(-1)).toMatchObject({ date: '2027-02-15' });
+	});
+
+	it('depreciates VAT that cannot be deducted with the rest', () => {
+		const one: LedgerCost = {
+			...cost(181_500, 'high', { category: 'equipment', scheme: 'kor' }),
+			depreciation: { years: 5, residualValue: 0 }
+		};
+		const bookings = costBookings(one, '2027-01-01');
+		expect(linesOf(bookings[0]!)).toEqual({ 'fixed-assets': 181_500, bank: -181_500 });
+		// A fifth of € 1.815,00 is € 363,00; 9 months of it € 272,25.
+		expect(depreciated(bookings, '2026-01-01', '2026-12-31')).toBe(27_225);
+	});
+
+	it('gives the right balances for any period', () => {
+		const bookings = deriveBookings([], [laptop], '2027-02-15');
+		const of = (from: string, to: string, id: string) =>
+			accountBalances(bookings, { from, to }).find((one) => one.id === id);
+		// The second quarter of 2026 is April, May and June; the third is as much.
+		expect(depreciated(bookings, '2026-04-01', '2026-06-30')).toBe(7_500);
+		expect(depreciated(bookings, '2026-07-01', '2026-09-30')).toBe(7_500);
+		expect(of('2026-01-01', '2026-06-30', 'fixed-assets')!.closing).toBe(142_500);
+		expect(depreciated(bookings, '2026-01-01', '2026-12-31')).toBe(22_500);
+		expect(of('2027-01-01', '2027-12-31', 'fixed-assets')).toMatchObject({
+			opening: 127_500,
+			closing: 122_500
+		});
+		expect(of('2027-01-01', '2027-12-31', 'expense-equipment')!.closing).toBe(0);
 	});
 });
 

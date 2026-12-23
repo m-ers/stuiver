@@ -40,6 +40,19 @@ export type ProfitRules = {
 };
 
 /**
+ * Figures for depreciation (afschrijven) of a purchase that is used for more than a year.
+ */
+export type DepreciationRules = {
+	/**
+	 * From this amount in cents on, such a purchase has to be depreciated. It is the amount
+	 * without the VAT that can be deducted.
+	 */
+	threshold: number;
+	/** The most that may be depreciated in a year, in hundredths of a percent of the cost. */
+	maxRateBasisPoints: number;
+};
+
+/**
  * The tax figures of one calendar year. Every figure has its official source next to
  * it under `sources`. Amounts are in cents.
  */
@@ -58,10 +71,13 @@ export type TaxRules = {
 	vatCorrectionLimit: number;
 	/** Null while the figures of the year are not published. */
 	profit: ProfitRules | null;
+	depreciation: DepreciationRules;
 	sources: {
 		vatRates: Source;
 		korTurnoverLimit: Source;
 		vatCorrectionLimit: Source;
 		profit: Record<keyof ProfitRules, Source> | null;
+		/** Not read at the source yet, so without a day of reading and a quote. */
+		depreciation: Pick<Source, 'title' | 'url'>[];
 	};
 };

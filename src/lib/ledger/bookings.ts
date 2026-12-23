@@ -1,5 +1,6 @@
 import { burdenOf, isOwedHere, type Cost } from '../cost.ts';
-import type { IsoDate } from '../dates.ts';
+import { todayInTheNetherlands, type IsoDate } from '../dates.ts';
+import { depreciationToDate } from '../depreciation.ts';
 import type { Cents } from '../money.ts';
 import type { SaleVat, VatGroup } from '../tax/vat.ts';
 import { expenseAccount, type AccountId } from './accounts.ts';
@@ -16,7 +17,7 @@ export type BookingLine = { account: AccountId; amount: Cents };
 /** A set of lines that add up to zero, on one day. */
 export type Booking = {
 	date: IsoDate;
-	source: { type: 'invoice' | 'payment' | 'cost'; id: number };
+	source: { type: 'invoice' | 'payment' | 'cost' | 'depreciation'; id: number };
 	/** The invoice number, or what the cost says it was for. */
 	reference: string;
 	/** The client or the supplier. */
@@ -117,40 +118,56 @@ export function invoiceBookings(invoice: LedgerInvoice): Booking[] {
 }
 
 /**
- * The booking of a cost. The expense is what the business bears itself, so VAT that cannot
+ * The bookings of a cost. The expense is what the business bears itself, so VAT that cannot
  * be deducted is part of it. VAT that the supplier did not charge ("btw verlegd", or a
  * business abroad) is owed by the business, next to what it paid the supplier. A refund
  * has amounts below zero and comes out the other way round.
  *
- * Equipment is booked as an expense in full: depreciation is not worked out.
+ * A purchase that is depreciated goes to the assets in place of an expense, and from there
+ * to the expenses year by year: see `depreciationToDate` for how far that is on `today`.
+ * The source of such a booking is the cost.
  */
-export function costBookings(cost: LedgerCost): Booking[] {
+export function costBookings(cost: LedgerCost, today = todayInTheNetherlands()): Booking[] {
 	const paid = paymentOfCost(cost);
-	const made = booking(
-		{
-			date: paid.date,
-			source: { type: 'cost', id: cost.id },
-			reference: cost.description,
-			party: cost.supplier
-		},
-		[
-			{ account: expenseAccount(cost.category), amount: burdenOf(cost) },
+	const head = { reference: cost.description, party: cost.supplier };
+	const burden = burdenOf(cost);
+	const made = [
+		booking({ ...head, date: paid.date, source: { type: 'cost', id: cost.id } }, [
+			{
+				account: cost.depreciation ? 'fixed-assets' : expenseAccount(cost.category),
+				amount: burden
+			},
 			{ account: 'vat-input', amount: cost.deductibleVat },
 			{ account: 'vat-reverse-charge', amount: isOwedHere(cost.vat) ? 0 - cost.vatAmount : 0 },
 			{ account: paid.account, amount: 0 - cost.total }
-		]
-	);
-	return made ? [made] : [];
+		])
+	];
+	if (cost.depreciation) {
+		const asset = { ...cost.depreciation, date: cost.date, cost: burden };
+		for (const { date, amount } of depreciationToDate(asset, today)) {
+			made.push(
+				booking({ ...head, date, source: { type: 'depreciation', id: cost.id } }, [
+					{ account: 'depreciation', amount },
+					{ account: 'fixed-assets', amount: 0 - amount }
+				])
+			);
+		}
+	}
+	return made.filter((one) => one !== null);
 }
 
-const ORDER = { invoice: 0, cost: 1, payment: 2 } as const;
+const ORDER = { invoice: 0, cost: 1, payment: 2, depreciation: 3 } as const;
 
-/** All bookings, the oldest first. */
+/** All bookings, the oldest first. Depreciation is worked out up to `today`. */
 export function deriveBookings(
 	invoices: readonly LedgerInvoice[],
-	costs: readonly LedgerCost[]
+	costs: readonly LedgerCost[],
+	today = todayInTheNetherlands()
 ): Booking[] {
-	return [...invoices.flatMap(invoiceBookings), ...costs.flatMap(costBookings)].sort(
+	return [
+		...invoices.flatMap(invoiceBookings),
+		...costs.flatMap((cost) => costBookings(cost, today))
+	].sort(
 		(a, b) =>
 			a.date.localeCompare(b.date) ||
 			ORDER[a.source.type] - ORDER[b.source.type] ||

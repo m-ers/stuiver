@@ -56,6 +56,8 @@ export const nl = {
 			bank: 'Zakelijke rekening',
 			private: 'Privé',
 			receivable: 'Debiteuren',
+			'fixed-assets': 'Bedrijfsmiddelen',
+			depreciation: 'Afschrijvingen',
 			'vat-input': 'Voorbelasting',
 			'vat-sales-high': 'Af te dragen btw hoog tarief',
 			'vat-sales-low': 'Af te dragen btw laag tarief',
@@ -526,6 +528,28 @@ export const nl = {
 		removeReceipt: 'Bon weghalen',
 		viewReceipt: 'Bon bekijken',
 		noReceipt: 'Geen bon toegevoegd.',
+		longUse: 'Langer dan een jaar in gebruik',
+		/** Under that box, which is only there for a purchase of the threshold or more. */
+		longUseNote: (threshold: string, withoutVat: boolean) =>
+			`Iets van ${threshold} of meer${withoutVat ? ' zonder btw' : ''} dat u langer dan een jaar gebruikt, moet u afschrijven: de kosten tellen dan verdeeld over meerdere jaren mee.`,
+		usefulYears: 'Aantal jaren in gebruik',
+		residualValue: 'Restwaarde',
+		residualValueNote: 'Wat het na die jaren nog waard is.',
+		depreciation: 'Afschrijving',
+		depreciationYear: 'Jaar',
+		bookValue: 'Boekwaarde eind jaar',
+		usedFor: (years: number) => `${years} jaar in gebruik`,
+		depreciatedSoFar: (amount: string, value: string) =>
+			`Tot en met deze maand is ${amount} afgeschreven. De boekwaarde is nu ${value}.`,
+		yearlyLimit: (percent: number) =>
+			`Per jaar mag u hoogstens ${percent}% afschrijven. Daarom duurt het langer.`,
+		noDisposal: 'Verkopen of wegdoen vóór het einde verwerkt Stuiver nog niet.',
+		/** On the page of a depreciated purchase. */
+		returnedThis:
+			'Brengt u het terug of krijgt u geld terug? Wijzig of verwijder dan deze kosten en voer geen terugbetaling in.',
+		/** In the form, when the amount is below zero. */
+		returnedRefund:
+			'Gaat het om iets waarop u afschrijft? Voer dan geen terugbetaling in, maar wijzig of verwijder de oorspronkelijke kosten.',
 		receiptOf: (supplier: string) => `Bon van ${supplier}`,
 		withoutVat: 'Bedrag zonder btw',
 		vatOnReceipt: 'Btw',
@@ -551,6 +575,8 @@ export const nl = {
 			vat: 'Kies de btw.',
 			vatAmountMissing: 'Vul het btw-bedrag van de bon in.',
 			vatAmountTooLarge: 'De btw moet lager zijn dan het bedrag.',
+			usefulYears: (min: number, max: number) => `Vul een aantal jaren in van ${min} tot ${max}.`,
+			residualValueTooLarge: (cost: string) => `De restwaarde moet lager zijn dan ${cost}.`,
 			receiptTooLarge: (megabytes: number) =>
 				`Dit bestand is te groot. Kies een bestand tot ${megabytes} MB.`,
 			receiptWrongType: 'Kies een foto (jpg, png of webp) of een pdf.'
