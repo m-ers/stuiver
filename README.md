@@ -22,6 +22,34 @@ Open het adres in je browser en maak je account aan.
 Zet Stuiver niet open op internet. Wie een nieuwe installatie als eerste opent, stelt het
 wachtwoord in. Gebruik het alleen binnen je eigen netwerk of via een VPN zoals Tailscale.
 
+## Inloggen met Pocket ID
+
+Dit hoeft niet. Met [Pocket ID](https://pocket-id.org) log je ook in met een passkey. Je
+wachtwoord blijft werken, ook als Pocket ID uit staat.
+
+1. Maak in Pocket ID een OIDC-client aan met als callback-URL het adres uit `ORIGIN` met
+   `/auth/pocket-id/callback` erachter, bijvoorbeeld
+   `https://stuiver.voorbeeld.ts.net/auth/pocket-id/callback`. Maak een client secret aan.
+2. Vul in `compose.yaml` `OIDC_ISSUER` (het adres van Pocket ID), `OIDC_CLIENT_ID` en
+   `OIDC_CLIENT_SECRET` in en start Stuiver opnieuw met `docker compose up -d`.
+3. Vul `OIDC_SUBJECT` in: het ID van jouw account. Je vindt het door één keer op "Inloggen
+   met Pocket ID" te klikken. Stuiver weigert dan nog, en zet het ID in het logboek
+   (`docker compose logs stuiver`). Controleer of de gebruikersnaam erbij die van jou is,
+   vul het ID in en start opnieuw.
+
+Alleen dat ene account komt binnen. Goed om te weten:
+
+- Pocket ID moet via `https` bereikbaar zijn, ook vanuit de container van Stuiver.
+- Open je Stuiver zelf via `http`, dan weigert Pocket ID de callback-URL, tenzij je daar
+  `ALLOW_INSECURE_CALLBACK_URLS=true` zet. Liever gebruik je ook voor Stuiver `https`.
+- Stuiver verwacht alle adressen van Pocket ID onder `OIDC_ISSUER`. Een afwijkende
+  `INTERNAL_APP_URL` in Pocket ID werkt daarom niet.
+- Uitloggen in Stuiver of het wachtwoord opnieuw instellen sluit Pocket ID niet buiten: wie
+  bij jouw Pocket ID-account kan, komt daarna gewoon weer binnen. Wil je dat niet, maak dan
+  `OIDC_SUBJECT` leeg in `compose.yaml` en start opnieuw met `docker compose up -d`. Wie al
+  ingelogd is, blijft dat; stel daarna ook je wachtwoord opnieuw in om alle apparaten uit te
+  loggen.
+
 ## Gegevens en back-up
 
 Alles staat in de map `data` naast `compose.yaml`. Neem die map mee in je back-up.

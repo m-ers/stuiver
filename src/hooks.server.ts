@@ -3,10 +3,14 @@ import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { DEFAULT_LANGUAGE } from '#lib/i18n/index.ts';
 import { hasAdmin } from '#lib/server/admin.ts';
 import { getDb, keepSnapshotFresh } from '#lib/server/db.ts';
+import { oidcConfig } from '#lib/server/oidc.ts';
 import { setSessionCookie } from '#lib/server/session-cookie.ts';
 import { deleteExpiredSessions, SESSION_COOKIE, validateSession } from '#lib/server/sessions.ts';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+// Signing in with Pocket ID, when that is set up: open to whoever is not signed in yet.
+const POCKET_ID_PATHS = ['/auth/pocket-id', '/auth/pocket-id/callback'];
 
 /** Runs once when the server starts: opens the database and brings it up to date. */
 export const init: ServerInit = () => {
@@ -32,14 +36,17 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// The session was renewed for thirty days: the browser's cookie gets the same thirty days.
 	if (token && session === 'renewed') setSessionCookie(event.cookies, event.url, token);
 
+	const viaPocketId = POCKET_ID_PATHS.includes(pathname) && oidcConfig() !== undefined;
+
+	// A fresh installation has no account yet, and Pocket ID can never create one.
 	if (!hasAdmin(db)) {
 		if (pathname !== '/welcome') redirect(303, '/welcome');
 	} else if (!event.locals.signedIn) {
-		if (pathname !== '/login') {
+		if (pathname !== '/login' && !viaPocketId) {
 			const target = pathname + search;
 			redirect(303, target === '/' ? '/login' : `/login?next=${encodeURIComponent(target)}`);
 		}
-	} else if (pathname === '/welcome' || pathname === '/login') {
+	} else if (pathname === '/welcome' || pathname === '/login' || viaPocketId) {
 		redirect(303, '/');
 	}
 

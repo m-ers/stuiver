@@ -204,10 +204,25 @@ test('the login screen says so when it is opened on another address than the con
 	).toBeVisible();
 });
 
+test('without Pocket ID there is no button and no way in through it', async ({ page }) => {
+	await page.goto('/login');
+	await expect(page.getByText('Pocket ID')).toHaveCount(0);
+	for (const path of ['/auth/pocket-id', '/auth/pocket-id/callback?code=x&state=y']) {
+		await page.goto(path);
+		expect(pathOf(page)).toBe('/login');
+	}
+});
+
 test('the login screen never sends you to another website', async ({ page }) => {
 	await signIn(page, firstPassword, '/login?next=//voorbeeld.example/weg');
 	await expect(overview(page)).toBeVisible();
 	expect(page.url()).toBe(new URL('/', page.url()).href);
+});
+
+test('a place to return to with unusual characters does not break signing in', async ({ page }) => {
+	await signIn(page, firstPassword, '/login?next=%2F%E2%82%AC');
+	await expect(page.getByRole('heading', { name: 'Pagina niet gevonden' })).toBeVisible();
+	expect(pathOf(page)).toBe('/%E2%82%AC');
 });
 
 test('signing out ends the session for good', async ({ page, context }) => {

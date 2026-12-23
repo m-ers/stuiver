@@ -104,7 +104,13 @@ export const nl = {
 		forgotPassword: 'Wachtwoord vergeten?',
 		resetHelp: 'Voer dit commando uit op de server en kies een nieuw wachtwoord.',
 		wrongPassword: 'Onjuist wachtwoord.',
-		tooManyAttempts: (wait: string) => `Te veel inlogpogingen. ${wait}`
+		tooManyAttempts: (wait: string) => `Te veel inlogpogingen. ${wait}`,
+		withPocketId: 'Inloggen met Pocket ID',
+		pocketIdProblems: {
+			refused: 'Dit Pocket ID-account heeft geen toegang. Meer informatie staat in het logboek.',
+			failed: 'Inloggen met Pocket ID is niet gelukt. Probeer het opnieuw.',
+			unavailable: 'Pocket ID is niet bereikbaar. Log in met uw wachtwoord.'
+		}
 	},
 
 	tryAgainIn: {

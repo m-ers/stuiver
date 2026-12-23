@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Field from '#lib/components/Field.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import OriginCheck from '#lib/components/OriginCheck.svelte';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import type { PageProps } from './$types';
@@ -17,6 +18,10 @@
 <h1>{t.login.title}</h1>
 
 <OriginCheck configuredOrigin={data.configuredOrigin} />
+
+{#if data.pocketId && data.pocketIdProblem}
+	<Notice kind="serious"><p>{t.login.pocketIdProblems[data.pocketIdProblem]}</p></Notice>
+{/if}
 
 <form
 	method="POST"
@@ -48,6 +53,10 @@
 	/>
 	<button class="button" disabled={busy}>{t.login.submit}</button>
 </form>
+
+{#if data.pocketId}
+	<a class="button quiet" href={data.pocketId} data-sveltekit-reload>{t.login.withPocketId}</a>
+{/if}
 
 <details>
 	<summary>{t.login.forgotPassword}</summary>

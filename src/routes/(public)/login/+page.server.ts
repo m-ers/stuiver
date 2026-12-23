@@ -3,11 +3,25 @@ import { texts } from '#lib/i18n/index.ts';
 import { checkAdminPassword } from '#lib/server/admin.ts';
 import { getDb } from '#lib/server/db.ts';
 import { loginThrottle, senderOf, waitMessage } from '#lib/server/login-throttle.ts';
+import { oidcConfig } from '#lib/server/oidc.ts';
 import { MAX_PASSWORD_LENGTH } from '#lib/server/password.ts';
 import { safeReturnPath, startSession } from '#lib/server/session-cookie.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => ({ configuredOrigin: url.origin });
+// What can go wrong with Pocket ID, as named in the address of this screen.
+const PROBLEMS = ['refused', 'failed', 'unavailable'] as const;
+
+export const load: PageServerLoad = ({ url }) => {
+	const problem = url.searchParams.get('pocketid');
+	return {
+		configuredOrigin: url.origin,
+		/** The address that starts signing in with Pocket ID; nothing when it is not set up. */
+		pocketId: oidcConfig()
+			? `/auth/pocket-id?next=${encodeURIComponent(safeReturnPath(url.searchParams.get('next')))}`
+			: undefined,
+		pocketIdProblem: PROBLEMS.find((known) => known === problem)
+	};
+};
 
 export const actions: Actions = {
 	default: async ({ request, cookies, url, locals, getClientAddress }) => {
