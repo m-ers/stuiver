@@ -12,20 +12,26 @@
 	const t = $derived(pageTexts());
 </script>
 
-<div class="card">
-	<p class="muted">{t.invoices.outstanding}</p>
-	<p class="amount figures">{formatMoney(amount, t.locale)}</p>
+<p class="standing">
+	<span class="muted">{t.invoices.outstanding}</span>
+	<span class="amount figures">{formatMoney(amount, t.locale)}</span>
 	{#if late > 0}
-		<p class="late figures">{t.invoices.lateAmount(formatMoney(late, t.locale))}</p>
+		<span class="late figures">{t.invoices.lateAmount(formatMoney(late, t.locale))}</span>
 	{/if}
-</div>
+</p>
 
 <style>
+	/* One line of figures, not a block of its own: the list under it is the subject. */
+	.standing {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 2px 12px;
+	}
 	.amount {
-		font-size: 2rem;
+		font-size: 1.5rem;
 		font-weight: 700;
-		line-height: 1.25;
-		overflow-wrap: anywhere;
+		letter-spacing: -0.01em;
 	}
 	.late {
 		color: var(--serious);

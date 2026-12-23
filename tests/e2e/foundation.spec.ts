@@ -41,7 +41,7 @@ test('a fresh installation asks you to create your account before anything else'
 	await expect(page.getByRole('heading', { name: 'Account aanmaken' })).toBeVisible();
 
 	await createAccount(page, '', 'te kort');
-	await expect(page.getByText('Vul je naam in.')).toBeVisible();
+	await expect(page.getByText('Vul uw naam in.')).toBeVisible();
 	await expect(page.getByText('Het wachtwoord moet minimaal 10 tekens bevatten.')).toBeVisible();
 
 	await createAccount(page, 'Sam', firstPassword, 'iets heel anders');
@@ -53,7 +53,7 @@ test('a fresh installation asks you to create your account before anything else'
 	await page.getByLabel('Wachtwoord herhalen').fill(firstPassword);
 	await page.getByRole('button', { name: 'Account aanmaken' }).click();
 	await expect(overview(page, 'Sam')).toBeVisible();
-	await expect(page.getByText('Je bedrijfsgegevens zijn nog niet compleet.')).toBeVisible();
+	await expect(page.getByText('Uw bedrijfsgegevens zijn nog niet compleet.')).toBeVisible();
 });
 
 test('the welcome screen cannot replace an existing password', async ({ page, baseURL }) => {
@@ -81,7 +81,7 @@ test('the name can be changed under Settings', async ({ page }) => {
 
 	await page.getByLabel('Naam', { exact: true }).fill('');
 	await page.getByRole('button', { name: 'Opslaan' }).click();
-	await expect(page.getByText('Vul je naam in.')).toBeVisible();
+	await expect(page.getByText('Vul uw naam in.')).toBeVisible();
 
 	await page.getByLabel('Naam', { exact: true }).fill(' Robin ');
 	await page.getByRole('button', { name: 'Opslaan' }).click();
@@ -140,7 +140,7 @@ test('business details: mistakes are marked, good values are tidied and kept', a
 	await expect(page.getByText('30 dagen')).toBeVisible();
 	await page.goto('/');
 	await expect(overview(page)).toBeVisible();
-	await expect(page.getByText('Je bedrijfsgegevens zijn nog niet compleet.')).toHaveCount(0);
+	await expect(page.getByText('Uw bedrijfsgegevens zijn nog niet compleet.')).toHaveCount(0);
 	await expect(page.getByText('Voorbeeldstad')).toHaveCount(0);
 });
 
@@ -150,7 +150,7 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 	await page.getByRole('button', { name: 'Opslaan' }).click();
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 	await page.goto('/');
-	await expect(page.getByText('Je bedrijfsgegevens zijn nog niet compleet.')).toBeVisible();
+	await expect(page.getByText('Uw bedrijfsgegevens zijn nog niet compleet.')).toBeVisible();
 	await page.goto('/settings');
 	await expect(page.getByText('Ontbreekt: btw-identificatienummer.')).toBeVisible();
 
@@ -170,7 +170,7 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 		await expect(page.getByText(scheme, { exact: true })).toBeVisible();
 		await expect(page.getByText('Nog niet compleet.')).toHaveCount(0);
 		await page.goto('/');
-		await expect(page.getByText('Je bedrijfsgegevens zijn nog niet compleet.')).toHaveCount(0);
+		await expect(page.getByText('Uw bedrijfsgegevens zijn nog niet compleet.')).toHaveCount(0);
 	}
 });
 
@@ -198,7 +198,7 @@ test('the login screen says so when it is opened on another address than the con
 	await expect(page.getByText('Inloggen werkt niet via dit adres')).toBeVisible();
 	await expect(
 		page.getByText(
-			`Stuiver is ingesteld op ${baseURL}, maar je gebruikt ${other}. Pas ORIGIN aan in compose.yaml en start Stuiver opnieuw.`,
+			`Stuiver is ingesteld op ${baseURL}, maar u gebruikt ${other}. Pas ORIGIN aan in compose.yaml en start Stuiver opnieuw.`,
 			{ exact: true }
 		)
 	).toBeVisible();

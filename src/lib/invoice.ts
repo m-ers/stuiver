@@ -1,6 +1,13 @@
 import { missingForInvoice, type ClientDetails, type ClientInvoiceDetail } from './client.ts';
 import { missingForInvoices, type Company, type InvoiceDetail, type VatScheme } from './company.ts';
-import { addDays, isIsoDate, yearOf, type IsoDate } from './dates.ts';
+import {
+	addDays,
+	isIsoDate,
+	parseDateInput,
+	todayInTheNetherlands,
+	yearOf,
+	type IsoDate
+} from './dates.ts';
 import type { Texts } from './i18n/index.ts';
 import { parseMoney, type Cents } from './money.ts';
 import { parseQuantity, type Hundredths } from './quantity.ts';
@@ -310,12 +317,15 @@ export function readInvoiceForm(
 	form: FormData,
 	allowedVat: readonly SaleVat[],
 	t: Texts,
-	originalDate?: string
+	originalDate?: string,
+	today: IsoDate = todayInTheNetherlands()
 ): { values: InvoiceFormValues; errors: InvoiceFormErrors; draft?: DraftInput } {
 	const text = (name: string) => {
 		const raw = form.get(name);
 		return typeof raw === 'string' ? raw.trim() : '';
 	};
+	/** A date as it was typed, "23-12-2026"; what is no date stays as it is, to be refused. */
+	const date = (name: string) => parseDateInput(text(name), today) ?? text(name);
 	const column = (name: string) =>
 		form.getAll(name).map((raw) => (typeof raw === 'string' ? raw.trim() : ''));
 
@@ -335,8 +345,8 @@ export function readInvoiceForm(
 
 	const values: InvoiceFormValues = {
 		clientId: text('clientId'),
-		invoiceDate: text('invoiceDate'),
-		deliveryDate: text('deliveryDate'),
+		invoiceDate: date('invoiceDate'),
+		deliveryDate: date('deliveryDate'),
 		reference: text('reference').replace(/\s+/g, ' '),
 		// Tabs have no place on paper; other white space stays as it was typed.
 		note: text('note').replace(/\r\n?/g, '\n').replace(/\t/g, ' '),
@@ -359,7 +369,10 @@ export function readInvoiceForm(
 		errors.invoiceDate = t.invoices.invalid.yearUnknown(yearOf(values.invoiceDate));
 		fail();
 	}
-	if (!isIsoDate(values.deliveryDate)) {
+	// Left empty, the delivery was on the day of the invoice: by far the most common case.
+	if (values.deliveryDate === '') {
+		// Nothing to check.
+	} else if (!isIsoDate(values.deliveryDate)) {
 		errors.deliveryDate = t.invoices.invalid.date;
 		fail();
 	} else if (
@@ -433,7 +446,7 @@ export function readInvoiceForm(
 		draft: {
 			clientId: Number(values.clientId),
 			invoiceDate: values.invoiceDate,
-			deliveryDate: values.deliveryDate,
+			deliveryDate: values.deliveryDate || values.invoiceDate,
 			reference: values.reference,
 			note: values.note,
 			lines

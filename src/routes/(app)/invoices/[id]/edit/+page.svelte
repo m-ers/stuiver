@@ -54,9 +54,6 @@
 	</Notice>
 {:else if hasFormErrors(errors)}
 	<Notice kind="serious"><p>{t.invoices.checkFields}</p></Notice>
-{:else if data.number !== null}
-	<!-- The invoice has its number and may be with the client already. -->
-	<Notice kind="warn"><p>{t.invoices.alreadyIssued}</p></Notice>
 {/if}
 
 <!-- A new form after each answer of the server, so that it shows what was sent. -->

@@ -61,3 +61,30 @@ export function formatDateShort(date: IsoDate, locale: string): string {
 		.format(toUtc(date))
 		.replace('.', '');
 }
+
+/** A date as it is typed into a field: "31-01-2027". */
+export function formatDateInput(date: IsoDate): string {
+	const [year, month, day] = date.split('-');
+	return `${day}-${month}-${year}`;
+}
+
+/**
+ * Reads a date the way people type it: day, month, year, with dashes, slashes, dots or
+ * spaces between them, or eight digits in a row. Without a year it is the year of today,
+ * and "27" is 2027. Gives null for what is not a date that exists.
+ */
+export function parseDateInput(input: string, today: IsoDate): IsoDate | null {
+	const text = input.trim();
+	if (isIsoDate(text)) return text;
+	const match =
+		/^(\d{1,2})[-/. ](\d{1,2})(?:[-/. ](\d{2}|\d{4}))?$/.exec(text) ??
+		/^(\d{2})(\d{2})(\d{4})$/.exec(text);
+	if (!match) return null;
+	const [, day, month, year = today.slice(0, 4)] = match;
+	const date = [
+		year.length === 2 ? `20${year}` : year,
+		month!.padStart(2, '0'),
+		day!.padStart(2, '0')
+	].join('-');
+	return isIsoDate(date) ? date : null;
+}

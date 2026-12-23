@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
 	addDays,
 	formatDate,
+	formatDateInput,
 	formatDateShort,
 	isIsoDate,
+	parseDateInput,
 	todayInTheNetherlands,
 	yearOf
 } from './dates.ts';
@@ -70,5 +72,33 @@ describe('writing dates', () => {
 	it('writes a short date for lists', () => {
 		expect(formatDateShort('2027-01-03', 'nl-NL')).toBe('3 jan 2027');
 		expect(formatDateShort('2027-05-31', 'nl-NL')).toBe('31 mei 2027');
+	});
+});
+
+describe('typed dates', () => {
+	it('writes a date as day, month, year', () => {
+		expect(formatDateInput('2027-01-31')).toBe('31-01-2027');
+	});
+
+	it('reads the ways people type a date', () => {
+		for (const text of [
+			'31-01-2027',
+			'31-1-2027',
+			'31/01/2027',
+			'31.1.27',
+			'31 1 2027',
+			'31012027'
+		])
+			expect(parseDateInput(text, '2026-12-23')).toBe('2027-01-31');
+		expect(parseDateInput(' 2027-01-31 ', '2026-12-23')).toBe('2027-01-31');
+	});
+
+	it('takes the year of today when none is typed', () => {
+		expect(parseDateInput('3-2', '2026-12-23')).toBe('2026-02-03');
+	});
+
+	it('refuses what is not a date that exists', () => {
+		for (const text of ['', '31-02-2027', '1-13-2027', 'morgen', '2027', '31-01-20270'])
+			expect(parseDateInput(text, '2026-12-23')).toBeNull();
 	});
 });

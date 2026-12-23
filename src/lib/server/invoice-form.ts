@@ -63,7 +63,8 @@ export function newInvoiceForm(
 	return {
 		clientId: clientId === null ? '' : String(clientId),
 		invoiceDate: today,
-		deliveryDate: today,
+		// Empty: delivered on the day of the invoice.
+		deliveryDate: '',
 		reference: '',
 		note: '',
 		lines: [emptyLine(allowedVat[0]!)]
@@ -83,7 +84,13 @@ export function toInvoiceForm(invoice: Invoice, locale: string): InvoiceFormValu
 	return {
 		clientId: String(invoice.clientId),
 		invoiceDate: invoice.invoiceDate,
-		deliveryDate: invoice.deliveryDate,
+		// A draft that was delivered on the day of the invoice shows no delivery date, so the
+		// two keep going together. An invoice that has its number shows the date it states:
+		// changing its invoice date must not move the delivery, which decides the VAT period.
+		deliveryDate:
+			invoice.number === null && invoice.deliveryDate === invoice.invoiceDate
+				? ''
+				: invoice.deliveryDate,
 		reference: invoice.reference,
 		note: invoice.note,
 		lines: invoice.lines.map((line): LineValues => ({

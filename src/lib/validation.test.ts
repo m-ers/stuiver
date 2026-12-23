@@ -94,7 +94,7 @@ describe('checkName', () => {
 	});
 
 	it('is required and has a sensible maximum length', () => {
-		expect(checkName('   ', nl)).toEqual({ ok: false, error: 'Vul je naam in.' });
+		expect(checkName('   ', nl)).toEqual({ ok: false, error: 'Vul uw naam in.' });
 		expect(checkName('x'.repeat(61), nl)).toEqual({
 			ok: false,
 			error: 'Gebruik maximaal 60 tekens.'
