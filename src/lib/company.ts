@@ -22,6 +22,15 @@ import {
 export const VAT_SCHEMES = ['standard', 'kor', 'exempt'] as const;
 export type VatScheme = (typeof VAT_SCHEMES)[number];
 
+/**
+ * How often the VAT return is filed. A quarter is the usual period; a month or a year is
+ * on request, and a year only for small amounts.
+ * Source: Belastingdienst, "Aangiftetijdvak voor de btw: per kwartaal, per maand of per
+ * jaar?" (read 23 December 2026, as summarised by a search engine).
+ */
+export const VAT_PERIODS = ['month', 'quarter', 'year'] as const;
+export type VatPeriod = (typeof VAT_PERIODS)[number];
+
 /** The details of your own business, as they will appear on invoices. */
 export type Company = {
 	name: string;
@@ -30,6 +39,7 @@ export type Company = {
 	city: string;
 	kvk: string;
 	vatScheme: VatScheme;
+	vatPeriod: VatPeriod;
 	vatId: string;
 	iban: string;
 	accountHolder: string;
@@ -47,6 +57,7 @@ export const emptyCompany: Company = {
 	city: '',
 	kvk: '',
 	vatScheme: 'standard',
+	vatPeriod: 'quarter',
 	vatId: '',
 	iban: '',
 	accountHolder: '',
@@ -91,6 +102,7 @@ export function readCompanyForm(
 		city: text('city'),
 		kvk: text('kvk'),
 		vatScheme: text('vatScheme'),
+		vatPeriod: text('vatPeriod') || 'quarter',
 		vatId: text('vatId'),
 		iban: text('iban'),
 		accountHolder: text('accountHolder'),
@@ -107,6 +119,9 @@ export function readCompanyForm(
 	const vatScheme = values.vatScheme;
 	if (!isVatScheme(vatScheme)) errors.vatScheme = t.company.vatSchemeMissing;
 
+	const vatPeriod = VAT_PERIODS.find((period) => period === values.vatPeriod);
+	if (!vatPeriod) errors.vatPeriod = t.company.vatPeriodMissing;
+
 	const checks: [CompanyField, Checked][] = [
 		['postcode', checkPostcode(values.postcode, t)],
 		['kvk', checkKvk(values.kvk, t)],
@@ -120,11 +135,13 @@ export function readCompanyForm(
 		else errors[field] = result.error;
 	}
 
-	if (Object.keys(errors).length > 0 || !isVatScheme(vatScheme)) return { values, errors };
+	if (Object.keys(errors).length > 0 || !isVatScheme(vatScheme) || !vatPeriod) {
+		return { values, errors };
+	}
 	return {
 		values,
 		errors,
-		company: { ...values, vatScheme, paymentTermDays: Number(values.paymentTermDays) }
+		company: { ...values, vatScheme, vatPeriod, paymentTermDays: Number(values.paymentTermDays) }
 	};
 }
 

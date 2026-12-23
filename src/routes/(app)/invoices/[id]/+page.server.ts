@@ -19,8 +19,10 @@ import {
 } from '#lib/server/invoices.ts';
 import { parseId } from '#lib/server/params.ts';
 import { unprintable } from '#lib/server/pdf/invoice-pdf.ts';
+import { isFiled } from '#lib/server/vat-returns.ts';
 import { korSaleExceedsLimit } from '#lib/tax/kor.ts';
 import { rulesFor } from '#lib/tax/rules/index.ts';
+import { invoiceVatDate } from '#lib/vat-period.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The invoice the address points to, or the "not found" page. */
@@ -80,7 +82,12 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 		madeOn: moment.format(new Date(createdAt))
 	}));
 
+	// Changing an invoice of a filed quarter makes the return differ from what was filed.
+	const filed =
+		invoice.status === 'issued' && isFiled(db, invoiceVatDate({ ...invoice, isCreditNote }));
+
 	return {
+		filed,
 		id: invoice.id,
 		number: invoice.number,
 		revision: invoice.revision,

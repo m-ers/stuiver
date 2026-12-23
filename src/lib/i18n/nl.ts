@@ -34,6 +34,7 @@ export const nl = {
 		overview: 'Overzicht',
 		invoices: 'Facturen',
 		costs: 'Kosten',
+		vat: 'Btw',
 		clients: 'Klanten',
 		settings: 'Instellingen'
 	},
@@ -185,7 +186,11 @@ export const nl = {
 			kvk: 'KvK-nummer',
 			vatId: 'btw-identificatienummer',
 			iban: 'IBAN'
-		}
+		},
+		vatPeriod: 'Aangifte per',
+		vatPeriods: { month: 'Maand', quarter: 'Kwartaal', year: 'Jaar' },
+		vatPeriodHint: 'Geldt voor jaren waarin u nog niets hebt ingediend.',
+		vatPeriodMissing: 'Kies een aangifteperiode.'
 	},
 
 	vatSchemes: {
@@ -568,6 +573,65 @@ export const nl = {
 		page: (n: number, of: number) => `Pagina ${n} van ${of}`,
 		fileName: (title: string, number: string) => `${title} ${number}.pdf`,
 		draftFileName: (title: string) => `${title} concept.pdf`
+	},
+
+	vat: {
+		title: 'Btw-aangifte',
+		periodName: ({ year, unit, n }: { year: number; unit: string; n: number }) => {
+			if (unit === 'year') return `Jaar ${year}`;
+			if (unit === 'quarter') return `${n}e kwartaal ${year}`;
+			const months =
+				'januari februari maart april mei juni juli augustus september oktober november december';
+			return `${months.split(' ')[n - 1]} ${year}`;
+		},
+		range: (from: string, to: string) => `${from} t/m ${to}`,
+		due: (date: string) => `Uiterlijk ${date}`,
+		dueLong: (date: string) => `Aangifte en betaling uiterlijk ${date}`,
+		states: {
+			running: 'Loopt nog',
+			open: 'In te dienen',
+			late: 'Te laat',
+			filed: 'Ingediend',
+			changed: 'Gewijzigd',
+			none: 'Geen aangifte'
+		},
+		box: 'Rubriek',
+		base: 'Bedrag',
+		tax: 'Btw',
+		boxes: {
+			'1a': 'Belast met hoog tarief',
+			'1b': 'Belast met laag tarief',
+			'1e': 'Belast met 0% of niet bij u belast',
+			'2a': 'Btw naar u verlegd',
+			'4a': 'Uit landen buiten de EU',
+			'4b': 'Uit landen binnen de EU',
+			'5a': 'Verschuldigde btw',
+			'5b': 'Voorbelasting'
+		},
+		toPay: 'Te betalen',
+		toReceive: 'Terug te vragen',
+		costs: 'Kosten met btw',
+		nothing: 'Geen in deze periode.',
+		short: 'btw',
+		markFiled: 'Markeren als ingediend',
+		unmarkFiled: 'Toch niet ingediend',
+		filedOn: (date: string) => `Ingediend op ${date}`,
+		changed: (filed: string, now: string) =>
+			`Na het indienen is er iets gewijzigd. Ingediend: ${filed}, nu: ${now}.`,
+		correctNext: (limit: string) =>
+			`Een verschil tot en met ${limit} mag u in uw volgende aangifte verwerken.`,
+		correctSeparately: (limit: string) =>
+			`Bij een verschil van meer dan ${limit} moet u de aangifte apart corrigeren.`,
+		drafts: (count: number) =>
+			count === 1
+				? 'Er is 1 conceptfactuur in deze periode. Die telt nog niet mee.'
+				: `Er zijn ${count} conceptfacturen in deze periode. Die tellen nog niet mee.`,
+		/** On an invoice or cost of a period that was filed. */
+		filedWarning: 'De btw-aangifte over deze periode is al ingediend.',
+		korTurnover: (year: number, turnover: string, limit: string) =>
+			`Omzet ${year} voor de KOR: ${turnover} van ${limit}`,
+		korRemaining: (amount: string) => `Nog ${amount} binnen de regeling.`,
+		korExceeded: 'De grens is overschreden. Meld u af voor de KOR.'
 	},
 
 	/** What to change when something typed into a form cannot be used. */

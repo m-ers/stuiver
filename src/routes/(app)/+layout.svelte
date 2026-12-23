@@ -7,7 +7,6 @@
 	let { data, children }: LayoutProps = $props();
 	const t = $derived(pageTexts());
 
-	// More entries (Btw) join this list as they are built.
 	const links = $derived([
 		{ href: '/', label: t.menu.overview, icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
 		{
@@ -19,6 +18,11 @@
 			href: '/costs',
 			label: t.menu.costs,
 			icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5'
+		},
+		{
+			href: '/vat',
+			label: t.menu.vat,
+			icon: 'M5 19 19 5M8 9.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM16 18.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'
 		},
 		{
 			href: '/clients',

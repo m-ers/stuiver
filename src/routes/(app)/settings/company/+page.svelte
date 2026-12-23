@@ -3,7 +3,7 @@
 	import Choice from '#lib/components/Choice.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import { VAT_SCHEMES } from '#lib/company.ts';
+	import { VAT_PERIODS, VAT_SCHEMES } from '#lib/company.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatIban } from '#lib/validation.ts';
 	import type { PageProps } from './$types';
@@ -104,6 +104,16 @@
 			bind:value={vatScheme}
 			error={errors.vatScheme}
 		/>
+		<!-- Hidden and not left out: the choice is kept for when VAT is charged again. -->
+		<div class={['period', { off: vatScheme !== 'standard' }]}>
+			<label for="vat-period">{t.company.vatPeriod}</label>
+			<select id="vat-period" name="vatPeriod" value={values.vatPeriod}>
+				{#each VAT_PERIODS as period (period)}
+					<option value={period}>{t.company.vatPeriods[period]}</option>
+				{/each}
+			</select>
+			<p class="muted">{t.company.vatPeriodHint}</p>
+		</div>
 		<Field
 			label={t.company.vatId}
 			name="vatId"
@@ -170,3 +180,37 @@
 
 	<button class="button" disabled={busy}>{t.save}</button>
 </form>
+
+<style>
+	.period {
+		display: grid;
+		gap: 6px;
+		justify-items: start;
+	}
+	.period.off {
+		display: none;
+	}
+	label {
+		font-weight: 600;
+	}
+	select {
+		min-height: var(--tap);
+		min-width: 12rem;
+		appearance: none;
+		padding: 0 38px 0 14px;
+		border: 1px solid var(--field-edge);
+		border-radius: var(--radius);
+		background-color: var(--surface);
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+		background-repeat: no-repeat;
+		background-position: right 10px center;
+		background-size: 22px;
+		color: var(--ink);
+		font: inherit;
+	}
+	@media (prefers-color-scheme: dark) {
+		select {
+			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+		}
+	}
+</style>

@@ -44,7 +44,8 @@ describe('migrations', () => {
 			'invoice_vat',
 			'profile',
 			'schema_migrations',
-			'session'
+			'session',
+			'vat_return'
 		]);
 	});
 
@@ -361,6 +362,7 @@ describe('business details', () => {
 		city: 'Voorbeeldstad',
 		kvk: '12345678',
 		vatScheme: 'standard',
+		vatPeriod: 'quarter',
 		vatId: 'NL001234567B01',
 		iban: 'NL91ABNA0417164300',
 		accountHolder: 'V. Voorbeeld',
