@@ -20,6 +20,7 @@
 	import { isIsoDate, yearOf, type IsoDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney, parseMoney } from '#lib/money.ts';
+	import { showOutcome } from '#lib/show-outcome.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
 	import DateField from './DateField.svelte';
@@ -149,8 +150,9 @@
 		{@attach enhance(({ formData }) => {
 			busy = true;
 			if (smaller) formData.set('receipt', smaller, smaller.name);
-			return async ({ update }) => {
+			return async ({ result, update }) => {
 				await update({ reset: false });
+				if (result.type === 'failure') await showOutcome();
 				busy = false;
 			};
 		})}

@@ -175,6 +175,11 @@
 		}
 	}
 
+	/* The number is read in full; on a narrow phone its label takes two lines. */
+	.rows .value.figures {
+		flex: none;
+	}
+
 	.version {
 		font-size: 0.875rem;
 	}

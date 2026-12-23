@@ -165,6 +165,26 @@
 		width: var(--tap);
 		padding: 0;
 	}
+	/* On a phone the three actions stay on one row; the narrowest has no room for icons. */
+	@media (max-width: 599px) {
+		.tools .button {
+			padding: 0 14px;
+		}
+		.tools .bin {
+			padding: 0;
+		}
+	}
+	@media (max-width: 359px) {
+		.tools {
+			gap: 8px;
+		}
+		.tools a.button {
+			padding: 0 10px;
+		}
+		.tools a :global(svg) {
+			display: none;
+		}
+	}
 	dl {
 		margin: 0;
 		display: grid;

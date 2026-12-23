@@ -213,11 +213,36 @@ test('a draft cannot be issued while details of the client are missing', async (
 	await page.getByLabel('Straat en huisnummer').fill('Molenweg 4');
 	await page.getByLabel('Plaats').fill('Amersfoort');
 	await save(page);
-	await expect(page.getByRole('heading', { level: 1, name: client })).toBeVisible();
-	// The draft follows the client: it shows the address right away.
-	await open(page, page.getByRole('link', { name: /^Concept/ }));
+	// Saving leads back to the draft, which follows the client: it shows the address.
+	await expect(page.getByRole('heading', { level: 1, name: 'Conceptfactuur' })).toBeVisible();
 	await expect(paper(page)).toContainText('Molenweg 4');
 	await expect(page.getByRole('button', { name: 'Factuur aanmaken' })).toBeVisible();
+});
+
+test('after saving on a phone the mistake or the message is on the screen', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await signIn(page, '/settings/company?back=//example.com');
+	const name = page.getByLabel('Bedrijfsnaam');
+	await name.fill('');
+	await save(page);
+	await expect(name).toBeFocused();
+	await expect(name).toBeInViewport();
+
+	// An address outside Stuiver is not followed: the screen stays and says it was saved.
+	await name.fill('Jansen Ontwerp');
+	await save(page);
+	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeInViewport();
+	expect(pathOf(page)).toBe('/settings/company');
+
+	await page.goto('/invoices/new');
+	await save(page);
+	await expect(page.getByRole('combobox', { name: 'Klant' })).toBeFocused();
+	await expect(page.getByRole('combobox', { name: 'Klant' })).toBeInViewport();
+
+	await page.goto('/costs/new');
+	await save(page);
+	await expect(page.getByLabel('Leverancier')).toBeFocused();
+	await expect(page.getByLabel('Leverancier')).toBeInViewport();
 });
 
 test('the number an invoice gets can be set before the first one of the year', async ({ page }) => {
@@ -451,7 +476,7 @@ test('a credit note takes an invoice back and gets the next number', async ({ pa
 	await expect(page.getByRole('heading', { level: 1, name: 'Conceptcreditfactuur' })).toBeVisible();
 	// The draft says what it does and what is still to do.
 	await expect(
-		page.getByText(`Deze creditfactuur neemt factuur ${number(38)} helemaal terug.`, {
+		page.getByText(`Deze creditfactuur neemt de factuur helemaal terug.`, {
 			exact: false
 		})
 	).toBeVisible();

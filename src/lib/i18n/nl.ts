@@ -218,7 +218,8 @@ export const nl = {
 		},
 		kor: {
 			label: 'Kleineondernemersregeling (KOR)',
-			description: 'U berekent geen btw en doet geen btw-aangifte.'
+			description:
+				'U berekent geen btw en doet geen btw-aangifte. Is er btw naar u verlegd, dan doet u daarvoor wel aangifte.'
 		},
 		exempt: {
 			label: 'Vrijgesteld van btw',
@@ -430,8 +431,8 @@ export const nl = {
 		dateTooEarly: 'Deze datum ligt meer dan een jaar voor de factuurdatum.',
 		makeCredit: 'Creditfactuur maken',
 		creditedBy: (number: string) => `Gecrediteerd met creditfactuur ${number}.`,
-		creditDraftExplained: (number: string) =>
-			`Deze creditfactuur neemt factuur ${number} helemaal terug. Wilt u een deel terugnemen? Kies dan Wijzigen en pas de regels aan. Met Creditfactuur aanmaken krijgt hij zijn nummer.`,
+		creditDraftExplained:
+			'Deze creditfactuur neemt de factuur helemaal terug. Wilt u een deel terugnemen? Kies dan Wijzigen en pas de regels aan. Met Creditfactuur aanmaken krijgt hij zijn nummer.',
 		creditDraftWaiting: 'Er staat een creditfactuur in concept klaar.',
 		openCreditDraft: 'Concept bekijken',
 		creditFor: (number: string) => `Creditfactuur bij factuur ${number}.`,
@@ -446,7 +447,7 @@ export const nl = {
 				`Factuur ${number} hoort bij ${year}. Kies een datum in ${year}.`,
 			deliveryFarOff: 'Deze datum ligt meer dan een jaar voor of na de factuurdatum.',
 			tooManyBreaks: (max: number) => `Gebruik maximaal ${max} regeleinden.`,
-			noLines: 'Voeg minstens één regel toe.',
+			noLines: 'Vul minstens één regel in.',
 			tooManyLines: (max: number) => `Een factuur heeft maximaal ${max} regels.`,
 			description: 'Vul een omschrijving in.',
 			quantity: 'Vul een aantal in, bijvoorbeeld 1 of 7,5.',
@@ -634,6 +635,8 @@ export const nl = {
 		costs: 'Kosten met btw',
 		nothing: 'Geen in deze periode.',
 		short: 'btw',
+		takeOver:
+			'Neem deze bedragen over in Mijn Belastingdienst Zakelijk en markeer de aangifte daarna als ingediend.',
 		markFiled: 'Markeren als ingediend',
 		unmarkFiled: 'Toch niet ingediend',
 		filedOn: (date: string) => `Ingediend op ${date}`,

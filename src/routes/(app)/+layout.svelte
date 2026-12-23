@@ -174,6 +174,19 @@
 		stroke-linejoin: round;
 	}
 
+	/* The narrowest phones: smaller words, and each as wide as it needs. */
+	@media (max-width: 374px) {
+		nav {
+			padding-inline: 4px;
+			gap: 4px;
+		}
+		nav a {
+			flex-basis: auto;
+			padding-inline: 0;
+			font-size: 0.6875rem;
+		}
+	}
+
 	/* Wider screens: the menu moves to the side. */
 	@media (min-width: 900px) {
 		.shell {

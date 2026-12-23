@@ -67,7 +67,7 @@
 
 {#if data.draft && data.creditFor}
 	<!-- A credit note is made for you: say what it does and what is still to do. -->
-	<p class="muted explained">{t.invoices.creditDraftExplained(data.creditFor.number)}</p>
+	<p class="muted explained">{t.invoices.creditDraftExplained}</p>
 {/if}
 {#if data.done === 'issued' && data.number}
 	<Notice kind="good">

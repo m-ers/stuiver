@@ -107,13 +107,15 @@ export function explainBlocker(blocker: Blocker, invoice: Invoice, t: Texts) {
 	const b = t.invoices.blockers;
 	const list = (words: string[]) =>
 		new Intl.ListFormat(t.locale, { style: 'long', type: 'conjunction' }).format(words);
-	const client = { href: `/clients/${invoice.clientId}/edit`, label: b.completeClient };
+	// After saving there, the way leads back to this invoice.
+	const back = `?back=/invoices/${invoice.id}`;
+	const client = { href: `/clients/${invoice.clientId}/edit${back}`, label: b.completeClient };
 	const original = invoice.creditFor?.number ?? '';
 	switch (blocker.kind) {
 		case 'company':
 			return {
 				text: b.company(list(blocker.missing.map((detail) => t.company.missing[detail]))),
-				link: { href: '/settings/company', label: b.completeCompany }
+				link: { href: `/settings/company${back}`, label: b.completeCompany }
 			};
 		case 'client':
 			return {
