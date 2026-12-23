@@ -1,26 +1,71 @@
 import { missingForInvoices } from '#lib/company.ts';
-import { todayInTheNetherlands } from '#lib/dates.ts';
+import { daysBetween, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { partOfDay } from '#lib/greeting.ts';
-import { outstandingOf } from '#lib/invoice.ts';
+import { openAmount, outstandingOf } from '#lib/invoice.ts';
+import { ledgerYears, monthlyAmounts } from '#lib/ledger/year.ts';
+import { monthsOf, neighbour, otherLength, overviewPeriod } from '#lib/overview-period.ts';
 import { getCompany } from '#lib/server/company.ts';
 import { getDb } from '#lib/server/db.ts';
 import { listInvoices } from '#lib/server/invoices.ts';
+import { readBookings } from '#lib/server/ledger.ts';
 import { getName } from '#lib/server/profile.ts';
+import { listReturns } from '#lib/server/vat-returns.ts';
+import { nextToFile, periodDueDate, periodKey, type Period } from '#lib/vat-period.ts';
 import type { PageServerLoad } from './$types';
 
-const RECENT = 5;
+const UNITS = ['year', 'quarter', 'month'] as const;
 
-export const load: PageServerLoad = () => {
+export const load: PageServerLoad = ({ url }) => {
 	const db = getDb();
 	const today = todayInTheNetherlands();
 	const invoices = listInvoices(db);
+	const bookings = readBookings(db);
+	const returns = listReturns(db, today);
+	const next = nextToFile(returns);
+
+	const years = ledgerYears(bookings, yearOf(today));
+	const period = overviewPeriod(url.searchParams.get('period'), today, years);
+	const months = monthlyAmounts(bookings, period.year);
+	const { first, end } = monthsOf(period);
+	const shown = months.slice(first, end);
+	const keyOf = (other: Period | null) => other && periodKey(other);
 
 	return {
 		partOfDay: partOfDay(new Date()),
 		name: getName(db),
 		companyComplete: missingForInvoices(getCompany(db)).length === 0,
+		/** Whether turnover and costs can be called amounts without VAT. */
+		deductsVat: getCompany(db).vatScheme === 'standard',
 		today,
-		recentInvoices: invoices.slice(0, RECENT),
-		...outstandingOf(invoices, today)
+		empty: invoices.length === 0 && bookings.length === 0,
+		period,
+		previous: keyOf(neighbour(period, -1, years)),
+		next: keyOf(neighbour(period, 1, years)),
+		lengths: UNITS.map((unit) => ({
+			unit,
+			key: periodKey(otherLength(period, unit, today))
+		})),
+		months,
+		selected: { first, end },
+		turnover: shown.reduce((sum, month) => sum + month.revenue, 0),
+		costs: shown.reduce((sum, month) => sum + month.expenses, 0),
+		openInvoices: invoices
+			.filter((invoice) => openAmount(invoice) > 0)
+			.sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
+		...outstandingOf(invoices, today),
+		// Filed returns that were changed since and have to be corrected by hand.
+		toCorrect: returns
+			.filter((one) => one.outstanding && !one.outstanding.carriedTo)
+			.map((one) => ({ key: periodKey(one), year: one.year, unit: one.unit, n: one.n })),
+		vat: next && {
+			key: periodKey(next),
+			year: next.year,
+			unit: next.unit,
+			n: next.n,
+			state: next.state,
+			total: next.figures.total,
+			due: periodDueDate(next),
+			daysLeft: daysBetween(today, periodDueDate(next))
+		}
 	};
 };

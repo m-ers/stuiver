@@ -132,3 +132,15 @@ export const isEmpty = (figures: VatReturn) =>
 	Object.values(figures).every((box) =>
 		typeof box === 'number' ? box === 0 : Object.values(box).every((amount) => amount === 0)
 	);
+
+/**
+ * The return to think of now, of periods given the latest first: the oldest one that is
+ * over and not filed, or else the one that is running. Null when none has to be filed.
+ */
+export function nextToFile<T extends { state: PeriodState }>(periods: readonly T[]): T | null {
+	return (
+		periods.findLast((period) => period.state === 'late' || period.state === 'open') ??
+		periods.find((period) => period.state === 'running') ??
+		null
+	);
+}

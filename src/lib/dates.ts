@@ -39,6 +39,11 @@ export function addDays(date: IsoDate, days: number): IsoDate {
 	return result.toISOString().slice(0, 10);
 }
 
+/** How many days `to` lies after `from`; below zero when it lies before. */
+export function daysBetween(from: IsoDate, to: IsoDate): number {
+	return Math.round((toUtc(to).getTime() - toUtc(from).getTime()) / 86_400_000);
+}
+
 export function yearOf(date: IsoDate): number {
 	return toUtc(date).getUTCFullYear();
 }

@@ -25,6 +25,13 @@
 			icon: 'M5 19 19 5M8 9.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM16 18.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'
 		},
 		{
+			href: '/year',
+			label: t.menu.year,
+			icon: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4',
+			// A phone has no room for a seventh item; the overview leads there.
+			wideOnly: true
+		},
+		{
 			href: '/clients',
 			label: t.menu.clients,
 			icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5'
@@ -55,7 +62,11 @@
 
 	<nav aria-label={t.menu.label}>
 		{#each links as link (link.href)}
-			<a href={link.href} aria-current={isCurrent(link.href) ? 'page' : undefined}>
+			<a
+				href={link.href}
+				class={{ wide: link.wideOnly }}
+				aria-current={isCurrent(link.href) ? 'page' : undefined}
+			>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d={link.icon} /></svg>
 				{link.label}
 			</a>
@@ -160,6 +171,9 @@
 		font-weight: 500;
 		text-decoration: none;
 	}
+	nav a.wide {
+		display: none;
+	}
 	nav a[aria-current] {
 		color: var(--ink);
 		font-weight: 700;
@@ -202,7 +216,9 @@
 			border-right: 1px solid var(--rule);
 			padding: 16px 12px;
 		}
-		nav a {
+		nav a,
+		nav a.wide {
+			display: flex;
 			flex: none;
 			flex-direction: row;
 			gap: 12px;

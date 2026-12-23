@@ -35,6 +35,7 @@ export const nl = {
 		invoices: 'Facturen',
 		costs: 'Kosten',
 		vat: 'Btw',
+		year: 'Jaaroverzicht',
 		clients: 'Klanten',
 		settings: 'Instellingen'
 	},
@@ -78,8 +79,84 @@ export const nl = {
 		companyIncomplete: 'Uw bedrijfsgegevens zijn nog niet compleet.',
 		completeCompany: 'Bedrijfsgegevens invullen',
 		nothingYet: 'Nog geen facturen of kosten.',
-		recentInvoices: 'Laatste facturen',
+		addReceipt: 'Bon toevoegen',
+		period: 'Periode',
+		lengths: { year: 'Jaar', quarter: 'Kwartaal', month: 'Maand' },
+		previousPeriod: 'Vorige periode',
+		nextPeriod: 'Volgende periode',
+		withoutVat: 'Zonder de btw die u terugvraagt.',
+		toCorrect: (period: string) =>
+			`De aangifte over ${period} is na het indienen gewijzigd. Corrigeer die.`,
+		daysLeft: (days: number) =>
+			days === 0 ? 'vandaag' : days === 1 ? 'nog 1 dag' : `nog ${days} dagen`,
+		outstanding: 'Openstaand',
+		late: 'Te laat',
+		turnover: 'Omzet',
+		costs: 'Kosten',
+		profit: 'Winst',
+		loss: 'Verlies',
+		month: 'Maand',
+		monthAmounts: (month: string, turnover: string, costs: string) =>
+			`${month}: omzet ${turnover}, kosten ${costs}`,
+		yearLink: 'Jaaroverzicht',
+		nextReturn: 'Volgende btw-aangifte',
+		toPaySoFar: 'Te betalen tot nu toe',
+		toReceiveSoFar: 'Terug te vragen tot nu toe',
+		openInvoices: 'Openstaande facturen',
+		noOpenInvoices: 'Geen openstaande facturen.',
 		allInvoices: 'Alle facturen'
+	},
+
+	year: {
+		title: (year: number) => `Jaaroverzicht ${year}`,
+		years: 'Jaar',
+		journal: 'Journaal',
+		incomplete:
+			'Btw-betalingen, privé-opnamen en het beginsaldo ontbreken nog: dit is niet uw echte banksaldo.',
+		profitAndLoss: 'Winst-en-verliesrekening',
+		turnover: 'Omzet',
+		turnoverTotal: 'Totaal omzet',
+		costs: 'Kosten',
+		costsTotal: 'Totaal kosten',
+		noTurnover: 'Geen omzet.',
+		noCosts: 'Geen kosten.',
+		profit: 'Winst',
+		loss: 'Verlies',
+		balanceSoFar: 'Balans tot nu toe',
+		balanceOn: (year: number) => `Balans op 31 december ${year}`,
+		assets: 'Bezittingen',
+		equityAndLiabilities: 'Eigen vermogen en schulden',
+		bankBooked: 'Geboekt op zakelijke rekening',
+		privatePutIn: 'Privé ingebracht',
+		earlierResult: 'Resultaat eerdere jaren',
+		result: (year: number) => `Resultaat ${year}`,
+		equity: 'Eigen vermogen',
+		liabilities: 'Schulden',
+		total: 'Totaal'
+	},
+
+	journal: {
+		title: (year: number) => `Journaal ${year}`,
+		download: 'Csv downloaden',
+		fileName: (year: number) => `Stuiver journaal ${year}.csv`,
+		none: 'Geen boekingen.',
+		date: 'Datum',
+		description: 'Omschrijving',
+		amount: 'Bedrag',
+		account: 'Rekening',
+		debit: 'Debet',
+		credit: 'Credit',
+		types: { invoice: 'Verkoop', payment: 'Betaling', cost: 'Kosten' },
+		csv: {
+			booking: 'Boeking',
+			date: 'Datum',
+			type: 'Soort',
+			reference: 'Kenmerk',
+			party: 'Relatie',
+			account: 'Rekening',
+			debit: 'Debet',
+			credit: 'Credit'
+		}
 	},
 
 	originCheck: {
