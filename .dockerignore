@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+build
+.svelte-kit
+data
+test-results
+playwright-report
+tests
+*.md
+!README.md

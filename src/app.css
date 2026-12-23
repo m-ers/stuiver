@@ -1,0 +1,220 @@
+/*
+  Stuiver's look in one place: colours, type and the few shared building blocks.
+  Colours are named after what they are for, so light and dark only differ here.
+*/
+:root {
+	color-scheme: light;
+	--paper: #f1f5f4;
+	--surface: #ffffff;
+	--ink: #15262b;
+	--muted: #56646a;
+	--rule: #dde4e3;
+	--field-edge: #aeb9b8;
+	/* Mint is the house colour. Buttons and links use deeper tones of it, so that
+	   white button text and link text stay easy to read. */
+	--mark: #08a674;
+	--action: #07805b;
+	--action-ink: #ffffff;
+	--link: #066e4e;
+	--serious: #a3261c;
+	--serious-wash: #fbeceb;
+	--good: #1c6537;
+	--good-wash: #e7f3ea;
+	--warn-wash: #fbf2dc;
+	--warn-edge: #d9b65c;
+
+	--font: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--radius: 10px;
+	--radius-card: 14px;
+	--tap: 48px;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		color-scheme: dark;
+		--paper: #12181a;
+		--surface: #1b2224;
+		--ink: #eef2f1;
+		--muted: #a3aeb0;
+		--rule: #2c3638;
+		--field-edge: #55625f;
+		--mark: #35e0a1;
+		--action: #35e0a1;
+		--action-ink: #062a22;
+		--link: #5ce6b3;
+		--serious: #ffb4ab;
+		--serious-wash: #3a1c19;
+		--good: #8fd6a6;
+		--good-wash: #17301f;
+		--warn-wash: #332a12;
+		--warn-edge: #8a6f2a;
+	}
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+
+body {
+	margin: 0;
+	background: var(--paper);
+	color: var(--ink);
+	font-family: var(--font);
+	font-size: 1.0625rem;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+p,
+dl,
+dd {
+	margin: 0;
+}
+
+h1 {
+	overflow-wrap: anywhere;
+	font-size: 1.75rem;
+	line-height: 1.15;
+	font-weight: 700;
+	letter-spacing: -0.015em;
+}
+
+h2 {
+	font-size: 1.1875rem;
+	line-height: 1.3;
+	font-weight: 650;
+}
+
+a {
+	color: var(--link);
+	text-underline-offset: 3px;
+}
+
+:focus-visible {
+	outline: 2px solid var(--link);
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.figures {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Buttons. A link may wear the same clothes when it starts an action. */
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: var(--tap);
+	padding: 0 20px;
+	border: 1px solid transparent;
+	border-radius: var(--radius);
+	background: var(--action);
+	color: var(--action-ink);
+	font: inherit;
+	font-weight: 650;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.button:hover {
+	background: color-mix(in srgb, var(--action) 88%, var(--ink));
+}
+
+/* On a phone the main button of a form spans the width, under the thumb. */
+@media (max-width: 599px) {
+	form .button:not(.quiet) {
+		width: 100%;
+	}
+}
+
+.button.quiet {
+	background: var(--surface);
+	color: var(--ink);
+	border-color: var(--field-edge);
+}
+
+.button.quiet:hover {
+	background: var(--paper);
+}
+
+.button[disabled] {
+	opacity: 0.6;
+	cursor: progress;
+}
+
+/* Cards hold one subject each. */
+.card {
+	background: var(--surface);
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-card);
+	padding: 20px;
+}
+
+/* A message about what just happened, or what needs attention. */
+.notice {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	padding: 12px 14px;
+	border-radius: var(--radius);
+	border: 1px solid transparent;
+}
+
+.notice svg {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	margin-top: 2px;
+}
+
+.notice.good {
+	background: var(--good-wash);
+	color: var(--good);
+	border-color: color-mix(in srgb, var(--good) 30%, transparent);
+}
+
+.notice.serious {
+	background: var(--serious-wash);
+	color: var(--serious);
+	border-color: color-mix(in srgb, var(--serious) 30%, transparent);
+}
+
+.notice.warn {
+	background: var(--warn-wash);
+	color: var(--ink);
+	border-color: var(--warn-edge);
+}
+
+code {
+	font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+	font-size: 0.875em;
+	background: var(--paper);
+	border: 1px solid var(--rule);
+	border-radius: 6px;
+	padding: 2px 6px;
+	overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		transition-duration: 0.01ms !important;
+		animation-duration: 0.01ms !important;
+	}
+}
