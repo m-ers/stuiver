@@ -2202,6 +2202,7 @@ describe('listInvoices', () => {
 			clientName: 'Bakkerij Jansen',
 			invoiceDate: '2026-03-01',
 			dueDate: '2026-03-15',
+			subtotal: 67_748,
 			total: 81_496,
 			paidOn: '2026-03-10',
 			paidAmount: 81_496,

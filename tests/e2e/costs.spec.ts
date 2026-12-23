@@ -177,6 +177,23 @@ test('the list of costs can be searched and sorted', async ({ page }) => {
 	await expect(page.getByText('Geen kosten gevonden.')).toBeVisible();
 });
 
+test('the list of costs can be narrowed down to a period', async ({ page }) => {
+	await signIn(page, '/costs');
+	// A period without costs is empty, one with today in it holds them all.
+	const year = new Date().getFullYear();
+	await page.goto(`/costs?period=${year - 1}-y`);
+	await expect(page.getByText('Geen kosten gevonden.')).toBeVisible();
+	const picker = page.locator('summary', { hasText: 'Periode' });
+	await expect(picker).toContainText(`Jaar ${year - 1}`);
+
+	await picker.click();
+	await page.getByRole('button', { name: 'Volgend jaar' }).click();
+	await page.getByRole('link', { name: `Heel ${year}` }).click();
+	await expect(page).toHaveURL(new RegExp(`period=${year}-y`));
+	await expect(page.locator('.totals')).toContainText('3 posten');
+	await expect(page.locator('.totals')).toContainText(/Met btw\s*€\s138,90/);
+});
+
 test('a cost is changed, and its receipt taken away', async ({ page }) => {
 	await signIn(page, '/costs');
 	await row(page, 'Bruna').click();

@@ -41,8 +41,15 @@ export const nl = {
 
 	/** What every list that can be searched and sorted has. */
 	list: {
-		year: 'Jaar',
-		allYears: 'Alle jaren',
+		period: 'Periode',
+		allPeriods: 'Alle perioden',
+		wholeYear: (year: number) => `Heel ${year}`,
+		quarterShort: (n: number) => `${n}e kw.`,
+		months: 'jan feb mrt apr mei jun jul aug sep okt nov dec',
+		previousYear: 'Vorig jaar',
+		nextYear: 'Volgend jaar',
+		net: 'Zonder btw',
+		gross: 'Met btw',
 		sortBy: 'Sorteer op',
 		sortUsual: 'Nieuwste eerst',
 		sortOn: (column: string) => `Sorteer op ${column.toLowerCase()}`,
@@ -285,6 +292,7 @@ export const nl = {
 		add: 'Nieuwe factuur',
 		none: 'Nog geen facturen.',
 		noneHere: 'Geen facturen.',
+		count: (count: number) => (count === 1 ? '1 factuur' : `${count} facturen`),
 		needsClient: 'Een factuur is voor een klant. Maak eerst een klant aan.',
 		filter: 'Filter',
 		filters: {

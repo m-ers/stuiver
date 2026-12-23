@@ -84,6 +84,8 @@ export type InvoiceSummary = {
 	clientName: string;
 	invoiceDate: IsoDate;
 	dueDate: IsoDate;
+	/** Without VAT. */
+	subtotal: Cents;
 	total: Cents;
 	paidOn: IsoDate | null;
 	/** What was paid on that day; 0 while nothing was paid. */

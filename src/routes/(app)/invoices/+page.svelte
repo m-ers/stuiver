@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { Search } from '@lucide/svelte';
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import InvoiceList from '#lib/components/InvoiceList.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import PeriodPicker from '#lib/components/PeriodPicker.svelte';
 	import OutstandingCard from '#lib/components/OutstandingCard.svelte';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import {
@@ -33,6 +34,11 @@
 			reset: false
 		});
 	}
+
+	// Going back or forward brings back what was searched for, so the field follows.
+	afterNavigate(({ type }) => {
+		if (type === 'popstate') typed = data.query.q;
+	});
 
 	function search() {
 		clearTimeout(waiting);
@@ -113,24 +119,12 @@
 				{/each}
 			</select>
 		</label>
-		{#if data.years.length > 1 || query.year !== null}
-			<label class="pick">
-				<span class="sr">{t.list.year}</span>
-				<select
-					name="year"
-					value={query.year === null ? '' : String(query.year)}
-					onchange={(event) => {
-						const year = event.currentTarget.value;
-						show({ year: year === '' ? null : Number(year) });
-					}}
-				>
-					<option value="">{t.list.allYears}</option>
-					{#each data.years as year (year)}
-						<option value={String(year)}>{year}</option>
-					{/each}
-				</select>
-			</label>
-		{/if}
+		<PeriodPicker
+			value={query.period}
+			years={data.years}
+			today={data.today}
+			href={(period) => listHref({ ...query, q: typed.trim() }, { period })}
+		/>
 	</form>
 
 	{#if data.invoices.length === 0}
@@ -139,6 +133,7 @@
 		<InvoiceList
 			invoices={data.invoices}
 			today={data.today}
+			totals={data.totals}
 			sort={{
 				key: query.sort,
 				direction: query.direction,

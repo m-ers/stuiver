@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { ArrowDown, ArrowUp, Paperclip, Search } from '@lucide/svelte';
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
+	import ListTotals from '#lib/components/ListTotals.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import PeriodPicker from '#lib/components/PeriodPicker.svelte';
 	import {
 		COST_SORT_KEYS,
 		costListHref,
@@ -32,6 +34,11 @@
 			reset: false
 		});
 	}
+
+	// Going back or forward brings back what was searched for, so the field follows.
+	afterNavigate(({ type }) => {
+		if (type === 'popstate') typed = data.query.q;
+	});
 
 	function search() {
 		clearTimeout(waiting);
@@ -94,24 +101,12 @@
 				{/each}
 			</select>
 		</label>
-		{#if data.years.length > 1 || query.year !== null}
-			<label class="pick">
-				<span class="sr">{t.list.year}</span>
-				<select
-					name="year"
-					value={query.year === null ? '' : String(query.year)}
-					onchange={(event) => {
-						const year = event.currentTarget.value;
-						show({ year: year === '' ? null : Number(year) });
-					}}
-				>
-					<option value="">{t.list.allYears}</option>
-					{#each data.years as year (year)}
-						<option value={String(year)}>{year}</option>
-					{/each}
-				</select>
-			</label>
-		{/if}
+		<PeriodPicker
+			value={query.period}
+			years={data.years}
+			today={data.today}
+			href={(period) => costListHref({ ...query, q: typed.trim() }, { period })}
+		/>
 	</form>
 
 	{#if data.costs.length === 0}
@@ -169,11 +164,8 @@
 						</li>
 					{/each}
 				</ul>
-				<div class="foot">
-					<span class="count">{t.costs.count(data.costs.length)}</span>
-					<span class="amount figures">{formatMoney(data.sum, t.locale)}</span>
-				</div>
 			</div>
+			<ListTotals totals={data.totals} label={t.costs.count(data.totals.count)} />
 		</div>
 	{/if}
 {/if}
@@ -245,18 +237,6 @@
 		font-weight: 600;
 		white-space: nowrap;
 	}
-	/* The total of what the list shows. */
-	.foot {
-		display: flex;
-		justify-content: space-between;
-		gap: 16px;
-		padding: 12px 20px;
-		border-top: 1px solid var(--rule);
-		background: color-mix(in srgb, var(--paper) 60%, var(--surface));
-	}
-	.count {
-		color: var(--muted);
-	}
 
 	@container list (min-width: 44rem) {
 		.table {
@@ -267,7 +247,6 @@
 			column-gap: 32px;
 		}
 		.head,
-		.foot,
 		ul,
 		li,
 		li a {
@@ -276,7 +255,6 @@
 			grid-column: 1 / -1;
 		}
 		.head,
-		.foot,
 		li a {
 			padding: 0 20px;
 			align-items: center;
@@ -351,12 +329,6 @@
 			grid-area: auto;
 			grid-column: 6;
 			grid-row: 1;
-		}
-		.foot {
-			min-height: var(--row);
-		}
-		.foot .count {
-			grid-column: 1 / 5;
 		}
 	}
 	/* With room for a table its heads do the sorting; only a phone needs a field for it. */

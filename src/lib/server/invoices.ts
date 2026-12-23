@@ -549,6 +549,7 @@ type SummaryRow = {
 	client_name: string;
 	invoice_date: IsoDate;
 	due_date: IsoDate | null;
+	subtotal: Cents | null;
 	total: Cents | null;
 	paid_on: IsoDate | null;
 	paid_amount: Cents | null;
@@ -563,8 +564,8 @@ export function listInvoices(
 ): InvoiceSummary[] {
 	const rows = db
 		.prepare(
-			`SELECT i.id, i.status, i.number, i.client_id, i.invoice_date, i.due_date, i.total,
-				i.paid_on, i.paid_amount, i.credit_for_id,
+			`SELECT i.id, i.status, i.number, i.client_id, i.invoice_date, i.due_date, i.subtotal,
+				i.total, i.paid_on, i.paid_amount, i.credit_for_id,
 				COALESCE(json_extract(i.buyer, '$.name'), c.name) AS client_name,
 				(SELECT note.total FROM invoice note
 				 WHERE note.credit_for_id = i.id AND note.status = 'issued') AS credited_total
@@ -584,6 +585,7 @@ export function listInvoices(
 			clientName: row.client_name,
 			invoiceDate: row.invoice_date,
 			dueDate: draft ? draft.dueDate : row.due_date!,
+			subtotal: draft ? draft.totals.subtotal : row.subtotal!,
 			total: draft ? draft.totals.total : row.total!,
 			paidOn: row.paid_on,
 			paidAmount: row.paid_amount ?? 0,

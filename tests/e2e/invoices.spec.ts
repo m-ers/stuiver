@@ -403,10 +403,54 @@ test('the list of invoices can be searched and sorted', async ({ page }) => {
 	await expect(search).toHaveValue(number(37));
 });
 
+test('the list of invoices can be narrowed down to a period, with its totals', async ({ page }) => {
+	await signIn(page, '/invoices?sort=amount');
+	const rows = page.locator('.list li a');
+	const totals = page.locator('.totals');
+	const quarter = Math.ceil(Number(today.slice(5, 7)) / 3);
+	const name = `${quarter}e kwartaal ${year}`;
+	const picker = page.locator('summary', { hasText: 'Periode' });
+	const all = await rows.count();
+	await expect(totals).toContainText(`${all} facturen`);
+
+	await picker.click();
+	await page.getByRole('link', { name, exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`period=${year}-${quarter}&sort=amount`));
+	await expect(picker).toContainText(name);
+	// The panel closes after a choice, and the period stays after a reload.
+	await expect(page.getByRole('link', { name, exact: true })).toBeHidden();
+	await page.reload();
+	await expect(picker).toContainText(name);
+
+	// The totals are of what is shown: here one invoice of € 100 at 21% and 9% or so.
+	await page.getByRole('searchbox').fill(number(38));
+	await expect(rows).toHaveCount(1);
+	await expect(totals).toContainText('1 factuur');
+	await expect(totals).toContainText(/Met btw\s*€\s114,95/);
+	await expect(totals).toContainText(/Zonder btw\s*€\s95,00/);
+
+	// A year without invoices is empty; going back brings the list of before.
+	await picker.click();
+	await expect(page.getByRole('button', { name: 'Volgend jaar' })).toBeDisabled();
+	await page.getByRole('link', { name: 'Alle perioden' }).click();
+	await expect(page).not.toHaveURL(/period=/);
+	await page.goBack();
+	await expect(picker).toContainText(name);
+	await expect(page).toHaveURL(new RegExp(`period=${year}-${quarter}`));
+
+	// Escape and a click elsewhere put the panel away.
+	await picker.click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('link', { name: 'Alle perioden' })).toBeHidden();
+	await picker.click();
+	await page.getByRole('heading', { level: 1 }).click();
+	await expect(page.getByRole('link', { name: 'Alle perioden' })).toBeHidden();
+});
+
 test('an invoice is marked as paid, and that can be undone', async ({ page }) => {
 	await signIn(page, '/invoices');
 	// € 2.327,46 and € 114,95 are waiting to be paid.
-	await expect(page.getByText('€ 2.442,41')).toBeVisible();
+	await expect(page.getByRole('paragraph').getByText('€ 2.442,41')).toBeVisible();
 	await open(page, row(page, 38));
 
 	await page.getByLabel('Betaald op').fill('2999-01-01');
@@ -494,7 +538,7 @@ test('a credit note takes an invoice back and gets the next number', async ({ pa
 	// Only the first invoice is still waiting to be paid.
 	await page.goto('/');
 	await expect(page.getByText('€ 2.327,46').first()).toBeVisible();
-	await expect(page.getByText('€ 2.442,41')).toHaveCount(0);
+	await expect(page.getByRole('paragraph').getByText('€ 2.442,41')).toHaveCount(0);
 });
 
 test('a client with invoices stays; one without can be removed', async ({ page }) => {

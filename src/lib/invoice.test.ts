@@ -115,6 +115,7 @@ const standing = (changes: Partial<InvoiceSummary> = {}): InvoiceSummary => ({
 	clientName: 'Bakkerij Jansen',
 	invoiceDate: '2026-03-01',
 	dueDate: '2026-03-15',
+	subtotal: 67_748,
 	total: 81_496,
 	paidOn: null,
 	paidAmount: 0,

@@ -1,6 +1,8 @@
-import { yearOf, type IsoDate } from './dates.ts';
+import type { IsoDate } from './dates.ts';
 import { invoiceState, type InvoiceState, type InvoiceSummary } from './invoice.ts';
+import { inPeriod, readPeriod, type ListPeriod } from './list-period.ts';
 import { formatMoney } from './money.ts';
+import { periodKey } from './vat-period.ts';
 
 /*
   The list of invoices can be narrowed down and put in another order. What was chosen is
@@ -18,8 +20,8 @@ export type ListQuery = {
 	show: Show;
 	/** What was typed to search for; empty for no search. */
 	q: string;
-	/** Only invoices dated in this year; null for all years. */
-	year: number | null;
+	/** Only invoices dated in this period; null for all periods. */
+	period: ListPeriod;
 	/** The column to sort by; null for the usual order: drafts first, then the newest. */
 	sort: SortKey | null;
 	direction: SortDirection;
@@ -47,11 +49,10 @@ const among = <T extends string>(values: readonly T[], value: string | null): T 
 /** Reads the choices from the address of the page; what cannot be read counts as not chosen. */
 export function readListQuery(params: URLSearchParams): ListQuery {
 	const sort = among(SORT_KEYS, params.get('sort'));
-	const year = params.get('year') ?? '';
 	return {
 		show: among(SHOWS, params.get('show')) ?? 'all',
 		q: (params.get('q') ?? '').trim().slice(0, 100),
-		year: /^\d{4}$/.test(year) ? Number(year) : null,
+		period: readPeriod(params),
 		sort,
 		direction: sort ? (among(['asc', 'desc'] as const, params.get('dir')) ?? FIRST[sort]) : 'asc'
 	};
@@ -63,7 +64,7 @@ export function listHref(query: ListQuery, change: Partial<ListQuery> = {}): str
 	const params = new URLSearchParams();
 	if (next.show !== 'all') params.set('show', next.show);
 	if (next.q !== '') params.set('q', next.q);
-	if (next.year !== null) params.set('year', String(next.year));
+	if (next.period) params.set('period', periodKey(next.period));
 	if (next.sort) {
 		params.set('sort', next.sort);
 		if (next.direction !== FIRST[next.sort]) params.set('dir', next.direction);
@@ -103,11 +104,6 @@ function matches(invoice: InvoiceSummary, q: string, locale: string): boolean {
 		.every((word) => text.includes(word));
 }
 
-/** The years in which there are invoices, the latest first. */
-export function yearsOf(invoices: readonly InvoiceSummary[]): number[] {
-	return [...new Set(invoices.map((invoice) => yearOf(invoice.invoiceDate)))].sort((a, b) => b - a);
-}
-
 /**
  * The invoices that fit the choices, in the order that was asked for. The invoices come in
  * their usual order, which stays the order among invoices that are equal in the column.
@@ -118,11 +114,11 @@ export function arrangeInvoices(
 	today: IsoDate,
 	locale: string
 ): InvoiceSummary[] {
-	const { show, q, year, sort, direction } = query;
+	const { show, q, period, sort, direction } = query;
 	const kept = invoices.filter(
 		(invoice) =>
 			(show === 'all' || STATES[show].includes(invoiceState(invoice, today))) &&
-			(year === null || yearOf(invoice.invoiceDate) === year) &&
+			inPeriod(invoice.invoiceDate, period) &&
 			(q === '' || matches(invoice, q, locale))
 	);
 	if (!sort) return kept;

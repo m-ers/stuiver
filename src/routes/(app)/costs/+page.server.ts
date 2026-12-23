@@ -1,5 +1,8 @@
-import { arrangeCosts, readCostListQuery, yearsOfCosts } from '#lib/cost-list.ts';
+import { arrangeCosts, readCostListQuery } from '#lib/cost-list.ts';
+import { baseOf } from '#lib/cost.ts';
+import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
+import { totalsOf, yearsOf } from '#lib/list-period.ts';
 import { listCosts } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import type { PageServerLoad } from './$types';
@@ -16,9 +19,10 @@ export const load: PageServerLoad = ({ url, locals }) => {
 	return {
 		done: done === 'added' || done === 'removed' ? done : null,
 		costs,
-		sum: costs.reduce((sum, cost) => sum + cost.total, 0),
+		totals: totalsOf(costs, (cost) => ({ net: baseOf(cost), total: cost.total })),
+		today: todayInTheNetherlands(),
 		query,
-		years: yearsOfCosts(all),
+		years: yearsOf(all.map((cost) => cost.date)),
 		total: all.length
 	};
 };
