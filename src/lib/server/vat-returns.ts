@@ -3,16 +3,20 @@ import type { VatPeriod, VatScheme } from '../company.ts';
 import type { IsoDate } from '../dates.ts';
 import { toPurchase } from '../cost.ts';
 import type { Cents } from '../money.ts';
+import { hasRules, rulesFor } from '../tax/rules/index.ts';
 import { vatReturn, type Sale, type VatReturn } from '../tax/vat-return.ts';
 import type { SaleVat } from '../tax/vat.ts';
 import {
+	combine,
 	invoiceVatDate,
+	isEmpty,
 	parsePeriod,
 	periodDates,
 	periodKey,
 	periodOf,
 	periodsBetween,
 	periodState,
+	sameFigures,
 	type Period,
 	type PeriodState
 } from '../vat-period.ts';
@@ -52,15 +56,47 @@ export type PurchaseDocument = {
 	vat: Cents;
 };
 
+/** A difference in an earlier, filed period that goes into another return. */
+export type Correction = { period: Period; total: number };
+
 export type PeriodReturn = Period & {
+	/** What goes, or went, on the return: corrections of earlier periods included. */
 	figures: VatReturn;
 	state: PeriodState;
-	filed: { on: IsoDate; figures: VatReturn } | null;
+	filed: {
+		on: IsoDate;
+		figures: VatReturn;
+		/** When a correction of this period was last filed separately. */
+		correctedOn: IsoDate | null;
+		/** How many separate corrections were recorded. */
+		separate: number;
+		/** A later return put something of this period right, so it stays filed. */
+		locked: boolean;
+	} | null;
+	/** The corrections of earlier periods that are part of `figures`. */
+	corrections: Correction[];
+	/** The same, box by box, per period. */
+	parts: Record<string, VatReturn>;
+	/**
+	 * For a filed period that was changed since and not put right yet: the difference, and
+	 * the return it goes into. `carriedTo` is null when it has to be corrected separately.
+	 */
+	outstanding: { total: number; carriedTo: Period | null; difference: VatReturn } | null;
+	/**
+	 * What a filed period should say by now, when that is not what was filed and it is not
+	 * left to a later return. These are the amounts for a separate correction.
+	 */
+	corrected: VatReturn | null;
 	sales: SaleDocument[];
 	purchases: PurchaseDocument[];
 	/** Invoices dated in the period that were not issued yet, so are not counted. */
 	drafts: number;
 };
+
+type Supplement = { on: IsoDate; difference: VatReturn };
+
+const total = (figures: VatReturn, parts: VatReturn[]) =>
+	parts.reduce((sum, part) => combine(sum, part), figures);
 
 /** Everything the returns are worked out from, read once. */
 function read(db: Database.Database) {
@@ -83,14 +119,28 @@ function read(db: Database.Database) {
 		}),
 		sales: vat.all(row.id) as (Sale & { vat: SaleVat })[]
 	}));
-	const drafts = db
-		.prepare("SELECT invoice_date FROM invoice WHERE status = 'draft'")
-		.pluck()
-		.all() as IsoDate[];
-	const returns = db.prepare('SELECT period, filed_on, figures FROM vat_return').all() as {
+	// A draft counts, once issued, in the period of the same date as any other invoice.
+	const drafts = (
+		db
+			.prepare(
+				`SELECT invoice_date, delivery_date, credit_for_id FROM invoice WHERE status = 'draft'`
+			)
+			.all() as Pick<SaleRow, 'invoice_date' | 'delivery_date' | 'credit_for_id'>[]
+	).map((row) =>
+		invoiceVatDate({
+			invoiceDate: row.invoice_date,
+			deliveryDate: row.delivery_date,
+			isCreditNote: row.credit_for_id !== null
+		})
+	);
+	const returns = db
+		.prepare('SELECT period, filed_on, figures, included, supplements FROM vat_return')
+		.all() as {
 		period: string;
 		filed_on: IsoDate;
 		figures: string;
+		included: string;
+		supplements: string;
 	}[];
 	const company = getCompany(db);
 	// The choice of period is for whoever files periodically. Otherwise quarters are used.
@@ -108,10 +158,15 @@ function read(db: Database.Database) {
 		invoices,
 		costs: listCosts(db).reverse(),
 		drafts,
-		filed: new Map(
+		records: new Map(
 			returns.map((row) => [
 				row.period,
-				{ on: row.filed_on, figures: JSON.parse(row.figures) as VatReturn }
+				{
+					on: row.filed_on,
+					figures: JSON.parse(row.figures) as VatReturn,
+					included: JSON.parse(row.included) as Record<string, VatReturn>,
+					supplements: JSON.parse(row.supplements) as Supplement[]
+				}
 			])
 		)
 	};
@@ -124,44 +179,149 @@ function read(db: Database.Database) {
 const isNeeded = (scheme: VatScheme, figures: VatReturn) =>
 	scheme === 'standard' || figures['5a'].vat !== 0 || figures['5b'].vat !== 0;
 
-function compose(data: ReturnType<typeof read>, period: Period, today: IsoDate): PeriodReturn {
+/** A period with what its own invoices and costs come to. */
+function own(data: ReturnType<typeof read>, period: Period) {
 	const { from, to } = periodDates(period);
 	const within = (date: IsoDate) => date >= from && date <= to;
 	const invoices = data.invoices.filter((invoice) => within(invoice.date));
 	const costs = data.costs.filter((cost) => within(cost.date));
-	const figures = vatReturn(
-		invoices.flatMap((invoice) => invoice.sales),
-		costs.map(toPurchase)
-	);
-	const filed = data.filed.get(periodKey(period)) ?? null;
 	return {
-		...period,
-		figures,
-		filed,
-		state: periodState(period, today, {
-			needed: isNeeded(data.scheme, figures),
-			figures,
-			filed: filed?.figures ?? null
-		}),
-		sales: invoices.map(({ row, sales }) => ({
-			id: row.id,
-			number: row.number,
-			date: row.invoice_date,
-			name: row.client,
-			base: sales.reduce((sum, sale) => sum + sale.base, 0),
-			vat: sales.reduce((sum, sale) => sum + sale.vatAmount, 0)
-		})),
-		purchases: costs
-			.filter((cost) => cost.vatAmount !== 0)
-			.map((cost) => ({
-				id: cost.id,
-				date: cost.date,
-				name: cost.supplier,
-				total: cost.total,
-				vat: cost.deductibleVat
-			})),
-		drafts: data.drafts.filter(within).length
+		period,
+		invoices,
+		costs,
+		drafts: data.drafts.filter(within).length,
+		figures: vatReturn(
+			invoices.flatMap((invoice) => invoice.sales),
+			costs.map(toPurchase)
+		)
 	};
+}
+
+/**
+ * All periods from the first invoice, cost or filed return up to now, the latest first,
+ * with the corrections put where they belong. `also` is a period to have in any case.
+ */
+function build(data: ReturnType<typeof read>, today: IsoDate, also?: Period): PeriodReturn[] {
+	const dates = [
+		...data.invoices.map((invoice) => invoice.date),
+		...data.costs.map((cost) => cost.date),
+		...[...data.records.keys()].map((key) => periodDates(parsePeriod(key)!).from),
+		today
+	].sort();
+	const periods = periodsBetween(dates[0]!, today, data.unitOf);
+	if (also && !periods.some((one) => periodKey(one) === periodKey(also))) periods.push(also);
+	// The oldest first: a correction goes into a later return.
+	periods.sort((a, b) => periodDates(a).from.localeCompare(periodDates(b).from));
+	const all = periods.map((period) => own(data, period));
+
+	const carried = new Map<string, Record<string, VatReturn>>();
+	const outstanding = new Map<string, NonNullable<PeriodReturn['outstanding']>>();
+	const locked = new Set<string>();
+	const corrected = new Map<string, VatReturn>();
+	// A correction can only go on a return after the last one that was filed.
+	const lastFiled = all.findLastIndex((one) => data.records.has(periodKey(one.period)));
+	for (const [index, one] of all.entries()) {
+		const key = periodKey(one.period);
+		const record = data.records.get(key);
+		if (!record) continue;
+		const later = [...data.records.values()].flatMap((other) => other.included[key] ?? []);
+		if (later.length > 0) locked.add(key);
+		// What this period should say by now: without what went into later returns.
+		const now = later.reduce(
+			(sum, part) => combine(sum, part, -1),
+			total(one.figures, Object.values(record.included))
+		);
+		const declared = total(
+			total(record.figures, Object.values(record.included)),
+			record.supplements.map((supplement) => supplement.difference)
+		);
+		const difference = combine(now, declared, -1);
+		if (isEmpty(difference)) continue;
+		const carriedBefore = later.reduce((sum, part) => sum + part.total, 0);
+		const { year } = one.period;
+		// The limit is taken over all that goes into one return, and over all that was
+		// carried for one period. Above it a separate correction is always allowed.
+		const fits = (next: (typeof all)[number]) => {
+			if (!hasRules(year)) return false;
+			const others = Object.values(carried.get(periodKey(next.period)) ?? {});
+			const together = others.reduce((sum, part) => sum + part.total, difference.total);
+			const limit = rulesFor(year).vatCorrectionLimit;
+			return [together, carriedBefore + difference.total].every(
+				(total) => Math.abs(total) * 100 <= limit
+			);
+		};
+		// Only who files every period has a next return for certain.
+		const candidate =
+			data.scheme === 'standard' ? all.find((_, i) => i > Math.max(index, lastFiled)) : undefined;
+		const next = candidate && fits(candidate) ? candidate : undefined;
+		if (!next) corrected.set(key, now);
+		if (next) {
+			const target = periodKey(next.period);
+			carried.set(target, { ...carried.get(target), [key]: difference });
+		}
+		outstanding.set(key, {
+			total: difference.total,
+			carriedTo: next?.period ?? null,
+			difference
+		});
+	}
+
+	return all.reverse().map(({ period, invoices, costs, drafts, figures }) => {
+		const key = periodKey(period);
+		const record = data.records.get(key) ?? null;
+		const parts = record ? record.included : (carried.get(key) ?? {});
+		// A filed period says what was declared for it, separate corrections included.
+		const onReturn = total(record ? record.figures : figures, [
+			...Object.values(parts),
+			...(record?.supplements.map((supplement) => supplement.difference) ?? [])
+		]);
+		const open = outstanding.get(key) ?? null;
+		return {
+			...period,
+			figures: onReturn,
+			corrections: Object.entries(parts).map(([from, part]) => ({
+				period: parsePeriod(from)!,
+				total: part.total
+			})),
+			parts,
+			outstanding: open,
+			corrected: corrected.get(key) ?? null,
+			filed: record && {
+				on: record.on,
+				figures: onReturn,
+				correctedOn: record.supplements.at(-1)?.on ?? null,
+				separate: record.supplements.length,
+				locked: locked.has(key)
+			},
+			state: record
+				? open
+					? 'changed'
+					: 'filed'
+				: periodState(period, today, {
+						needed: isNeeded(data.scheme, onReturn) || Object.keys(parts).length > 0,
+						figures: onReturn,
+						filed: null
+					}),
+			sales: invoices.map(({ row, sales }) => ({
+				id: row.id,
+				number: row.number,
+				date: row.invoice_date,
+				name: row.client,
+				base: sales.reduce((sum, sale) => sum + sale.base, 0),
+				vat: sales.reduce((sum, sale) => sum + sale.vatAmount, 0)
+			})),
+			purchases: costs
+				.filter((cost) => cost.vatAmount !== 0)
+				.map((cost) => ({
+					id: cost.id,
+					date: cost.date,
+					name: cost.supplier,
+					total: cost.total,
+					vat: cost.deductibleVat
+				})),
+			drafts
+		};
+	});
 }
 
 /** Null when the year of the period is divided in another way. */
@@ -171,39 +331,98 @@ export function getReturn(
 	today: IsoDate
 ): PeriodReturn | null {
 	const data = read(db);
-	return data.unitOf(period.year) === period.unit ? compose(data, period, today) : null;
+	if (data.unitOf(period.year) !== period.unit) return null;
+	return build(data, today, period).find((one) => periodKey(one) === periodKey(period))!;
 }
 
 /** The periods from the first invoice or cost up to now, the latest first. */
-export function listReturns(db: Database.Database, today: IsoDate): PeriodReturn[] {
-	const data = read(db);
-	const dates = [
-		...data.invoices.map((invoice) => invoice.date),
-		...data.costs.map((cost) => cost.date),
-		today
-	].sort();
-	return periodsBetween(dates[0]!, today, data.unitOf).map((period) =>
-		compose(data, period, today)
-	);
+export const listReturns = (db: Database.Database, today: IsoDate): PeriodReturn[] =>
+	build(read(db), today);
+
+/**
+ * What became of pressing a button on a period. `seen` is what the screen showed: when the
+ * figures are different by now, nothing is recorded.
+ */
+export type FileResult = 'ok' | 'stale' | 'no';
+
+/**
+ * Records that the return of a period was filed, with the figures that are on it. Only for
+ * a period that is over, and only once: what changes later is a correction.
+ */
+export function markFiled(
+	db: Database.Database,
+	period: Period,
+	today: IsoDate,
+	seen?: VatReturn
+): FileResult {
+	return db
+		.transaction((): FileResult => {
+			const current = getReturn(db, period, today);
+			if (!current || current.filed || today <= periodDates(period).to) return 'no';
+			if (seen && !sameFigures(seen, current.figures)) return 'stale';
+			db.prepare(
+				'INSERT INTO vat_return (period, filed_on, figures, included) VALUES (?, ?, ?, ?)'
+			).run(
+				periodKey(period),
+				today,
+				JSON.stringify(own(read(db), period).figures),
+				JSON.stringify(current.parts)
+			);
+			return 'ok';
+		})
+		.immediate();
 }
 
 /**
- * Records that the return of a period was filed, with the figures as they are now. Only
- * for a period that is over. Filing again, after a correction, replaces the record.
+ * Records that the difference of a filed period was corrected separately with the
+ * Belastingdienst. `seen` is the corrected return the screen showed.
  */
-export function markFiled(db: Database.Database, period: Period, today: IsoDate): boolean {
-	const current = getReturn(db, period, today);
-	if (!current || today <= periodDates(period).to) return false;
-	db.prepare(
-		`INSERT INTO vat_return (period, filed_on, figures) VALUES (?, ?, ?)
-		 ON CONFLICT (period) DO UPDATE SET filed_on = excluded.filed_on,
-			figures = excluded.figures`
-	).run(periodKey(period), today, JSON.stringify(current.figures));
-	return true;
+export function markCorrected(
+	db: Database.Database,
+	period: Period,
+	today: IsoDate,
+	seen?: VatReturn
+): FileResult {
+	return db
+		.transaction((): FileResult => {
+			const current = getReturn(db, period, today);
+			if (!current?.outstanding || !current.corrected) return 'no';
+			if (seen && !sameFigures(seen, current.corrected)) return 'stale';
+			db.prepare(
+				`UPDATE vat_return SET supplements = json_insert(supplements, '$[#]', json(?))
+				 WHERE period = ?`
+			).run(
+				JSON.stringify({ on: today, difference: current.outstanding.difference }),
+				periodKey(period)
+			);
+			return 'ok';
+		})
+		.immediate();
 }
 
+/**
+ * Takes back the last separate correction. What was declared before it stays. `seen` is
+ * how many the screen showed, so that pressing twice does not take back two.
+ */
+export function unmarkCorrected(db: Database.Database, period: Period, seen?: number): void {
+	db.prepare(
+		`UPDATE vat_return SET supplements = json_remove(supplements, '$[#-1]')
+		 WHERE period = ? AND json_array_length(supplements) = coalesce(?, json_array_length(supplements))`
+	).run(periodKey(period), seen ?? null);
+}
+
+/**
+ * Takes back the record of filing. Not when a later return corrected this period, and not
+ * while a separate correction is recorded, which would be lost with it.
+ */
 export function unmarkFiled(db: Database.Database, period: Period): void {
-	db.prepare('DELETE FROM vat_return WHERE period = ?').run(periodKey(period));
+	const used = db
+		.prepare('SELECT 1 FROM vat_return, json_each(vat_return.included) WHERE json_each.key = ?')
+		.get(periodKey(period));
+	if (!used)
+		db.prepare("DELETE FROM vat_return WHERE period = ? AND supplements = '[]'").run(
+			periodKey(period)
+		);
 }
 
 /** Whether the return of the period a date falls in was filed. */

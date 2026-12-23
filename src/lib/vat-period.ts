@@ -112,3 +112,23 @@ export function periodState(
 	if (today <= periodDates(period).to) return 'running';
 	return today <= periodDueDate(period) ? 'open' : 'late';
 }
+
+/** Adds the boxes of one return to those of another, or with -1 takes them off. */
+export function combine(a: VatReturn, b: VatReturn, sign: 1 | -1 = 1): VatReturn {
+	const sum = structuredClone(a);
+	for (const box of Object.keys(sum) as (keyof VatReturn)[]) {
+		const from = b[box];
+		if (typeof from === 'number') (sum[box] as number) += sign * from;
+		else {
+			const into = sum[box] as Record<string, number>;
+			for (const [column, amount] of Object.entries(from)) into[column]! += sign * amount;
+		}
+	}
+	return sum;
+}
+
+/** Whether there is nothing in any box. */
+export const isEmpty = (figures: VatReturn) =>
+	Object.values(figures).every((box) =>
+		typeof box === 'number' ? box === 0 : Object.values(box).every((amount) => amount === 0)
+	);

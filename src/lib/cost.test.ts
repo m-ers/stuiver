@@ -6,6 +6,7 @@ import {
 	receiptTypeOf,
 	toCostForm,
 	toPurchase,
+	schemeForEdit,
 	vatOf,
 	type CostDetails
 } from './cost.ts';
@@ -267,5 +268,30 @@ describe('the kind of file of a receipt', () => {
 		expect(receiptTypeOf(ascii('<svg xmlns='))).toBeNull();
 		expect(receiptTypeOf(ascii('RIFF????WAVEfmt '))).toBeNull();
 		expect(receiptTypeOf(new Uint8Array())).toBeNull();
+	});
+});
+
+describe('the scheme under which a cost is changed', () => {
+	const saved = (fields: Partial<CostDetails>): CostDetails => ({
+		date: '2026-05-01',
+		supplier: 'Figma',
+		description: '',
+		category: 'software',
+		total: 10_000,
+		vat: 'eu',
+		vatAmount: 2100,
+		deductibleVat: 0,
+		paidWith: 'business',
+		...fields
+	});
+
+	it('is the one it was saved under', () => {
+		expect(schemeForEdit(saved({}), 'standard')).toBe('kor');
+		expect(schemeForEdit(saved({ deductibleVat: 2100 }), 'kor')).toBe('standard');
+	});
+
+	it('is that of now for owed VAT on food and drink', () => {
+		expect(schemeForEdit(saved({ category: 'hospitality' }), 'kor')).toBe('kor');
+		expect(schemeForEdit(saved({ category: 'hospitality' }), 'standard')).toBe('standard');
 	});
 });

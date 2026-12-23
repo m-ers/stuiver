@@ -606,3 +606,19 @@ export function turnoverOfYear(db: Database.Database, year: number): Cents {
 		.pluck()
 		.get(`${year}-01-01`, `${year}-12-31`) as Cents;
 }
+
+/**
+ * Whether the turnover of a year was over an amount at any moment. A credit note can bring
+ * it back under the limit of the small-business scheme, but not bring the scheme back.
+ */
+export function turnoverPassed(db: Database.Database, year: number, limit: Cents): boolean {
+	const subtotals = db
+		.prepare(
+			`SELECT subtotal FROM invoice WHERE status = 'issued' AND invoice_date BETWEEN ? AND ?
+			 ORDER BY invoice_date, number_sequence`
+		)
+		.pluck()
+		.all(`${year}-01-01`, `${year}-12-31`) as Cents[];
+	let sum = 0;
+	return subtotals.some((subtotal) => (sum += subtotal) > limit);
+}
