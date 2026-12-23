@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { FileText, Pencil, Trash2 } from '@lucide/svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import Question from '#lib/components/Question.svelte';
 	import ReceiptView from '#lib/components/ReceiptView.svelte';
 	import { formatDate } from '#lib/dates.ts';
@@ -25,6 +26,10 @@
 	<h1>{cost.supplier}</h1>
 	<p class="muted">{formatDate(cost.date, t.locale)}</p>
 </header>
+
+{#if data.filed}
+	<Notice kind="warn"><p>{t.vat.filedWarning}</p></Notice>
+{/if}
 
 <div class="sheet">
 	<div class="tools">

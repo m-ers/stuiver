@@ -82,6 +82,9 @@
 {:else if data.done === 'stale' && data.draft}
 	<Notice kind="warn"><p>{t.invoices.changedBeforeIssue}</p></Notice>
 {/if}
+{#if data.filed}
+	<Notice kind="warn"><p>{t.vat.filedWarning}</p></Notice>
+{/if}
 {#if data.unprintable.length > 0}
 	<Notice kind="warn"><p>{t.invoices.unprintable(data.unprintable.join(' '))}</p></Notice>
 {/if}

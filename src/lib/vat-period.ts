@@ -1,0 +1,114 @@
+import type { VatPeriod } from './company.ts';
+import type { IsoDate } from './dates.ts';
+import { saleVatDate, type VatReturn } from './tax/vat-return.ts';
+
+/* A period of the VAT return: its name in an address, its days and where it stands. */
+
+/** `n` is the month (1 to 12) or the quarter (1 to 4); 1 for a year. */
+export type Period = { year: number; unit: VatPeriod; n: number };
+
+/** "2027-3" for a quarter, "2027-m11" for a month, "2027-y" for a year. */
+export const periodKey = ({ year, unit, n }: Period) =>
+	unit === 'quarter' ? `${year}-${n}` : unit === 'month' ? `${year}-m${n}` : `${year}-y`;
+
+/** Reads what `periodKey` writes. Null for anything else. */
+export function parsePeriod(text: string): Period | null {
+	const match = /^(\d{4})-(?:([1-4])|m([1-9]|1[0-2])|(y))$/.exec(text);
+	if (!match) return null;
+	const year = Number(match[1]);
+	if (match[2]) return { year, unit: 'quarter', n: Number(match[2]) };
+	if (match[3]) return { year, unit: 'month', n: Number(match[3]) };
+	return { year, unit: 'year', n: 1 };
+}
+
+const MONTHS: Record<VatPeriod, number> = { month: 1, quarter: 3, year: 12 };
+
+const iso = (year: number, month: number, day: number) =>
+	new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+
+/** The first and the last day of a period. */
+export function periodDates({ year, unit, n }: Period): { from: IsoDate; to: IsoDate } {
+	const last = n * MONTHS[unit];
+	// Day 0 of the next month is the last day of this one.
+	return { from: iso(year, last - MONTHS[unit] + 1, 1), to: iso(year, last + 1, 0) };
+}
+
+/**
+ * The last day for the return and the payment: the end of the month after a month or a
+ * quarter. A yearly return has to be in before 1 April.
+ */
+export function periodDueDate(period: Period): IsoDate {
+	if (period.unit === 'year') return `${period.year + 1}-03-31`;
+	return iso(period.year, period.n * MONTHS[period.unit] + 2, 0);
+}
+
+/** The period of this kind that a date falls in. */
+export function periodOf(date: IsoDate, unit: VatPeriod): Period {
+	const month = Number(date.slice(5, 7));
+	return { year: Number(date.slice(0, 4)), unit, n: Math.ceil(month / MONTHS[unit]) };
+}
+
+/**
+ * The date that decides the quarter of an invoice. A credit note counts on its own date:
+ * it carries the day of supply of the invoice it takes back, which must not pull it into
+ * the quarter of that invoice.
+ */
+export const invoiceVatDate = (invoice: {
+	invoiceDate: IsoDate;
+	deliveryDate: IsoDate;
+	isCreditNote: boolean;
+}): IsoDate =>
+	invoice.isCreditNote
+		? invoice.invoiceDate
+		: saleVatDate(invoice.invoiceDate, invoice.deliveryDate);
+
+/**
+ * Every period from the one of `first` up to the one of `today`, the latest first.
+ * `unitOf` says how a year is divided.
+ */
+export function periodsBetween(
+	first: IsoDate,
+	today: IsoDate,
+	unitOf: (year: number) => VatPeriod
+): Period[] {
+	const periods: Period[] = [];
+	const start = first < today ? first : today;
+	for (let year = Number(start.slice(0, 4)); year <= Number(today.slice(0, 4)); year++) {
+		const unit = unitOf(year);
+		for (let n = 1; n <= 12 / MONTHS[unit]; n++) {
+			const { from, to } = periodDates({ year, unit, n });
+			if (to >= start && from <= today) periods.unshift({ year, unit, n });
+		}
+	}
+	return periods;
+}
+
+/**
+ * Whether two returns put the same amounts in every box.
+ */
+export const sameFigures = (a: VatReturn, b: VatReturn) =>
+	(Object.keys(a) as (keyof VatReturn)[]).every(
+		(box) => JSON.stringify(a[box]) === JSON.stringify(b[box])
+	);
+
+/**
+ * Where a period stands.
+ * - running: not over yet.
+ * - open: over, to be filed before the due date.
+ * - late: past the due date and not marked as filed.
+ * - filed: marked as filed, and the figures are still the same.
+ * - changed: filed, but an invoice or cost of the period was changed since.
+ * - none: no return has to be filed.
+ */
+export type PeriodState = 'running' | 'open' | 'late' | 'filed' | 'changed' | 'none';
+
+export function periodState(
+	period: Period,
+	today: IsoDate,
+	options: { needed: boolean; figures: VatReturn; filed: VatReturn | null }
+): PeriodState {
+	if (options.filed) return sameFigures(options.filed, options.figures) ? 'filed' : 'changed';
+	if (!options.needed) return 'none';
+	if (today <= periodDates(period).to) return 'running';
+	return today <= periodDueDate(period) ? 'open' : 'late';
+}
