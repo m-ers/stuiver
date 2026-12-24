@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CostList from '#lib/components/CostList.svelte';
 	import InvoiceList from '#lib/components/InvoiceList.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { telHref } from '#lib/client.ts';
@@ -29,12 +30,16 @@
 	<title>{client.name} – Stuiver</title>
 </svelte:head>
 
-<a class="back" href="/clients">{t.clients.title}</a>
+<a class="back" href="/contacts">{t.clients.title}</a>
 <div class="page-head">
 	<h1>{client.name}</h1>
 	<div class="actions">
-		<a class="button quiet" href="/clients/{client.id}/edit">{t.clients.change}</a>
+		<a class="button quiet" href="/contacts/{client.id}/edit">{t.clients.change}</a>
+		{#if data.mergeable}
+			<a class="button quiet" href="/contacts/{client.id}/merge">{t.clients.merge.title}</a>
+		{/if}
 		<a class="button" href="/invoices/new?client={client.id}">{t.invoices.add}</a>
+		<a class="button" href="/costs/new?contact={client.id}">{t.costs.add}</a>
 	</div>
 </div>
 
@@ -44,7 +49,7 @@
 
 <dl class="facts">
 	<div class={{ late: data.owing.late > 0 }}>
-		<dt>{t.clients.open}</dt>
+		<dt>{t.clients.receive}</dt>
 		<dd class="figures">
 			{money(data.owing.open)}
 			{#if data.owing.late > 0}
@@ -52,9 +57,22 @@
 			{/if}
 		</dd>
 	</div>
+	<div class={{ late: data.payable.late > 0 }}>
+		<dt>{t.clients.pay}</dt>
+		<dd class="figures">
+			{money(data.payable.owed)}
+			{#if data.payable.late > 0}
+				<small>{t.clients.lateAmount(money(data.payable.late))}</small>
+			{/if}
+		</dd>
+	</div>
 	<div>
 		<dt>{t.clients.revenue(data.year)}</dt>
 		<dd class="figures">{money(data.revenue)}</dd>
+	</div>
+	<div>
+		<dt>{t.clients.costsOf(data.year)}</dt>
+		<dd class="figures">{money(data.costsThisYear)}</dd>
 	</div>
 	{#if data.daysToPay !== null}
 		<div>
@@ -79,18 +97,22 @@
 	</div>
 {/if}
 
-<section>
-	<div class="page-head">
+{#if data.invoices.length > 0}
+	<section>
 		<h2>{t.clients.invoices}</h2>
-	</div>
-	{#if data.invoices.length > 0}
 		<InvoiceList invoices={data.invoices} today={data.today} showClient={false} />
-	{:else}
-		<p class="muted">{t.clients.noInvoices}</p>
-	{/if}
-</section>
+	</section>
+{/if}
 
-{#if data.invoices.length === 0}
+{#if data.costs.length > 0 || data.drafts.length > 0}
+	<section>
+		<h2>{t.clients.costs}</h2>
+		<CostList costs={data.costs} drafts={data.drafts} today={data.today} showSupplier={false} />
+	</section>
+{/if}
+
+{#if data.invoices.length === 0 && data.costs.length === 0 && data.drafts.length === 0}
+	<p class="muted">{t.clients.nothingYet}</p>
 	<details class="remove">
 		<summary class="button danger">{t.clients.delete}</summary>
 		<form method="POST" action="?/delete">
@@ -128,6 +150,20 @@
 	}
 	.details {
 		overflow-wrap: anywhere;
+	}
+	/* On a phone the four buttons and the four figures stand two by two. */
+	@media (max-width: 599px) {
+		.actions,
+		.facts {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+		}
+		.actions {
+			width: 100%;
+		}
+		.actions .button {
+			padding: 0 8px;
+		}
 	}
 	section {
 		display: grid;

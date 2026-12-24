@@ -37,5 +37,6 @@
 	costId={data.id}
 	paidByBank={data.paidByBank}
 	receipt={data.receipt}
+	supplierWas={form?.supplierWas ?? data.values.supplier}
 	back="/costs/{data.id}"
 />

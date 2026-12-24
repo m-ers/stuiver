@@ -34,7 +34,7 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
   het was. Eén betaling mag over meerdere facturen verdeeld worden. Je kunt meerdere zakelijke
   rekeningen hebben, bijvoorbeeld een spaarrekening voor de btw: overboekingen daartussen
   tellen niet als omzet of kosten.
-- **Klanten** met wat er openstaat, de omzet van dit jaar en hoe snel ze betalen.
+- **Contacten**: klanten en leveranciers in één lijst, met wat je nog moet ontvangen en betalen.
 - **Jaaroverzicht**: winst-en-verliesrekening, balans en journaal. Omzet telt op de
   leverdatum, of op de factuurdatum als die niet is ingevuld.
 - **Eigen gegevens**: export per jaar, back-up en terugzetten.
@@ -84,7 +84,7 @@ getal onder `ports` en het getal in `ORIGIN`.
 
 1. Vul onder **Instellingen** bij **Bedrijfsgegevens**, **Btw** en **Betaalgegevens** je
    gegevens in. Een logo (PNG, JPG of SVG) zet je erbij onder **Factuuropmaak**.
-2. Voeg een klant toe en maak je eerste factuur.
+2. Voeg een contact toe en maak je eerste factuur.
 3. Maak een foto van een bon bij **Kosten**.
 4. Lees bij **Bank** een bestand van je bank in en vul per rekening het beginsaldo in. Bij een
    onbekende rekening vraagt Stuiver eerst of die zakelijk is. Lees geen privérekening in.

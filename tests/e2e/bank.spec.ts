@@ -58,7 +58,7 @@ test('a new installation with a client and an invoice', async ({ page }) => {
 	await page.getByLabel('IBAN').fill('NL91ABNA0417164300');
 	await save(page);
 
-	await page.goto('/clients/new');
+	await page.goto('/contacts/new');
 	await page.getByLabel('Naam', { exact: true }).fill('Bakkerij Jansen');
 	await page.getByLabel('Straat en huisnummer').fill('Straat 2');
 	await page.getByLabel('Postcode').fill('1234 AB');

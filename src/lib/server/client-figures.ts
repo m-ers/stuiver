@@ -1,7 +1,27 @@
 import type Database from 'better-sqlite3';
-import { daysBetween, type IsoDate } from '../dates.ts';
+import { burdenOf, type Cost } from '../cost.ts';
+import { daysBetween, yearOf, type IsoDate } from '../dates.ts';
 import { invoiceState, openAmount, type InvoiceSummary } from '../invoice.ts';
 import type { Cents } from '../money.ts';
+
+/** The costs of each supplier. */
+export function costsByContact(costs: readonly Cost[]): Map<number, Cost[]> {
+	const all = new Map<number, Cost[]>();
+	for (const cost of costs) {
+		if (cost.contactId === undefined) continue;
+		const own = all.get(cost.contactId);
+		if (own) own.push(cost);
+		else all.set(cost.contactId, [cost]);
+	}
+	return all;
+}
+
+/**
+ * What a year's costs came to for the business, by their date: without the VAT that is
+ * deducted, as turnover is counted without the VAT that is charged.
+ */
+export const costsOfYear = (costs: readonly Cost[], year: number): Cents =>
+	costs.filter((cost) => yearOf(cost.date) === year).reduce((sum, cost) => sum + burdenOf(cost), 0);
 
 /** What a client still has to pay, and the part of it that is late. */
 export type Owing = { open: Cents; late: Cents };

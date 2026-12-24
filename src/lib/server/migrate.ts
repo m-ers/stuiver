@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { nameKey } from '../plain-text.ts';
 
 export type Migration = { version: number; name: string; sql: string };
 
@@ -8,6 +9,9 @@ export type Migration = { version: number; name: string; sql: string };
  * accidental downgrade can never damage the bookkeeping.
  */
 export function migrate(db: Database.Database, migrations: Migration[]): number {
+	// For migrations that match names: SQLite cannot set accents aside by itself.
+	db.function('name_key', { deterministic: true }, (name) => nameKey(String(name)));
+
 	db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		name TEXT NOT NULL,

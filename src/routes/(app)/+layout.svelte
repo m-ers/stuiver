@@ -38,7 +38,7 @@
 			wideOnly: true
 		},
 		{
-			href: '/clients',
+			href: '/contacts',
 			label: t.menu.clients,
 			icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5'
 		},

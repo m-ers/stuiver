@@ -1,5 +1,11 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { emptyCostForm, knownInvoices, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
+import {
+	emptyCostForm,
+	knownInvoices,
+	MAX_RECEIPT_BYTES,
+	readCostForm,
+	supplierKept
+} from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
@@ -48,24 +54,26 @@ export const actions: Actions = {
 			redirect(303, '/costs?done=removed');
 		}
 		const { values, errors, cost } = readCostForm(form, (date) => vatSchemeOn(db, date), t);
+		const supplierWas = String(form.get('supplierWas') ?? '');
+		const kept = supplierKept(form);
 		const receipt = await readReceipt(form.get('receipt'));
 		if (receipt === 'too-large') {
 			errors.receipt = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);
 		} else if (receipt === 'wrong-type') {
 			errors.receipt = t.costs.invalid.receiptWrongType;
 		}
-		if (typeof receipt === 'string') return fail(400, { values, errors });
+		if (typeof receipt === 'string') return fail(400, { values, errors, supplierWas });
 		const change = receipt ?? (form.get('removeReceipt') === '1' ? 'remove' : 'keep');
 		if (form.has('draft')) {
 			const hasReceipt = change === 'keep' ? draft.receipt !== null : change !== 'remove';
 			if (isEmptyDraft(values, hasReceipt)) {
-				return fail(400, { values, errors: { supplier: t.costs.draftEmpty } });
+				return fail(400, { values, errors: { supplier: t.costs.draftEmpty }, supplierWas });
 			}
-			saveDraft(db, draft.id, values, change);
+			saveDraft(db, draft.id, values, change, { kept });
 			redirect(303, '/costs?done=draft');
 		}
-		if (!cost) return fail(400, { values, errors });
-		if (completeDraft(db, draft.id, cost, change) === null) error(404);
+		if (!cost) return fail(400, { values, errors, supplierWas });
+		if (completeDraft(db, draft.id, cost, change, kept) === null) error(404);
 		redirect(303, '/costs?done=added');
 	}
 };

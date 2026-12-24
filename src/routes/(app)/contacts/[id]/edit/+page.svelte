@@ -13,14 +13,20 @@
 </script>
 
 <svelte:head>
-	<title>{t.clients.add} – Stuiver</title>
+	<title>{t.clients.edit} – Stuiver</title>
 </svelte:head>
 
-<a class="back" href="/clients">{t.clients.title}</a>
-<h1>{t.clients.add}</h1>
+<a class="back" href="/contacts/{data.id}">{data.name}</a>
+<h1>{t.clients.edit}</h1>
 
 {#if hasErrors}
 	<Notice kind="serious"><p>{t.clients.checkFields}</p></Notice>
 {/if}
 
 <ClientForm {values} {errors} defaultPaymentTermDays={data.defaultPaymentTermDays} />
+
+<style>
+	.back {
+		overflow-wrap: anywhere;
+	}
+</style>
