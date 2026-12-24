@@ -9,3 +9,4 @@ playwright-report
 tests
 *.md
 !README.md
+docs

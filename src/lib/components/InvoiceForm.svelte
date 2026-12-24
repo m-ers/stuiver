@@ -11,6 +11,7 @@
 		emptyLine,
 		MAX_LINES,
 		totalsOf,
+		vatChoices,
 		type InvoiceFormContext,
 		type InvoiceFormErrors,
 		type InvoiceFormValues,
@@ -23,6 +24,7 @@
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
 	import { showOutcome } from '#lib/show-outcome.ts';
 	import { isSaleVat, vatRateOf } from '#lib/tax/vat.ts';
+	import { schemeOn } from '#lib/vat-scheme.ts';
 	import Field from './Field.svelte';
 	import Notice from './Notice.svelte';
 
@@ -45,6 +47,7 @@
 	type Line = LineValues & { key: number; errors: LineErrors };
 	const start = () => ({
 		invoiceDate: values.invoiceDate,
+		deliveryDate: values.deliveryDate,
 		lines: values.lines.map((line, index): Line => ({
 			...line,
 			key: index,
@@ -53,13 +56,23 @@
 	});
 	let lines = $state(start().lines);
 	let invoiceDate = $state(start().invoiceDate);
+	let deliveryDate = $state(start().deliveryDate);
 	let nextKey = lines.length;
 	let busy = $state(false);
 	/** The form was sent but no answer came back. */
 	let notSent = $state(false);
 	let listElement: HTMLOListElement | undefined = $state();
 
-	const defaultVat = $derived(context.allowedVat[0]!);
+	/** The kinds of VAT on offer: those of the scheme on the day of supply, as typed. */
+	const allowedVat = $derived.by(() => {
+		const supplied = [deliveryDate, invoiceDate].find(isIsoDate);
+		return context.schemes && supplied
+			? vatChoices(schemeOn(context.schemes, supplied))
+			: context.allowedVat;
+	});
+	const defaultVat = $derived(allowedVat[0]!);
+	/** What a line shows and sends. What was chosen is kept for when the date changes back. */
+	const shownVat = (kind: string) => allowedVat.find((one) => one === kind) ?? defaultVat;
 	if (lines.length === 0) addLine(false);
 
 	function addLine(focus = true) {
@@ -150,10 +163,11 @@
 	function itemOf(line: LineValues): LineItem | null {
 		const quantity = parseQuantity(line.quantity);
 		const unitPrice = parseMoney(line.unitPrice);
-		if (quantity === null || unitPrice === null || !isSaleVat(line.vat)) return null;
+		const vat = shownVat(line.vat);
+		if (quantity === null || unitPrice === null || !isSaleVat(vat)) return null;
 		// Beyond this the sum is no longer exact; the server refuses such a line anyway.
 		if (!Number.isSafeInteger(quantity * unitPrice)) return null;
-		return { description: line.description, quantity, unitPrice, vat: line.vat };
+		return { description: line.description, quantity, unitPrice, vat };
 	}
 	const money = (cents: number) => formatMoney(cents, t.locale);
 	const amountText = (line: LineValues) => {
@@ -223,7 +237,8 @@
 			<DateField
 				label={t.invoices.deliveryDate}
 				name="deliveryDate"
-				value={values.deliveryDate}
+				value={deliveryDate}
+				onchange={(value) => (deliveryDate = value)}
 				error={errors.deliveryDate}
 				note={t.optional}
 			/>
@@ -241,7 +256,7 @@
 	<section class="group lines" aria-labelledby="{id}-lines">
 		<div>
 			<h2 id="{id}-lines">{t.invoices.lines}</h2>
-			{#if context.allowedVat.length > 1}<p class="muted">{t.invoices.pricesExVat}</p>{/if}
+			{#if allowedVat.length > 1}<p class="muted">{t.invoices.pricesExVat}</p>{/if}
 		</div>
 		{#if errors.lines}<p class="error" id="{id}-lines-error">{errors.lines}</p>{/if}
 
@@ -250,7 +265,7 @@
 				{const n = $derived(index + 1)}
 				{const field = $derived(`${id}-${line.key}`)}
 				<li
-					class={{ 'with-vat': context.allowedVat.length > 1, dragged: dragged === line.key }}
+					class={{ 'with-vat': allowedVat.length > 1, dragged: dragged === line.key }}
 					aria-label={t.invoices.line(n)}
 				>
 					{#if lines.length > 1}
@@ -314,17 +329,21 @@
 							<p class="error" id="{field}-price-error">{line.errors.unitPrice}</p>
 						{/if}
 					</div>
-					{#if context.allowedVat.length > 1}
+					{#if allowedVat.length > 1}
 						<div class="field vat">
 							<label for="{field}-vat">{t.invoices.vat}</label>
-							<select id="{field}-vat" name="vat" bind:value={line.vat}>
-								{#each context.allowedVat as kind (kind)}
+							<select
+								id="{field}-vat"
+								name="vat"
+								bind:value={() => shownVat(line.vat), (kind) => (line.vat = kind)}
+							>
+								{#each allowedVat as kind (kind)}
 									<option value={kind}>{vatLabel(kind)}</option>
 								{/each}
 							</select>
 						</div>
 					{:else}
-						<input type="hidden" name="vat" value={line.vat} />
+						<input type="hidden" name="vat" value={shownVat(line.vat)} />
 					{/if}
 					<p class="amount">
 						<span class="label">{t.invoices.amount}</span>

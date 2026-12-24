@@ -169,3 +169,97 @@ test('on a phone the menu fits and the settings stand at the top', async ({ page
 	await page.getByRole('link', { name: 'Instellingen' }).click();
 	await expect(page.getByRole('heading', { name: 'Instellingen' })).toBeVisible();
 });
+
+async function invoice(page: Page, price: string) {
+	await page.goto('/invoices/new');
+	await page.getByLabel('Klant').click();
+	await page.getByRole('option', { name: 'Bakkerij Jansen' }).click();
+	await page.getByLabel('Factuurdatum').fill('25-03-2026');
+	await page.getByLabel('Omschrijving').fill('Werk');
+	await page.getByLabel('Prijs').fill(price);
+	await save(page);
+	await button(page, 'Factuur aanmaken').click();
+	await expect(page.getByText(/is aangemaakt/)).toBeVisible();
+}
+
+const wider = (page: Page) =>
+	page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('one transfer is divided over two invoices, on a phone', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await signIn(page);
+	await invoice(page, '1000');
+	await invoice(page, '1000');
+	await page.goto('/bank');
+	const transfer: Entry = { ref: '6', amount: '2420.00', way: 'CRDT', name: 'Bakkerij Jansen' };
+	await read(page, camt([transfer]));
+	await expect(page.getByText('Past bij facturen 2026-0002 en 2026-0003')).toBeVisible();
+	await line(page, '2\\.420,00').click();
+
+	// All of it on one invoice is asked first.
+	await page.getByRole('link', { name: 'Anders verdelen' }).click();
+	const first = page.getByRole('checkbox', { name: /2026-0002/ });
+	const second = page.getByRole('checkbox', { name: /2026-0003/ });
+	await expect(first).toBeChecked();
+	await second.uncheck();
+	await expect(page.getByText(/Nog te verdelen: €\s1\.210,00/)).toBeVisible();
+	await page.getByLabel('Bedrag voor factuur 2026-0002').fill('2420');
+	await button(page, 'Vastleggen').click();
+	const question = page.getByRole('dialog');
+	await expect(question).toContainText(/Op factuur 2026-0002 staat €\s1\.210,00 open/);
+	expect(await wider(page)).toBe(0);
+	await question.getByRole('button', { name: 'Annuleren' }).click();
+	await expect(question).toHaveCount(0);
+
+	await page.getByLabel('Bedrag voor factuur 2026-0002').fill('1210');
+	await second.check();
+	await expect(page.getByLabel('Bedrag voor factuur 2026-0003')).toHaveValue('1210,00');
+	await expect(page.getByText(/Nog te verdelen: €\s0,00/)).toBeVisible();
+	expect(await wider(page)).toBe(0);
+	await button(page, 'Vastleggen').click();
+	await expect(page.getByText('De regel is verwerkt.')).toBeVisible();
+
+	await page.getByRole('link', { name: 'Bekijken' }).click();
+	await expect(page.getByRole('link', { name: /factuur 2026-0003/ })).toBeVisible();
+	await button(page, 'Ongedaan maken').click();
+	await expect(question).toContainText('De betalingen bij de facturen worden ook verwijderd.');
+	await question.getByRole('button', { name: 'Ja, ongedaan maken' }).click();
+
+	// The suggestion does the same in one press.
+	await line(page, '2\\.420,00').click();
+	expect(await wider(page)).toBe(0);
+	await button(page, 'Zo vastleggen').click();
+	await expect(page.getByText('De regel is verwerkt.')).toBeVisible();
+	await page.goto('/invoices');
+	await expect(line(page, '2026-0002')).toContainText('Betaald');
+	await expect(line(page, '2026-0003')).toContainText('Betaald');
+});
+
+test('more than is open is booked on one invoice only after a yes', async ({ page }) => {
+	await signIn(page);
+	await invoice(page, '100');
+	await page.goto('/bank');
+	await read(page, camt([{ ref: '7', amount: '150.00', way: 'CRDT', name: 'Jansen' }]));
+	await line(page, '150,00').click();
+	await button(page, 'Betaling vastleggen').click();
+	const question = page.getByRole('dialog');
+	await expect(question).toContainText(/Dan moet u €\s29,00 terugbetalen/);
+	await question.getByRole('button', { name: 'Toch vastleggen' }).click();
+	await expect(page.getByText('De regel is verwerkt.')).toBeVisible();
+});
+
+test('the owner moves to another account', async ({ page }) => {
+	await signIn(page, '/bank');
+	const next = camt([{ ref: '8', amount: '1.00', way: 'CRDT', name: 'Nieuw' }], {
+		iban: 'NL20INGB0001234567'
+	});
+	await read(page, next);
+	await expect(page.getByText('Bent u van rekening gewisseld?')).toBeVisible();
+	await page.getByRole('link', { name: 'IBAN wijzigen' }).click();
+	await page.getByLabel('IBAN').fill('NL20INGB0001234567');
+	await save(page);
+	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
+	await page.goto('/bank');
+	await read(page, next);
+	await expect(page.getByText('1 regel ingelezen.')).toBeVisible();
+});

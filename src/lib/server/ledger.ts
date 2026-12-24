@@ -45,7 +45,9 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 	for (const row of db
 		.prepare(
 			`SELECT p.invoice_id, p.id, COALESCE(l.booked_on, p.paid_on) AS paidOn, p.amount
-			 FROM payment p LEFT JOIN bank_line l ON l.payment_id = p.id
+			 FROM payment p
+			 LEFT JOIN bank_payment b ON b.payment_id = p.id
+			 LEFT JOIN bank_line l ON l.id = b.line_id
 			 ORDER BY paidOn, p.id`
 		)
 		.all() as PaymentRow[]) {

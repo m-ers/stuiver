@@ -1,9 +1,9 @@
 import { error, redirect } from '@sveltejs/kit';
-import { baseOf, burdenOf, isOwedHere, type Cost } from '#lib/cost.ts';
+import { baseOf, burdenOf, isOwedHere, type Cost, hasDouble } from '#lib/cost.ts';
 import { todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { depreciationSchedule, depreciationToDate } from '#lib/depreciation.ts';
 import { bankLineOfCost } from '#lib/server/bank.ts';
-import { getCost, deleteCost } from '#lib/server/costs.ts';
+import { getCost, deleteCost, listCosts } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
 import { rulesFor } from '#lib/tax/rules/index.ts';
@@ -44,6 +44,7 @@ export const load: PageServerLoad = ({ params }) => {
 		owedHere: isOwedHere(cost.vat),
 		depreciation: depreciationOf(cost),
 		filed: isFiled(getDb(), cost.date),
+		double: hasDouble(cost, listCosts(getDb())),
 		bank: bankLineOfCost(getDb(), cost.id)
 	};
 };

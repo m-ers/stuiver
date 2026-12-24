@@ -1,5 +1,5 @@
 import { todayInTheNetherlands, yearOf } from '#lib/dates.ts';
-import { getCompany } from '#lib/server/company.ts';
+import { vatSchemeOn } from '#lib/server/company.ts';
 import { getDb } from '#lib/server/db.ts';
 import { turnoverOfYear, turnoverPassed } from '#lib/server/invoices.ts';
 import { listReturns } from '#lib/server/vat-returns.ts';
@@ -18,7 +18,7 @@ export const load: PageServerLoad = () => {
 	const db = getDb();
 	const today = todayInTheNetherlands();
 	const year = yearOf(today);
-	const kor = getCompany(db).vatScheme === 'kor' && hasRules(year);
+	const kor = vatSchemeOn(db, today) === 'kor' && hasRules(year);
 	return {
 		periods: listReturns(db, today).map((period) => ({
 			key: periodKey(period),

@@ -4,7 +4,7 @@ import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { formatAmountInput, formatMoney } from '#lib/money.ts';
 import { decideNewCost, getBankLine, type BankLine } from '#lib/server/bank.ts';
-import { getCompany } from '#lib/server/company.ts';
+import { vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { listCosts, listSuppliers, readReceipt } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
@@ -35,7 +35,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 	return {
 		id: line.id,
 		values,
-		scheme: getCompany(db).vatScheme,
+		schemes: vatSchemes(db),
 		suppliers: listSuppliers(db),
 		today
 	};
@@ -49,7 +49,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		// It is on the business account: that is what the line says.
 		form.set('paidWith', 'business');
-		const { values, errors, cost } = readCostForm(form, getCompany(db).vatScheme, t);
+		const { values, errors, cost } = readCostForm(form, (date) => vatSchemeOn(db, date), t);
 		const receipt = await readReceipt(form.get('receipt'));
 		if (receipt === 'too-large') {
 			errors.receipt = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);

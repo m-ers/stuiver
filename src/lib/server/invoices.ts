@@ -20,7 +20,7 @@ import type { Cents } from '../money.ts';
 import { hasRules } from '../tax/rules/index.ts';
 import { SALE_VAT_KINDS, type InvoiceTotals, type SaleVat, type VatGroup } from '../tax/vat.ts';
 import { getClient } from './clients.ts';
-import { getCompany } from './company.ts';
+import { getCompany, vatSchemeOn } from './company.ts';
 
 type InvoiceRow = {
 	id: number;
@@ -86,18 +86,18 @@ type Parts = Pick<Invoice, 'seller' | 'buyer' | 'lines' | 'dueDate' | 'totals'>;
  * the day to pay by and the amounts.
  *
  * The kinds of VAT on the lines belong to a VAT scheme. A draft follows the scheme of the
- * business as it is now. An issued invoice keeps the scheme it was issued under, and a
+ * business on its day of supply. An issued invoice keeps the scheme it was issued under, and a
  * credit note that of the invoice it corrects, whatever the business changed to since.
  * A credit note is also added up with the VAT rates of the year of that invoice.
  */
 function compose(
 	db: Database.Database,
-	input: Pick<DraftInput, 'clientId' | 'invoiceDate' | 'lines'>,
+	input: Pick<DraftInput, 'clientId' | 'invoiceDate' | 'deliveryDate' | 'lines'>,
 	creditFor: Invoice['creditFor'],
 	issuedUnder?: VatScheme
 ): Parts {
 	const company = getCompany(db);
-	const vatScheme = creditFor?.vatScheme ?? issuedUnder ?? company.vatScheme;
+	const vatScheme = creditFor?.vatScheme ?? issuedUnder ?? vatSchemeOn(db, input.deliveryDate);
 	const seller = { ...company, vatScheme };
 	const { id: _id, ...buyer } = getClient(db, input.clientId)!;
 	const lines = creditFor
@@ -181,6 +181,7 @@ function toInvoice(db: Database.Database, row: InvoiceRow): Invoice {
 	const input = {
 		clientId: row.client_id,
 		invoiceDate: row.invoice_date,
+		deliveryDate: row.delivery_date,
 		lines: readLines(db, row.id)
 	};
 	return { ...shared, ...compose(db, input, creditFor) };
@@ -516,7 +517,7 @@ export type CopyResult =
 /**
  * Starts a new draft with the client and the lines of an invoice. It is a new invoice:
  * dated today, with the VAT rates of this year, and with lines that fit the VAT scheme of
- * the business as it is now. The reference and the note belonged to the old one and stay
+ * the business today. The reference and the note belonged to the old one and stay
  * behind. A credit note is not copied.
  */
 export function copyInvoice(db: Database.Database, id: number, today: IsoDate): CopyResult {
@@ -525,7 +526,7 @@ export function copyInvoice(db: Database.Database, id: number, today: IsoDate): 
 		if (!invoice) return { ok: false, reason: 'not-found' };
 		if (invoice.creditFor) return { ok: false, reason: 'is-credit-note' };
 		if (!hasRules(yearOf(today))) return { ok: false, reason: 'year-unknown' };
-		const { vatScheme } = getCompany(db);
+		const vatScheme = vatSchemeOn(db, today);
 		const copyId = createDraft(db, {
 			clientId: invoice.clientId,
 			invoiceDate: today,

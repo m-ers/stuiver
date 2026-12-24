@@ -28,6 +28,9 @@
 	<p class="muted">{formatDate(cost.date, t.locale)}</p>
 </header>
 
+{#if data.double}
+	<Notice kind="warn"><p>{t.costs.possibleDouble}</p></Notice>
+{/if}
 {#if data.filed}
 	<Notice kind="warn"><p>{t.vat.filedWarning}</p></Notice>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '#lib/dates.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatIban } from '#lib/validation.ts';
@@ -61,7 +62,17 @@
 				</div>{/if}
 			<div>
 				<dt>{t.settings.vatScheme}</dt>
-				<dd>{t.vatSchemes[company.vatScheme].label}</dd>
+				<dd>
+					<span>{t.vatSchemes[company.vatScheme].label}</span>
+					{#each data.planned as change (change.since)}
+						<span class="muted">
+							{t.settings.vatSchemeFrom(
+								formatDate(change.since, t.locale),
+								t.vatSchemes[change.scheme].label
+							)}
+						</span>
+					{/each}
+				</dd>
 			</div>
 			{#if company.vatId}<div>
 					<dt>{t.settings.vatId}</dt>

@@ -15,23 +15,29 @@ import {
 import { parseInvoiceNumber } from '../invoice-number.ts';
 import { hasRules, RULE_YEARS } from '../tax/rules/index.ts';
 import { SALE_VAT_KINDS, type SaleVat } from '../tax/vat.ts';
+import { schemeOn } from '../vat-scheme.ts';
 import { getClient, listClients } from './clients.ts';
-import { getCompany } from './company.ts';
+import { vatSchemes } from './company.ts';
 import { invoicePdf } from './invoice-files.ts';
 import { createDraft, getInvoice, updateInvoice } from './invoices.ts';
 import { parseId } from './params.ts';
 
 /**
  * The kinds of VAT the lines of an invoice may have: those of the VAT scheme of the
- * business. A credit note has those of the invoice it corrects, and an issued invoice
+ * business on the day of supply. A credit note has those of the invoice it corrects, and an issued invoice
  * those of the scheme it was issued under.
  */
-export function allowedVatFor(db: Database.Database, invoice?: Invoice): SaleVat[] {
+export function allowedVatFor(
+	db: Database.Database,
+	invoice: Invoice | undefined,
+	supplyDate: IsoDate
+): SaleVat[] {
 	if (invoice?.creditFor) {
 		const kinds = new Set(invoice.creditFor.vat.map((group) => group.kind));
 		return SALE_VAT_KINDS.filter((kind) => kinds.has(kind));
 	}
-	const scheme = invoice?.status === 'issued' ? invoice.seller.vatScheme : getCompany(db).vatScheme;
+	const scheme =
+		invoice?.status === 'issued' ? invoice.seller.vatScheme : schemeOn(vatSchemes(db), supplyDate);
 	return [...vatChoices(scheme)];
 }
 
@@ -44,7 +50,8 @@ export function invoiceFormContext(
 	const year = yearOf(invoice?.creditFor?.invoiceDate ?? today);
 	return {
 		clients: listClients(db).map(({ id, name }) => ({ id, name })),
-		allowedVat: allowedVatFor(db, invoice),
+		allowedVat: allowedVatFor(db, invoice, invoice?.deliveryDate ?? today),
+		schemes: invoice?.creditFor || invoice?.status === 'issued' ? null : vatSchemes(db),
 		rulesYear: hasRules(year) ? year : RULE_YEARS.at(-1)!,
 		isCreditNote: Boolean(invoice?.creditFor),
 		issued: invoice?.number
@@ -152,7 +159,7 @@ export async function saveInvoiceForm(
 ): Promise<SavedForm> {
 	const { values, errors, draft } = readInvoiceForm(
 		form,
-		allowedVatFor(db, existing),
+		(supplyDate) => allowedVatFor(db, existing, supplyDate),
 		t,
 		existing?.creditFor?.invoiceDate
 	);

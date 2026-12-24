@@ -3,8 +3,9 @@ import { readStatement } from '#lib/bank/read.ts';
 import { MAX_FILE_BYTES, StatementError } from '#lib/bank/statement.ts';
 import { texts } from '#lib/i18n/index.ts';
 import {
-	bankIban,
+	bankIbans,
 	candidates,
+	currentIban,
 	getOpening,
 	importStatements,
 	listBankLines,
@@ -32,11 +33,13 @@ export const load: PageServerLoad = ({ url }) => {
 	const lines = (show === 'open' ? open : all.filter((line) => line.kind !== null)).map((line) => {
 		if (!from) return { ...line, hint: null };
 		const found = suggest(line, from);
-		const hint = found.invoices[0]
-			? { invoice: found.invoices[0].number }
-			: found.costs[0]
-				? { cost: found.costs[0].supplier }
-				: null;
+		const hint = found.combination
+			? { invoices: found.combination.map((one) => one.number) }
+			: found.invoices[0]
+				? { invoice: found.invoices[0].number }
+				: found.costs[0]
+					? { cost: found.costs[0].supplier }
+					: null;
 		return { ...line, hint };
 	});
 
@@ -45,7 +48,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const statement = statementBalance(db);
 	const done = url.searchParams.get('done');
 	const number = (name: string) => Math.max(0, Number(url.searchParams.get(name)) || 0);
-	const iban = bankIban(db);
+	const accounts = bankIbans(db);
 	const own = getCompany(db).iban.replace(/ /g, '').toUpperCase();
 
 	return {
@@ -64,14 +67,16 @@ export const load: PageServerLoad = ({ url }) => {
 		done: done === 'saved' || done === 'imported' || done === 'undone' ? done : null,
 		line: parseId(url.searchParams.get('line')),
 		result: { added: number('added'), known: number('known'), other: number('other') },
-		otherIban: iban && own && iban !== own ? iban : null
+		// Which account a file is of only needs saying once there is more than one.
+		severalAccounts: accounts.length > 1,
+		otherIban: own && !accounts.includes(own) ? currentIban(db) : null
 	};
 };
 
 export const actions: Actions = {
 	import: async ({ request, locals }) => {
 		const t = texts(locals.language);
-		const refuse = (message: string) => fail(400, { error: message });
+		const refuse = (message: string) => fail(400, { error: message, changeIban: false });
 		const given = (await request.formData())
 			.getAll('file')
 			.filter((file): file is File => file instanceof File && file.size > 0);
@@ -92,7 +97,12 @@ export const actions: Actions = {
 			}
 		}
 		const result = importStatements(getDb(), files);
-		if (!result.ok) return refuse(t.bank.invalid[result.reason]);
+		if (!result.ok) {
+			return fail(400, {
+				error: t.bank.invalid[result.reason],
+				changeIban: result.reason === 'other-account'
+			});
+		}
 		redirect(
 			303,
 			`/bank?done=imported&added=${result.added}&known=${result.known}&other=${result.otherAccount}`

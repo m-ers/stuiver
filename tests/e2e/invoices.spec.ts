@@ -88,6 +88,15 @@ async function change(page: Page) {
 	await page.waitForURL(/\/edit$/);
 }
 
+/** A day as it is typed, "23-12-2026", `days` from today in the Netherlands. */
+const day = (days = 0) =>
+	new Intl.DateTimeFormat('nl-NL', {
+		timeZone: 'Europe/Amsterdam',
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric'
+	}).format(Date.now() + days * 86_400_000);
+
 test('a new installation: account and business details', async ({ page }) => {
 	await page.goto('/');
 	await page.getByLabel('Naam', { exact: true }).fill('Sam');
@@ -644,10 +653,16 @@ test('a client with invoices stays; one without can be removed', async ({ page }
 test('in the small-business scheme an invoice shows no VAT and says why', async ({ page }) => {
 	await signIn(page, '/settings/company');
 	await page.getByRole('radio', { name: /^Kleineondernemersregeling/ }).check();
+	await page.getByLabel('Geldt vanaf').fill(day());
 	await save(page);
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 
 	await newInvoice(page);
+	await expect(vat(line(page, 1))).toHaveCount(0);
+	// Work from before the change is still invoiced with VAT: the day of supply counts.
+	await page.getByLabel(/^Leverdatum/).fill(day(-1));
+	await expect(vat(line(page, 1))).toBeVisible();
+	await page.getByLabel(/^Leverdatum/).fill('');
 	await expect(vat(line(page, 1))).toHaveCount(0);
 	await fillLine(page, 1, { description: 'Logo', price: '500' });
 	await expect(page.locator('dl.totals')).toHaveText(/^\s*Totaal\s*€\s500,00\s*$/);

@@ -1,5 +1,4 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import type { VatScheme } from '#lib/company.ts';
 import {
 	MAX_RECEIPT_BYTES,
 	readCostForm,
@@ -10,10 +9,11 @@ import {
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { bankLineOfCost } from '#lib/server/bank.ts';
-import { getCompany } from '#lib/server/company.ts';
+import { vatSchemes } from '#lib/server/company.ts';
 import { getCost, listSuppliers, readReceipt, updateCost } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
+import { costScheme, schemeOn } from '#lib/vat-scheme.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The cost the address points to, or the "not found" page. */
@@ -22,7 +22,11 @@ function costFrom(param: string): Cost {
 	return (id !== null && getCost(getDb(), id)) || error(404);
 }
 
-const schemeFor = (cost: Cost): VatScheme => schemeForEdit(cost, getCompany(getDb()).vatScheme);
+/** The date of the cost and the scheme it is changed under, as long as the date stays in it. */
+const savedScheme = (cost: Cost) => ({
+	date: cost.date,
+	scheme: schemeForEdit(cost, schemeOn(vatSchemes(getDb()), cost.date))
+});
 
 export const load: PageServerLoad = ({ params, locals }) => {
 	const cost = costFrom(params.id);
@@ -35,7 +39,8 @@ export const load: PageServerLoad = ({ params, locals }) => {
 			type: cost.receipt.type,
 			href: `/costs/${cost.id}/receipt`
 		},
-		scheme: schemeFor(cost),
+		schemes: vatSchemes(getDb()),
+		saved: savedScheme(cost),
 		suppliers: listSuppliers(getDb()),
 		paidByBank: bankLineOfCost(getDb(), cost.id) !== null,
 		today: todayInTheNetherlands()
@@ -47,7 +52,11 @@ export const actions: Actions = {
 		const before = costFrom(params.id);
 		const t = texts(locals.language);
 		const form = await request.formData();
-		const { values, errors, cost } = readCostForm(form, schemeFor(before), t);
+		const { values, errors, cost } = readCostForm(
+			form,
+			(date) => costScheme(vatSchemes(getDb()), date, savedScheme(before)),
+			t
+		);
 		const receipt = await readReceipt(form.get('receipt'));
 		if (receipt === 'too-large') {
 			errors.receipt = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);

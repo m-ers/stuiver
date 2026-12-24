@@ -1,4 +1,6 @@
 import type Database from 'better-sqlite3';
+import type { IsoDate } from '../dates.ts';
+import { ALWAYS, schemeOn, type SchemeChange } from '../vat-scheme.ts';
 import { emptyCompany, type Company, type VatPeriod, type VatScheme } from '../company.ts';
 
 type CompanyRow = {
@@ -37,7 +39,42 @@ export function getCompany(db: Database.Database): Company {
 	};
 }
 
-export function saveCompany(db: Database.Database, company: Company): void {
+/** Since when each VAT scheme applies, the oldest first. Empty before the first save. */
+export const vatSchemes = (db: Database.Database): SchemeChange[] =>
+	db.prepare('SELECT since, scheme FROM vat_scheme ORDER BY since').all() as SchemeChange[];
+
+/** The VAT scheme of the business on a day. */
+export const vatSchemeOn = (db: Database.Database, date: IsoDate): VatScheme =>
+	schemeOn(vatSchemes(db), date);
+
+/**
+ * Records a scheme from `since` on. What was recorded from that day on gives way; what
+ * applied before it stays.
+ */
+function recordScheme(db: Database.Database, scheme: VatScheme, since: IsoDate): void {
+	const history = vatSchemes(db);
+	if (history.length > 0 && history.at(-1)!.scheme === scheme) return;
+	db.prepare('DELETE FROM vat_scheme WHERE since >= ?').run(since);
+	const before = history.filter((change) => change.since < since);
+	if (before.at(-1)?.scheme === scheme) return;
+	db.prepare('INSERT INTO vat_scheme (since, scheme) VALUES (?, ?)').run(
+		before.length > 0 ? since : ALWAYS,
+		scheme
+	);
+}
+
+/**
+ * Saves the business details. `company.vatScheme` is the scheme chosen last; `since` says
+ * from which day a changed one applies, and without it the change counts for every date.
+ */
+export function saveCompany(db: Database.Database, company: Company, since = ALWAYS): void {
+	db.transaction(() => {
+		recordScheme(db, company.vatScheme, since);
+		writeCompany(db, company);
+	})();
+}
+
+function writeCompany(db: Database.Database, company: Company): void {
 	db.prepare(
 		`INSERT INTO company (id, name, address, postcode, city, kvk, vat_id, vat_scheme, vat_period,
 			iban, account_holder,

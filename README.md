@@ -1,27 +1,98 @@
-# Stuiver
+<h1>
+  <img src="static/icon-192.png" alt="" width="40" align="top" />
+  Stuiver
+</h1>
 
-Boekhouding voor kleine ondernemers: facturen, kosten en de btw-aangifte. Stuiver draait op
-je eigen server, bewaart alles in één map en maakt geen verbinding met diensten van anderen.
+**Eenvoudige boekhouding voor de eenmanszaak, op je eigen server.** Facturen, kosten met bon,
+btw-aangifte en jaarcijfers. Alles staat in één map en Stuiver stuurt niets naar diensten van
+anderen.
 
-> **In aanbouw.** Gebruik Stuiver nog niet voor je echte administratie. Nu werken de
-> basis (inloggen, bedrijfsgegevens, btw-regeling), klanten, facturen met pdf, kosten met bon,
-> de btw-aangifte en het inlezen van bankbestanden (CAMT.053, of csv van ING of Rabobank). Het
-> jaaroverzicht volgt nog.
+_Self-hosted bookkeeping for Dutch sole traders: invoices, expenses, VAT returns and yearly
+figures. The app is in Dutch; code and comments are in English. MIT licensed._
 
-## Installeren
+<img src="docs/screenshots/desktop-overview.png" alt="Het overzicht: btw-aangifte, omzet en kosten per maand en openstaande facturen" />
 
-Je hebt Docker nodig. Zet [`compose.yaml`](compose.yaml) in een eigen map (of in Dockge) en
-pas `ORIGIN` aan naar het adres waarop je Stuiver opent, bijvoorbeeld
-`http://mijnserver:3000`. Start daarna:
+> **Nog jong.** Stuiver is nieuw en niet door een boekhouder gecontroleerd. Vergelijk je eerste
+> btw-aangifte en jaarcijfers met een eigen berekening voordat je erop vertrouwt. Niet getest
+> met echte bankbestanden, een echte Pocket ID of een echte iPhone.
+
+## Wat het kan
+
+- **Facturen** met pdf, eigen nummering, creditfacturen, deelbetalingen en terugbetalingen.
+  Kopieer een vorige factuur, of deel de pdf vanaf je telefoon (via `https`).
+- **Kosten** met een foto of pdf van de bon, ook btw verlegd en aankopen in het buitenland.
+- **Btw-aangifte** per maand, kwartaal of jaar: de bedragen per rubriek, die je zelf overneemt
+  bij de Belastingdienst. Met kleineondernemersregeling (KOR) en vrijstelling.
+- **Bank**: lees een CAMT.053-bestand, of csv van ING of Rabobank, en bevestig per regel wat
+  het was.
+- **Jaaroverzicht**: winst-en-verliesrekening, balans, journaal en afschrijvingen.
+- **Eigen gegevens**: export per jaar, back-up en terugzetten.
+- **Op je telefoon** net zo goed als op je computer.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/desktop-invoice.png" alt="Een factuur met betalingen" /></td>
+    <td><img src="docs/screenshots/desktop-bank.png" alt="Ingelezen bankregels met voorstellen" /></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/desktop-cost-receipt.png" alt="Kosten met de bon ernaast" /></td>
+    <td><img src="docs/screenshots/desktop-vat.png" alt="De btw-aangifte per rubriek" /></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/phone-overview.png" alt="Het overzicht op een telefoon" width="260" />
+  <img src="docs/screenshots/phone-cost-receipt.png" alt="Kosten met bon op een telefoon" width="260" />
+</p>
+
+## Snel starten
+
+Je hebt een computer of server met [Docker](https://docs.docker.com/get-docker/) nodig.
 
 ```bash
+mkdir stuiver && cd stuiver
+curl -O https://raw.githubusercontent.com/m-ers/stuiver/main/compose.yaml
 docker compose up -d
 ```
 
-Open het adres in je browser en maak je account aan.
+Open <http://localhost:3000> en maak je account aan. Gebruik je Dockge of Portainer, plak dan
+de inhoud van [`compose.yaml`](compose.yaml) in een nieuwe stack.
 
-Zet Stuiver niet open op internet. Wie een nieuwe installatie als eerste opent, stelt het
-wachtwoord in. Gebruik het alleen binnen je eigen netwerk of via een VPN zoals Tailscale.
+**Draait Stuiver op een andere computer dan waarop je hem opent?** Pas dan in `compose.yaml`
+`ORIGIN` aan naar precies het adres in je browser, bijvoorbeeld `http://mijnserver:3000`, en
+start opnieuw met `docker compose up -d`. Is poort 3000 al bezet, verander dan het eerste
+getal onder `ports` en het getal in `ORIGIN`.
+
+> **Zet Stuiver niet open op internet.** Wie een nieuwe installatie als eerste opent, stelt het
+> wachtwoord in. Gebruik het binnen je eigen netwerk of via een VPN zoals
+> [Tailscale](https://tailscale.com).
+
+### Je eerste stappen
+
+1. Vul onder **Instellingen** je bedrijfsgegevens en btw-regeling in.
+2. Voeg een klant toe en maak je eerste factuur.
+3. Maak een foto van een bon bij **Kosten**.
+4. Lees bij **Bank** een bestand van je bank in en vul je beginsaldo in.
+
+Begin je halverwege het jaar, zet dan bij Instellingen het volgende factuurnummer goed, en
+markeer onder **Btw** de aangiftes die je al elders hebt gedaan als ingediend.
+
+### Bijwerken
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+`latest` volgt de ontwikkeling op de hoofdtak. Zorg voor een back-up voordat je bijwerkt, en
+kijk onder **Instellingen** welke versie je nu hebt. Daarin staat een code van zeven tekens.
+Wil je terug, zet dan in `compose.yaml` bij `image` die code achter de naam, zoals
+`ghcr.io/m-ers/stuiver:sha-1a2b3c4`.
+
+### Achter een reverse proxy
+
+Zet `ORIGIN` op het `https`-adres. Zet je er ook `ADDRESS_HEADER: x-forwarded-for` en
+`XFF_DEPTH: '1'` bij, dan telt de rem op verkeerde wachtwoorden per apparaat. Doe dat alleen
+als Stuiver niet buiten de proxy om te bereiken is.
 
 ## Inloggen met Pocket ID
 
@@ -61,6 +132,11 @@ kopie. Het bestand `data/stuiver.db` zelf verandert terwijl Stuiver draait en ka
 in een back-up onvolledig zijn. Staat er in `data/backup` al een kopie van een andere
 administratie, dan overschrijft Stuiver die niet, maar bewaart hem als
 `stuiver-kept-<datum>.db`. Ook terugzetten doet dat met de kopie die er al staat.
+
+Voordat een nieuwe versie de database aanpast, bewaart Stuiver hem zoals hij was als
+`data/backup/stuiver-before-upgrade-<nummer>.db`. Gaat een update mis, dan zet je die terug
+met de stappen hieronder, samen met de oude versie van Stuiver (zie
+[Bijwerken](#bijwerken)).
 
 Je kunt ook zelf een back-up downloaden, onder **Instellingen > Exporteren en back-up**. Dat
 bestand bevat je hele administratie en is niet versleuteld: bewaar het op een veilige plek.
@@ -117,9 +193,9 @@ bij stap 2.
 ## Exporteren
 
 Onder **Instellingen > Exporteren en back-up** download je per jaar de aangemaakte facturen
-en de kosten als csv-bestand, geschikt voor een Nederlandse spreadsheet. De zip bevat beide
-bestanden met de pdf's van de facturen, ook de eerdere versies, en je bonnen. Een export is
-geen back-up: je kunt hem niet terugzetten.
+en de kosten als csv-bestand, geschikt voor een Nederlandse spreadsheet. De zip bevat die
+bestanden, het journaal, de pdf's van de facturen (ook eerdere versies) en je bonnen. Een
+export is geen back-up: je kunt hem niet terugzetten.
 
 ## Wachtwoord vergeten
 
@@ -135,10 +211,9 @@ blijft bewaard.
 Je hebt Node.js 22.17 of nieuwer nodig.
 
 ```bash
+git clone https://github.com/m-ers/stuiver.git
+cd stuiver
 npm install
-```
-
-```bash
 npm run dev
 ```
 
@@ -149,8 +224,18 @@ npm run dev
 | `npm run check`    | Controleert de code op typefouten      |
 | `npm run format`   | Zet de code in de afgesproken opmaak   |
 
-Het versienummer onder Instellingen komt uit git: de laatste tag (`v0.1.0`), de commit en
-de bouwdatum.
+Zelf de image bouwen kan met `docker build -t stuiver .`. Zonder Docker: `npm ci`,
+`npm run build` en dan
+`DATA_DIR=./data ORIGIN=http://localhost:3000 BODY_SIZE_LIMIT=12M node build`.
+
+De techniek: SvelteKit, TypeScript en SQLite, zonder diensten van buiten. Het versienummer
+onder Instellingen komt uit git.
+
+## Meedoen
+
+Een fout gevonden of een idee? Maak een [issue](https://github.com/m-ers/stuiver/issues) aan.
+Zet er nooit je eigen administratie of back-up in. Voor een wijziging is een pull request
+welkom; de teksten op het scherm staan in `src/lib/i18n/nl.ts`.
 
 ## Licentie
 

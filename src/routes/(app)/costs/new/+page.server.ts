@@ -2,16 +2,17 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { copyCostForm, emptyCostForm, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
-import { getCompany } from '#lib/server/company.ts';
+import { vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { createCost, getCost, listSuppliers, readReceipt } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
+import { schemeOn } from '#lib/vat-scheme.ts';
 import { parseId } from '#lib/server/params.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url, locals }) => {
 	const db = getDb();
 	const today = todayInTheNetherlands();
-	const scheme = getCompany(db).vatScheme;
+	const schemes = vatSchemes(db);
 	// "?copy=" starts from an earlier cost. Nothing is stored until the form is saved.
 	const asked = url.searchParams.get('copy');
 	const id = parseId(asked);
@@ -19,10 +20,10 @@ export const load: PageServerLoad = ({ url, locals }) => {
 	if (asked !== null && !source) error(404);
 	return {
 		values: source
-			? copyCostForm(source, scheme, texts(locals.language).locale, today)
+			? copyCostForm(source, schemeOn(schemes, today), texts(locals.language).locale, today)
 			: emptyCostForm(today),
 		back: source ? `/costs/${source.id}` : '/costs',
-		scheme,
+		schemes,
 		suppliers: listSuppliers(db),
 		today
 	};
@@ -33,7 +34,7 @@ export const actions: Actions = {
 		const db = getDb();
 		const t = texts(locals.language);
 		const form = await request.formData();
-		const { values, errors, cost } = readCostForm(form, getCompany(db).vatScheme, t);
+		const { values, errors, cost } = readCostForm(form, (date) => vatSchemeOn(db, date), t);
 		const receipt = await readReceipt(form.get('receipt'));
 		if (receipt === 'too-large') {
 			errors.receipt = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);

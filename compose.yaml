@@ -6,6 +6,9 @@ services:
     container_name: stuiver
     restart: unless-stopped
     ports:
+      # Zo is Stuiver bereikbaar op alle netwerken van je server. Heeft je server ook een
+      # adres op internet, zet er dan het adres van je thuisnetwerk of VPN voor, bijvoorbeeld
+      # '100.64.0.1:3000:3000'. Docker trekt zich niets aan van een firewall zoals ufw.
       - '3000:3000'
     environment:
       # Het adres waarop je Stuiver opent in je browser, zonder schuine streep aan het eind.
