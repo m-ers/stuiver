@@ -1,13 +1,14 @@
 <script lang="ts">
 	import DateField from '#lib/components/DateField.svelte';
 	import ClientPicker from '#lib/components/ClientPicker.svelte';
-	import { GripVertical, Plus, Trash2 } from '@lucide/svelte';
+	import { CalendarRange, GripVertical, Plus, Trash2 } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
-	import { isIsoDate, yearOf } from '#lib/dates.ts';
+	import { formatDateInput, isIsoDate, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
-	import { totalLines } from '#lib/invoice-document.ts';
+	import { periodText, totalLines } from '#lib/invoice-document.ts';
 	import {
 		amountOf,
+		deliveryDateOf,
 		emptyLine,
 		MAX_LINES,
 		totalsOf,
@@ -24,6 +25,7 @@
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
 	import { showOutcome } from '#lib/show-outcome.ts';
 	import { isSaleVat, vatRateOf } from '#lib/tax/vat.ts';
+	import { parsePeriod, periodDates, periodKey, periodOf, type Period } from '#lib/vat-period.ts';
 	import { schemeOn } from '#lib/vat-scheme.ts';
 	import Field from './Field.svelte';
 	import Notice from './Notice.svelte';
@@ -44,13 +46,21 @@
 	  amounts follow along. Whoever shows this form makes a new one after each answer of
 	  the server (with a key block): the copy and the errors then match again.
 	*/
-	type Line = LineValues & { key: number; errors: LineErrors };
+	// `filled` counts the quick choices, so that the date fields show what was chosen.
+	type Line = LineValues & {
+		key: number;
+		errors: LineErrors;
+		filled: number;
+		/** The period box was opened by hand. */
+		open?: boolean;
+	};
 	const start = () => ({
 		invoiceDate: values.invoiceDate,
 		deliveryDate: values.deliveryDate,
 		lines: values.lines.map((line, index): Line => ({
 			...line,
 			key: index,
+			filled: 0,
 			errors: errors.line[index] ?? {}
 		}))
 	});
@@ -59,13 +69,30 @@
 	let deliveryDate = $state(start().deliveryDate);
 	let nextKey = lines.length;
 	let busy = $state(false);
+	/** For what only works with JavaScript. */
+	let scripted = $state(false);
+	$effect(() => {
+		scripted = true;
+	});
 	/** The form was sent but no answer came back. */
 	let notSent = $state(false);
 	let listElement: HTMLOListElement | undefined = $state();
 
+	/** With a period on every line the delivery date follows from them: the latest end. */
+	const followed = $derived(
+		deliveryDateOf(
+			lines.map((line) => {
+				const from = line.periodFrom || line.periodTo;
+				const to = line.periodTo || from;
+				return from && to && isIsoDate(from) && isIsoDate(to) ? { period: { from, to } } : {};
+			}),
+			''
+		)
+	);
+
 	/** The kinds of VAT on offer: those of the scheme on the day of supply, as typed. */
 	const allowedVat = $derived.by(() => {
-		const supplied = [deliveryDate, invoiceDate].find(isIsoDate);
+		const supplied = [followed, deliveryDate, invoiceDate].find(isIsoDate);
 		return context.schemes && supplied
 			? vatChoices(schemeOn(context.schemes, supplied))
 			: context.allowedVat;
@@ -76,7 +103,7 @@
 	if (lines.length === 0) addLine(false);
 
 	function addLine(focus = true) {
-		lines.push({ ...emptyLine(defaultVat), key: nextKey++, errors: {} });
+		lines.push({ ...emptyLine(defaultVat), key: nextKey++, errors: {}, filled: 0 });
 		if (focus) {
 			// The new line is on the screen after this turn: then typing can start.
 			queueMicrotask(() =>
@@ -184,6 +211,77 @@
 		)
 	);
 
+	/** The months, quarters and years around the invoice date, to choose a period from. */
+	const periodChoices = $derived.by(() => {
+		const around = isIsoDate(invoiceDate) ? invoiceDate : todayInTheNetherlands();
+		const year = yearOf(around);
+		const month = Number(around.slice(5, 7));
+		const span = (from: number, to: number) =>
+			Array.from({ length: to - from + 1 }, (_, i) => from + i);
+		/** The period `step` months, or quarters, from that of the invoice date. */
+		const near = (unit: 'month' | 'quarter', step: number) => {
+			const count = unit === 'month' ? 12 : 4;
+			const at = year * count + periodOf(around, unit).n - 1 + step;
+			return { year: Math.floor(at / count), unit, n: (((at % count) + count) % count) + 1 };
+		};
+		const monthName = new Intl.DateTimeFormat(t.locale, {
+			month: 'long',
+			year: 'numeric',
+			timeZone: 'UTC'
+		});
+		const option = (period: Period) => ({
+			key: periodKey(period),
+			label:
+				period.unit === 'month'
+					? monthName.format(new Date(`${periodDates(period).from}T00:00:00Z`))
+					: period.unit === 'quarter'
+						? t.vat.periodName(period)
+						: String(period.year)
+		});
+		return [
+			{
+				label: t.overview.lengths.month,
+				options: span(-month - 11, 12).map((step) => option(near('month', step)))
+			},
+			{
+				label: t.overview.lengths.quarter,
+				options: span(-6, 4).map((step) => option(near('quarter', step)))
+			},
+			{
+				label: t.overview.lengths.year,
+				options: span(year - 1, year + 5).map((one) => option({ year: one, unit: 'year', n: 1 }))
+			}
+		];
+	});
+
+	function choosePeriod(line: Line, key: string) {
+		const period = parsePeriod(key);
+		if (!period) return;
+		const { from, to } = periodDates(period);
+		line.periodFrom = from;
+		line.periodTo = to;
+		line.filled++;
+	}
+
+	/** The period of this line, on the lines under it too. */
+	function copyPeriodDown(index: number) {
+		const { periodFrom, periodTo } = lines[index]!;
+		for (const line of lines.slice(index + 1)) {
+			line.periodFrom = periodFrom;
+			line.periodTo = periodTo;
+			line.filled++;
+		}
+	}
+
+	/** What the closed control of a line says: its period, once it can be read as one. */
+	function periodLabel(line: LineValues) {
+		const from = line.periodFrom || line.periodTo;
+		const to = line.periodTo || from;
+		return from && to && isIsoDate(from) && isIsoDate(to) && from <= to
+			? periodText({ from, to }, t)
+			: t.invoices.period;
+	}
+
 	/** Makes a description field as tall as its text. */
 	function fit(area: HTMLTextAreaElement) {
 		area.style.height = 'auto';
@@ -234,14 +332,23 @@
 				error={errors.invoiceDate}
 				required
 			/>
-			<DateField
-				label={t.invoices.deliveryDate}
-				name="deliveryDate"
-				value={deliveryDate}
-				onchange={(value) => (deliveryDate = value)}
-				error={errors.deliveryDate}
-				note={t.optional}
-			/>
+			{#if followed}
+				<div class="field">
+					<span class="label">{t.invoices.deliveryDate}</span>
+					<p class="followed figures">{formatDateInput(followed)}</p>
+					<!-- What was typed stays, for when a line loses its period. -->
+					<input type="hidden" name="deliveryDate" value={deliveryDate} />
+				</div>
+			{:else}
+				<DateField
+					label={t.invoices.deliveryDate}
+					name="deliveryDate"
+					value={deliveryDate}
+					onchange={(value) => (deliveryDate = value)}
+					error={errors.deliveryDate}
+					note={t.optional}
+				/>
+			{/if}
 		</div>
 		<Field
 			label={t.invoices.reference}
@@ -349,6 +456,68 @@
 						<span class="label">{t.invoices.amount}</span>
 						<span class="figures">{amountText(line) || '–'}</span>
 					</p>
+					<details
+						class="period"
+						bind:open={
+							() => line.open ?? Boolean(line.errors.periodFrom || line.errors.periodTo),
+							(open) => (line.open = open)
+						}
+					>
+						<summary>
+							<CalendarRange size={16} aria-hidden="true" />
+							{periodLabel(line)}
+						</summary>
+						<div class="period-fields">
+							{#key line.filled}
+								<DateField
+									label={t.invoices.periodFrom}
+									name="periodFrom"
+									value={line.periodFrom ?? ''}
+									onchange={(value) => (line.periodFrom = value)}
+									error={line.errors.periodFrom}
+									width="short"
+								/>
+								<DateField
+									label={t.invoices.periodTo}
+									name="periodTo"
+									value={line.periodTo ?? ''}
+									onchange={(value) => (line.periodTo = value)}
+									error={line.errors.periodTo}
+									note={t.optional}
+									width="short"
+								/>
+							{/key}
+							<div class="field choice">
+								<label for="{field}-period">{t.invoices.periodChoice}</label>
+								<select
+									id="{field}-period"
+									name="periodChoice"
+									onchange={(event) => {
+										choosePeriod(line, event.currentTarget.value);
+										event.currentTarget.value = '';
+									}}
+								>
+									<option value="">{t.invoices.periodChoose}</option>
+									{#each periodChoices as group (group.label)}
+										<optgroup label={group.label}>
+											{#each group.options as option (option.key)}
+												<option value={option.key}>{option.label}</option>
+											{/each}
+										</optgroup>
+									{/each}
+								</select>
+							</div>
+							{#if scripted && index < lines.length - 1 && (line.periodFrom || line.periodTo)}
+								<button
+									type="button"
+									class="button quiet below"
+									onclick={() => copyPeriodDown(index)}
+								>
+									{t.invoices.periodBelow}
+								</button>
+							{/if}
+						</div>
+					</details>
 					{#if lines.length > 1}
 						<button
 							type="button"
@@ -493,6 +662,7 @@
 		grid-template-areas:
 			'description description'
 			'quantity price'
+			'period period'
 			'amount remove';
 		gap: 12px;
 		align-items: start;
@@ -504,6 +674,7 @@
 		grid-template-areas:
 			'description description description'
 			'quantity price vat'
+			'period period period'
 			'amount amount remove';
 	}
 	li:first-child {
@@ -521,6 +692,43 @@
 	}
 	.vat {
 		grid-area: vat;
+	}
+	.period {
+		grid-area: period;
+		min-width: 0;
+	}
+	summary {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: var(--tap);
+		color: var(--link);
+		cursor: pointer;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	.period-fields {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: start;
+		gap: 12px;
+		padding-bottom: 6px;
+	}
+	.period-fields .below {
+		align-self: end;
+	}
+	.period-fields > :global(.field) {
+		width: 11rem;
+		max-width: 100%;
+	}
+	.period-fields .choice {
+		width: 15rem;
+	}
+	.followed {
+		display: flex;
+		align-items: center;
+		min-height: var(--tap);
 	}
 	.quantity input,
 	.price input {
@@ -642,13 +850,18 @@
 		li,
 		li.with-vat {
 			grid-template-columns: minmax(0, 1fr) 5.5rem 8rem 7.5rem 44px;
-			grid-template-areas: 'description quantity price amount remove';
+			grid-template-areas:
+				'description quantity price amount remove'
+				'period period period period period';
+			row-gap: 2px;
 			padding: 6px 0;
 			border-top: 0;
 		}
 		li.with-vat {
 			grid-template-columns: minmax(0, 1fr) 5.5rem 8rem 9.5rem 7.5rem 44px;
-			grid-template-areas: 'description quantity price vat amount remove';
+			grid-template-areas:
+				'description quantity price vat amount remove'
+				'period period period period period period';
 		}
 		/* The grip stands in the margin before the line, so a form with one line and a form
 		   with more are laid out the same. */
@@ -661,9 +874,10 @@
 			/* Beside the fields: under the padding of the line, and on the first line also
 			   under the names of the columns (one line of text and the gap below it). */
 			top: 6px;
-			left: -20px;
+			/* Clear of the ring around a field that has the focus. */
+			left: -22px;
 			font: inherit;
-			width: 20px;
+			width: 18px;
 			height: var(--tap);
 			margin-right: 0;
 		}
@@ -695,9 +909,13 @@
 			align-items: center;
 			min-height: var(--tap);
 		}
+		/* Beside the fields, not below the period under them. On the first line also under
+		   the names of the columns. */
 		.remove {
-			align-self: end;
 			height: var(--tap);
+		}
+		li:first-child .remove {
+			margin-top: calc(1.5em + 6px);
 		}
 		.totals {
 			width: 20rem;

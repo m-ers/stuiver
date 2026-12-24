@@ -3,7 +3,9 @@ import type { ClientDetails } from '../client.ts';
 import type { Company, VatScheme } from '../company.ts';
 import { addDays, yearOf, type IsoDate } from '../dates.ts';
 import {
+	deliveryDateOf,
 	fitVat,
+	mixedSchemes,
 	issueBlockers,
 	totalsOf,
 	type Blocker,
@@ -21,7 +23,7 @@ import { hasRules } from '../tax/rules/index.ts';
 import { SALE_VAT_KINDS, type InvoiceTotals, type SaleVat, type VatGroup } from '../tax/vat.ts';
 import { currentLogo } from './logo.ts';
 import { getClient } from './clients.ts';
-import { getCompany, vatSchemeOn } from './company.ts';
+import { getCompany, vatSchemeOn, vatSchemes } from './company.ts';
 
 type InvoiceRow = {
 	id: number;
@@ -42,32 +44,44 @@ type InvoiceRow = {
 	total: Cents | null;
 };
 
-type LineRow = { description: string; quantity: number; unit_price: Cents; vat: SaleVat };
+type LineRow = {
+	description: string;
+	quantity: number;
+	unit_price: Cents;
+	vat: SaleVat;
+	period_from: IsoDate | '';
+	period_to: IsoDate | '';
+};
 
 const nowText = () => new Date().toISOString();
 
 function readLines(db: Database.Database, invoiceId: number): LineItem[] {
 	const rows = db
 		.prepare(
-			'SELECT description, quantity, unit_price, vat FROM invoice_line WHERE invoice_id = ? ORDER BY position'
+			`SELECT description, quantity, unit_price, vat, period_from, period_to FROM invoice_line
+			 WHERE invoice_id = ? ORDER BY position`
 		)
 		.all(invoiceId) as LineRow[];
 	return rows.map((row) => ({
 		description: row.description,
 		quantity: row.quantity,
 		unitPrice: row.unit_price,
-		vat: row.vat
+		vat: row.vat,
+		...(row.period_from && { period: { from: row.period_from, to: row.period_to } })
 	}));
 }
 
 function writeLines(db: Database.Database, invoiceId: number, lines: readonly LineItem[]): void {
 	db.prepare('DELETE FROM invoice_line WHERE invoice_id = ?').run(invoiceId);
 	const insert = db.prepare(
-		`INSERT INTO invoice_line (invoice_id, position, description, quantity, unit_price, vat)
-		 VALUES (?, ?, ?, ?, ?, ?)`
+		`INSERT INTO invoice_line (invoice_id, position, description, quantity, unit_price, vat,
+			period_from, period_to)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	);
 	lines.forEach((line, index) => {
-		insert.run(invoiceId, index + 1, line.description, line.quantity, line.unitPrice, line.vat);
+		const { from = '', to = '' } = line.period ?? {};
+		const { description, quantity, unitPrice, vat } = line;
+		insert.run(invoiceId, index + 1, description, quantity, unitPrice, vat, from, to);
 	});
 }
 
@@ -216,6 +230,39 @@ function requireKnownYear(invoiceDate: IsoDate): void {
 	if (!hasRules(year)) throw new RangeError(`No tax rules for the year ${year}`);
 }
 
+type Supplied = Pick<DraftInput, 'deliveryDate' | 'lines'>;
+
+/** The days that what is on an invoice was supplied on, whichever line says so. */
+const suppliedDays = ({ lines, deliveryDate }: Supplied) =>
+	[
+		...new Set(
+			lines.map(({ period }) => `${period?.from ?? deliveryDate} ${period?.to ?? deliveryDate}`)
+		)
+	]
+		.sort()
+		.join();
+
+/**
+ * Whether an invoice may not be saved or issued for falling under two VAT schemes. A
+ * credit note follows its invoice. An issued invoice whose dates and periods stay as they
+ * were is left alone: a change of scheme recorded later must not stop a correction.
+ */
+export function mixesSchemes(db: Database.Database, invoice: Supplied, current?: Invoice): boolean {
+	if (current?.creditFor) return false;
+	if (current?.status === 'issued' && suppliedDays(invoice) === suppliedDays(current)) return false;
+	return mixedSchemes(vatSchemes(db), invoice.lines, invoice.deliveryDate);
+}
+
+/**
+ * What stands in the way of issuing an invoice, or of saving a change to the issued one
+ * that is given as `current`, with the VAT schemes the business has had.
+ */
+export function blockersOf(db: Database.Database, invoice: Invoice, current = invoice): Blocker[] {
+	const blockers = issueBlockers(invoice);
+	if (mixesSchemes(db, invoice, current)) blockers.push({ kind: 'mixed-schemes' });
+	return blockers;
+}
+
 /** Saves a new draft and gives its id. */
 export function createDraft(
 	db: Database.Database,
@@ -223,6 +270,7 @@ export function createDraft(
 	creditForId: number | null = null
 ): number {
 	requireKnownYear(input.invoiceDate);
+	const deliveryDate = deliveryDateOf(input.lines, input.deliveryDate);
 	return db.transaction(() => {
 		const now = nowText();
 		const result = db
@@ -232,7 +280,7 @@ export function createDraft(
 				 VALUES (@clientId, @invoiceDate, @deliveryDate, @creditForId, @reference, @note,
 					@now, @now)`
 			)
-			.run({ ...input, lines: undefined, creditForId, now });
+			.run({ ...input, deliveryDate, lines: undefined, creditForId, now });
 		const id = Number(result.lastInsertRowid);
 		writeLines(db, id, input.lines);
 		return id;
@@ -408,7 +456,7 @@ export function issueInvoice(
 			const invoice = getInvoice(db, id);
 			if (!invoice || invoice.status !== 'draft') return { ok: false, reason: 'not-a-draft' };
 			if (isStale(invoice, options.revision)) return { ok: false, reason: 'changed-meanwhile' };
-			const blockers = issueBlockers(invoice);
+			const blockers = blockersOf(db, invoice);
 			if (blockers.length > 0) return { ok: false, reason: 'blocked', blockers };
 			const number = nextNumber(db, yearOf(invoice.invoiceDate));
 			writeIssued(db, invoice, number, (options.now ?? new Date()).toISOString());
@@ -436,9 +484,10 @@ export type UpdateResult =
 export function updateInvoice(
 	db: Database.Database,
 	id: number,
-	input: DraftInput,
+	given: DraftInput,
 	options: { revision?: number; now?: Date } = {}
 ): UpdateResult {
+	const input = { ...given, deliveryDate: deliveryDateOf(given.lines, given.deliveryDate) };
 	requireKnownYear(input.invoiceDate);
 	return db
 		.transaction((): UpdateResult => {
@@ -469,7 +518,7 @@ export function updateInvoice(
 				clientId,
 				...compose(db, { ...input, clientId }, current.creditFor, current.seller.vatScheme)
 			};
-			const blockers = issueBlockers(changed);
+			const blockers = blockersOf(db, changed, current);
 			if (blockers.length > 0) return { ok: false, reason: 'blocked', blockers };
 			writeIssued(db, changed, current.number!, now);
 			return { ok: true };
@@ -519,8 +568,8 @@ export type CopyResult =
 /**
  * Starts a new draft with the client and the lines of an invoice. It is a new invoice:
  * dated today, with the VAT rates of this year, and with lines that fit the VAT scheme of
- * the business today. The reference and the note belonged to the old one and stay
- * behind. A credit note is not copied.
+ * the business today. The reference, the note and the periods of the lines belonged to the
+ * old one and stay behind. A credit note is not copied.
  */
 export function copyInvoice(db: Database.Database, id: number, today: IsoDate): CopyResult {
 	return db.transaction((): CopyResult => {
@@ -535,7 +584,10 @@ export function copyInvoice(db: Database.Database, id: number, today: IsoDate): 
 			deliveryDate: today,
 			reference: '',
 			note: '',
-			lines: invoice.lines.map((line) => ({ ...line, vat: fitVat(line.vat, vatScheme) }))
+			lines: invoice.lines.map(({ period: _period, ...line }) => ({
+				...line,
+				vat: fitVat(line.vat, vatScheme)
+			}))
 		});
 		return { ok: true, id: copyId };
 	})();

@@ -1,6 +1,6 @@
 import { formatDate } from './dates.ts';
 import type { Texts } from './i18n/index.ts';
-import { amountOf, type Invoice } from './invoice.ts';
+import { amountOf, type Invoice, type Period } from './invoice.ts';
 import { LOGO_SIZE } from './logo.ts';
 import { formatMoney } from './money.ts';
 import { formatQuantity } from './quantity.ts';
@@ -49,12 +49,32 @@ export type InvoiceDocument = {
 		vat: string | null;
 		amount: string;
 	};
-	rows: { description: string; quantity: string; unitPrice: string; vat: string; amount: string }[];
+	rows: {
+		description: string;
+		/** Under the description: when a line with a period of its own was delivered. */
+		period?: string;
+		quantity: string;
+		unitPrice: string;
+		vat: string;
+		amount: string;
+	}[];
 	totals: { label: string; value: string; strong: boolean }[];
 	/** Sentences under the amounts: what the law asks for, your own note, how to pay. */
 	remarks: string[];
 	fileName: string;
 };
+
+/** When a line was delivered, as "Periode: 1 januari t/m 31 maart 2027". */
+export function periodText({ from, to }: Period, t: Texts): string {
+	const d = t.invoiceDocument;
+	const last = formatDate(to, t.locale);
+	if (from === to) return d.lineDate(last);
+	// Within one year the year is said once.
+	const first = formatDate(from, t.locale);
+	const year = ` ${from.slice(0, 4)}`;
+	const short = from.slice(0, 4) === to.slice(0, 4) && first.endsWith(year);
+	return d.linePeriod(short ? first.slice(0, -year.length) : first, last);
+}
 
 /**
  * The lines under the table: the subtotal, the VAT per rate and the total. An invoice
@@ -103,9 +123,12 @@ export function invoiceDocument(invoice: Invoice, t: Texts): InvoiceDocument {
 	// "Aan welke eisen moeten facturen voldoen voor uw btw-administratie?").
 	const facts = [
 		{ label: d.number, value: invoice.number ?? d.draft },
-		{ label: d.invoiceDate, value: date(invoice.invoiceDate) },
-		{ label: d.deliveryDate, value: date(invoice.deliveryDate) }
+		{ label: d.invoiceDate, value: date(invoice.invoiceDate) }
 	];
+	// With a period on every line, each says itself when it was delivered.
+	if (invoice.lines.length === 0 || invoice.lines.some((line) => !line.period)) {
+		facts.push({ label: d.deliveryDate, value: date(invoice.deliveryDate) });
+	}
 	// A credit note is not paid by the client, so it has no day to pay by.
 	if (!invoice.creditFor) facts.push({ label: d.dueDate, value: date(invoice.dueDate) });
 	if (invoice.reference !== '') facts.push({ label: d.reference, value: invoice.reference });
@@ -169,6 +192,7 @@ export function invoiceDocument(invoice: Invoice, t: Texts): InvoiceDocument {
 		},
 		rows: invoice.lines.map((line) => ({
 			description: line.description,
+			...(line.period && { period: periodText(line.period, t) }),
 			quantity: formatQuantity(line.quantity, t.locale),
 			unitPrice: money(line.unitPrice),
 			vat: vatOfLine(groupOf.get(line.vat)),

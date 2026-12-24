@@ -21,8 +21,9 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
 ## Wat het kan
 
 - **Facturen** als pdf, met je eigen logo (in de grootte die jij kiest), doorlopende nummering,
-  creditfacturen, deelbetalingen en terugbetalingen. Kopieer een vorige factuur, of deel de
-  pdf vanaf je telefoon (via `https`).
+  creditfacturen, deelbetalingen en terugbetalingen. Geef een regel desgewenst een eigen datum
+  of periode, bijvoorbeeld voor een jaarabonnement. Kopieer een vorige factuur, of deel de pdf
+  vanaf je telefoon (via `https`).
 - **Kosten**: een bon die al betaald is, of een inkoopfactuur met vervaldatum die openstaat
   tot je hem betaalt. Voeg een foto of pdf toe door te kiezen of te slepen, of bewaar eerst
   alleen de bon als concept. Ook btw verlegd en aankopen in het buitenland.
@@ -36,7 +37,8 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
   tellen niet als omzet of kosten.
 - **Contacten**: klanten en leveranciers in één lijst, met wat je nog moet ontvangen en betalen.
 - **Jaaroverzicht**: winst-en-verliesrekening, balans en journaal. Omzet telt op de
-  leverdatum, of op de factuurdatum als die niet is ingevuld.
+  leverdatum, of op de factuurdatum als die niet is ingevuld. De omzet van een regel met een
+  periode wordt over die periode verdeeld.
 - **Eigen gegevens**: export per jaar, back-up en terugzetten.
 - **Op je telefoon** net zo goed als op je computer, licht of donker.
 

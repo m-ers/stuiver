@@ -2,6 +2,8 @@ import type Database from 'better-sqlite3';
 import type { VatPeriod } from '../company.ts';
 import type { IsoDate } from '../dates.ts';
 import { toPurchase } from '../cost.ts';
+import { supplyDates } from '../invoice.ts';
+import { vatParts } from '../ledger/turnover.ts';
 import type { Cents } from '../money.ts';
 import { hasRules, rulesFor } from '../tax/rules/index.ts';
 import { vatReturn, type Sale, type VatReturn } from '../tax/vat-return.ts';
@@ -23,6 +25,8 @@ import {
 import { standardWithin, type SchemeChange } from '../vat-scheme.ts';
 import { getCompany, vatSchemes } from './company.ts';
 import { listCosts } from './costs.ts';
+import { getInvoice } from './invoices.ts';
+import { ledgerInvoices } from './ledger.ts';
 
 /*
   The VAT return of a period is worked out from the issued invoices and the costs, each
@@ -33,7 +37,6 @@ type SaleRow = {
 	id: number;
 	number: string;
 	invoice_date: IsoDate;
-	delivery_date: IsoDate;
 	credit_for_id: number | null;
 	client: string;
 };
@@ -103,37 +106,40 @@ const total = (figures: VatReturn, parts: VatReturn[]) =>
 function read(db: Database.Database) {
 	const rows = db
 		.prepare(
-			`SELECT i.id, i.number, i.invoice_date, i.delivery_date, i.credit_for_id,
+			`SELECT i.id, i.number, i.invoice_date, i.credit_for_id,
 				json_extract(i.buyer, '$.name') AS client
 			 FROM invoice i WHERE i.status = 'issued' ORDER BY i.invoice_date, i.number_sequence`
 		)
 		.all() as SaleRow[];
-	const vat = db.prepare(
-		'SELECT kind AS vat, base, amount AS vatAmount FROM invoice_vat WHERE invoice_id = ?'
-	);
-	const invoices = rows.map((row) => ({
-		row,
-		date: invoiceVatDate({
-			invoiceDate: row.invoice_date,
-			deliveryDate: row.delivery_date,
-			isCreditNote: row.credit_for_id !== null
-		}),
-		sales: vat.all(row.id) as (Sale & { vat: SaleVat })[]
-	}));
+	const booked = new Map(ledgerInvoices(db).map((invoice) => [invoice.id, invoice]));
+	// Each line counts by its own day of supply, so an invoice can be in several periods.
+	const invoices = rows.flatMap((row) => {
+		const parts = vatParts(booked.get(row.id)!, (deliveryDate) =>
+			invoiceVatDate({
+				invoiceDate: row.invoice_date,
+				deliveryDate,
+				isCreditNote: row.credit_for_id !== null
+			})
+		);
+		const dates = [...new Set(parts.map((part) => part.date))].sort();
+		return dates.map((date) => ({
+			row,
+			date,
+			sales: parts
+				.filter((part) => part.date === date)
+				.map(({ kind, base, amount }) => ({ vat: kind, base, vatAmount: amount }))
+		}));
+	});
 	// A draft counts, once issued, in the period of the same date as any other invoice.
 	const drafts = (
-		db
-			.prepare(
-				`SELECT invoice_date, delivery_date, credit_for_id FROM invoice WHERE status = 'draft'`
-			)
-			.all() as Pick<SaleRow, 'invoice_date' | 'delivery_date' | 'credit_for_id'>[]
-	).map((row) =>
-		invoiceVatDate({
-			invoiceDate: row.invoice_date,
-			deliveryDate: row.delivery_date,
-			isCreditNote: row.credit_for_id !== null
-		})
-	);
+		db.prepare(`SELECT id FROM invoice WHERE status = 'draft'`).pluck().all() as number[]
+	).map((id) => {
+		const { invoiceDate, deliveryDate, lines, creditFor } = getInvoice(db, id)!;
+		const isCreditNote = creditFor !== null;
+		return supplyDates(lines, deliveryDate).map((supplied) =>
+			invoiceVatDate({ invoiceDate, deliveryDate: supplied, isCreditNote })
+		);
+	});
 	const returns = db
 		.prepare('SELECT period, filed_on, figures, included, supplements FROM vat_return')
 		.all() as {
@@ -193,13 +199,23 @@ const isNeeded = (schemes: readonly SchemeChange[], period: Period, figures: Vat
 function own(data: ReturnType<typeof read>, period: Period) {
 	const { from, to } = periodDates(period);
 	const within = (date: IsoDate) => date >= from && date <= to;
-	const invoices = data.invoices.filter((invoice) => within(invoice.date));
+	// Once per invoice, with what of it falls in this period.
+	const invoices = [
+		...Map.groupBy(
+			data.invoices.filter((invoice) => within(invoice.date)),
+			(invoice) => invoice.row
+		)
+	].map(([row, parts]) => ({
+		row,
+		date: parts[0]!.date,
+		sales: parts.flatMap((one) => one.sales)
+	}));
 	const costs = data.costs.filter((cost) => within(cost.date));
 	return {
 		period,
 		invoices,
 		costs,
-		drafts: data.drafts.filter(within).length,
+		drafts: data.drafts.filter((dates) => dates.some(within)).length,
 		figures: vatReturn(
 			invoices.flatMap((invoice) => invoice.sales),
 			costs.map(toPurchase)

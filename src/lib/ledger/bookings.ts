@@ -6,6 +6,7 @@ import type { Payment } from '../invoice.ts';
 import type { Cents } from '../money.ts';
 import type { SaleVat, VatGroup } from '../tax/vat.ts';
 import { expenseAccount, type AccountId } from './accounts.ts';
+import { turnoverOf, vatParts, type TurnoverSource } from './turnover.ts';
 
 /*
   Double-entry bookings, derived from invoices, costs and the bank. Nothing is entered or stored in
@@ -44,7 +45,9 @@ export type LedgerInvoice = {
 	/** Turnover counts on this day; without one, on the invoice date. */
 	deliveryDate?: IsoDate;
 	total: Cents;
-	vat: readonly Pick<VatGroup, 'kind' | 'base' | 'amount'>[];
+	vat: readonly Pick<VatGroup, 'kind' | 'percent' | 'base' | 'amount'>[];
+	/** The lines that have a period of their own, with their amounts without VAT. */
+	periods?: TurnoverSource['periods'];
 	/** `bank` is the bank account a payment was seen on. */
 	payments: readonly (Payment & { bank?: number })[];
 };
@@ -130,10 +133,14 @@ function booking(head: Omit<Booking, 'lines'>, lines: readonly BookingLine[]): B
 }
 
 /**
- * The bookings of an issued invoice: the turnover on the delivery date (it belongs to the
- * time of the work, not of the paper), and each payment, on the day it was
- * made. A credit note has the delivery date of its invoice, so it takes the turnover back
- * in the same year. The VAT return has dates of its own.
+ * The bookings of an issued invoice: the turnover on the day it counts, which is the
+ * delivery date or, for a line with a period, spread over that period (it belongs to the
+ * time of the work, not of the paper), and each payment, on the day it was made. A credit
+ * note has the delivery date and periods of its invoice, so it takes the turnover back
+ * in the same years. The VAT return has dates of its own.
+ *
+ * The client owes it and the VAT is owed from the invoice on, or for a line that was done
+ * before, from the day that line was done. A credit note keeps its own date.
  *
  * A credit note has amounts below zero, so the same lines come out the other way round.
  * A payment below zero is money paid back, and takes it from the bank again. An invoice
@@ -142,37 +149,61 @@ function booking(head: Omit<Booking, 'lines'>, lines: readonly BookingLine[]): B
  */
 export function invoiceBookings(invoice: LedgerInvoice): Booking[] {
 	const head = { reference: invoice.number, party: invoice.clientName };
-	const workDate = invoice.deliveryDate || invoice.invoiceDate;
-	// The client owes it and the VAT is owed from the invoice on, but the turnover may be of
-	// another day: work invoiced before it is done, or a credit note that takes back
-	// turnover of before its own date. Until both have happened it waits in between.
+	const { invoiceDate } = invoice;
 	const credit = invoice.total < 0;
-	const between =
-		workDate > invoice.invoiceDate
-			? 'received-in-advance'
-			: credit && workDate < invoice.invoiceDate
-				? 'to-be-credited'
-				: null;
-	const sale: BookingLine[] = [{ account: 'receivable', amount: invoice.total }];
-	const turnover: BookingLine[] = [];
+
+	// The lines of each day, what the client owes first. All of it is owed on the invoice
+	// date, less what was owed from an earlier day.
+	const days = new Map<IsoDate, BookingLine[]>();
+	const add = (date: IsoDate, account: AccountId, amount: Cents) => {
+		const lines = days.get(date) ?? [{ account: 'receivable', amount: 0 }];
+		if (account === 'receivable') lines[0]!.amount += amount;
+		else lines.push({ account, amount });
+		days.set(date, lines);
+	};
+	add(invoiceDate, 'receivable', invoice.total);
+	/** A credit note keeps its date; an invoice is owed earlier for what was done before. */
+	const owe = (date: IsoDate, amount: Cents) => {
+		if (credit || date >= invoiceDate) return;
+		add(date, 'receivable', amount);
+		add(invoiceDate, 'receivable', 0 - amount);
+	};
+
+	const turnover = turnoverOf(invoice);
+	const vat = vatParts(invoice, (supplied) =>
+		credit || supplied > invoiceDate ? invoiceDate : supplied
+	);
 	for (const group of invoice.vat) {
-		const account = REVENUE[group.kind];
-		if (between) {
-			sale.push({ account: between, amount: 0 - group.base });
-			turnover.push({ account: between, amount: group.base }, { account, amount: 0 - group.base });
-		} else sale.push({ account, amount: 0 - group.base });
+		const revenue = REVENUE[group.kind];
+		for (const { date, kind, amount } of turnover) {
+			if (kind !== group.kind) continue;
+			// Turnover of another day than the sale: work invoiced before it is done, or a
+			// credit note that takes back turnover of before its own date, waits in between.
+			if (date > invoiceDate || (credit && date < invoiceDate)) {
+				const between = date > invoiceDate ? 'received-in-advance' : 'to-be-credited';
+				add(invoiceDate, between, 0 - amount);
+				add(date, between, amount);
+			} else owe(date, amount);
+			add(date, revenue, 0 - amount);
+		}
 		const vatAccount = SALES_VAT[group.kind];
-		if (vatAccount) sale.push({ account: vatAccount, amount: 0 - group.amount });
-		else if (group.amount !== 0) {
+		if (!vatAccount && group.amount !== 0) {
 			throw new RangeError(`A sale of the kind "${group.kind}" charges no VAT: ${group.amount}`);
+		}
+		for (const { date, kind, amount } of vat) {
+			if (kind !== group.kind || !vatAccount) continue;
+			owe(date, amount);
+			add(date, vatAccount, 0 - amount);
 		}
 	}
 
 	const source = { type: 'invoice', id: invoice.id } as const;
-	const made = [
-		booking({ ...head, date: between ? invoice.invoiceDate : workDate, source }, sale),
-		booking({ ...head, date: workDate, source }, turnover)
-	];
+	const made = [...days.keys()]
+		.sort()
+		.map((date) => booking({ ...head, date, source }, days.get(date)!));
+	// The invoice itself first, then what follows from it on other days.
+	if (credit)
+		made.sort((a, b) => Number(b?.date === invoiceDate) - Number(a?.date === invoiceDate));
 	for (const payment of invoice.payments) {
 		made.push(
 			booking({ ...head, date: payment.paidOn, source: { type: 'payment', id: payment.id } }, [

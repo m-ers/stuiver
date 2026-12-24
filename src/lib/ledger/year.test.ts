@@ -12,7 +12,7 @@ const invoice = (date: string, paidOn: string | null) =>
 		clientName: 'Bakkerij Jansen',
 		invoiceDate: date,
 		total: 12_100,
-		vat: [{ kind: 'high', base: 10_000, amount: 2100 }],
+		vat: [{ kind: 'high', percent: 21, base: 10_000, amount: 2100 }],
 		payments: paidOn ? [{ id: 1, paidOn, amount: 12_100 }] : []
 	});
 
