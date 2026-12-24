@@ -154,6 +154,16 @@ Alleen dat ene account komt binnen. Goed om te weten:
 
 Alles staat in de map `data` naast `compose.yaml`. Neem die map mee in je back-up.
 
+**Goede back-ups zijn je eigen verantwoordelijkheid.** Stuiver bewaart je administratie alleen
+op je eigen server, en je moet hem jaren kunnen laten zien. Houd de 3-2-1-regel aan:
+
+- **3** exemplaren van je gegevens,
+- op **2** verschillende soorten opslag,
+- waarvan **1** ergens anders dan bij je thuis of op kantoor.
+
+Versleutel de kopie die de deur uit gaat, en probeer af en toe of terugzetten echt lukt. Stuiver
+is gratis software zonder garantie.
+
 Stuiver zet in `data/backup/stuiver.db` een complete kopie van de database klaar: elk
 kwartier als er iets is veranderd, en bij het stoppen. Gebruik bij het terugzetten die
 kopie. Het bestand `data/stuiver.db` zelf verandert terwijl Stuiver draait en kan daardoor
