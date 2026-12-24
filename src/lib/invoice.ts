@@ -63,7 +63,11 @@ export type Invoice = DraftInput & {
 	 */
 	revision: number;
 	dueDate: IsoDate;
-	seller: Company;
+	/**
+	 * `logoId`: the logo it shows, when the business has one, and `logoSize` how large, as a
+	 * percentage. Invoices from before the size could be chosen have none: the standard one.
+	 */
+	seller: Company & { logoId?: number; logoSize?: number };
 	buyer: ClientDetails;
 	totals: InvoiceTotals;
 	/** What was received and paid back, the oldest first. A credit note has none. */
@@ -505,3 +509,9 @@ export function parseSequence(input: string): number | null {
 	const sequence = Number(text);
 	return sequence >= 1 ? sequence : null;
 }
+
+/**
+ * An invoice that would get more than is open on it. `owed` is what the client had paid
+ * too much already.
+ */
+export type Over = { number: string; open: Cents; amount: Cents; owed?: Cents };

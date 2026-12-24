@@ -3,7 +3,7 @@ import { journalCsv } from '../ledger/journal.ts';
 import { readBookings } from './ledger.ts';
 import type Database from 'better-sqlite3';
 import { toCsv, type CsvCell } from '../csv.ts';
-import { baseOf, type Cost } from '../cost.ts';
+import { baseOf, isOwed, type Cost } from '../cost.ts';
 import { formatDateInput, type IsoDate } from '../dates.ts';
 import type { Texts } from '../i18n/index.ts';
 import type { Invoice } from '../invoice.ts';
@@ -26,6 +26,9 @@ export function exportYears(db: Database.Database): number[] {
 			`SELECT CAST(substr(invoice_date, 1, 4) AS INTEGER) AS year FROM invoice
 			 WHERE status = 'issued'
 			 UNION SELECT CAST(substr(cost_date, 1, 4) AS INTEGER) FROM cost
+			 -- Work delivered in a year before its invoice is in the journal of that year.
+			 UNION SELECT CAST(substr(delivery_date, 1, 4) AS INTEGER) FROM invoice
+			 WHERE status = 'issued' AND delivery_date <> ''
 			 ORDER BY year DESC`
 		)
 		.pluck()
@@ -154,7 +157,11 @@ export function costsCsv(db: Database.Database, year: number, t: Texts): string 
 		c.paidWith,
 		c.usefulYears,
 		c.residualValue,
-		c.receipt
+		c.receipt,
+		c.kind,
+		c.invoiceNumber,
+		c.dueDate,
+		c.paidDate
 	];
 	const rows = costsOf(db, year).map((cost): CsvCell[] => [
 		day(cost.date),
@@ -166,10 +173,14 @@ export function costsCsv(db: Database.Database, year: number, t: Texts): string 
 		money(baseOf(cost)),
 		money(cost.vatAmount),
 		money(cost.deductibleVat),
-		t.costs.paidWithChoices[cost.paidWith],
+		isOwed(cost) ? null : t.costs.paidWithChoices[cost.paidWith],
 		cost.depreciation ? String(cost.depreciation.years) : null,
 		cost.depreciation ? money(cost.depreciation.residualValue) : null,
-		receiptPath(cost, t)
+		receiptPath(cost, t),
+		t.costs.kinds[cost.invoice ? 'invoice' : 'receipt'],
+		cost.invoice?.number || null,
+		cost.invoice ? day(cost.invoice.dueDate) : null,
+		cost.invoice?.paidDate ? day(cost.invoice.paidDate) : null
 	]);
 	return toCsv([header, ...rows]);
 }

@@ -31,14 +31,18 @@
 	--warn-wash: #fbf2dc;
 	--warn-edge: #d9b65c;
 
+	--select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+
 	--font: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--radius: 10px;
 	--radius-card: 14px;
 	--tap: 48px;
 }
 
+/* Dark when the device asks for it, unless light was chosen; and dark when that was chosen.
+   The two blocks are the same: a test keeps them so. */
 @media (prefers-color-scheme: dark) {
-	:root {
+	:root:not([data-theme='light']) {
 		color-scheme: dark;
 		--paper: #12181a;
 		--surface: #1b2224;
@@ -63,7 +67,40 @@
 		--warn-fill-ink: #2b1a02;
 		--warn-wash: #332a12;
 		--warn-edge: #8a6f2a;
+		--select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+		--chart-turnover: #1fae7c;
+		--chart-costs: #6f86d6;
 	}
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--paper: #12181a;
+	--surface: #1b2224;
+	--ink: #eef2f1;
+	--muted: #a3aeb0;
+	--rule: #2c3638;
+	--field-edge: #55625f;
+	--mark: #35e0a1;
+	--action: #35e0a1;
+	--action-ink: #062a22;
+	--link: #5ce6b3;
+	--serious: #ffb4ab;
+	--serious-wash: #3a1c19;
+	--good: #8fd6a6;
+	--waiting: #9cc4f0;
+	--waiting-wash: #17283a;
+	--set-aside: #c5b0ea;
+	--set-aside-wash: #2a2238;
+	--good-wash: #17301f;
+	--warn: #f2b84b;
+	--warn-fill: #f2b84b;
+	--warn-fill-ink: #2b1a02;
+	--warn-wash: #332a12;
+	--warn-edge: #8a6f2a;
+	--select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+	--chart-turnover: #1fae7c;
+	--chart-costs: #6f86d6;
 }
 
 *,
@@ -73,6 +110,8 @@
 }
 
 html {
+	/* Room for the scrollbar also when there is nothing to scroll, so pages do not shift. */
+	scrollbar-gutter: stable;
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 }
@@ -330,9 +369,10 @@ details.remove > form {
 	justify-items: start;
 }
 
-/* Fields are read and filled in top to bottom: a form keeps a width that suits that,
-   unless it holds a table that needs the room. */
-.form:not(.wide) {
+/* Every screen is as wide as the page: never put a width on a screen or a card. Fields are
+   read and filled in top to bottom, so inside its card a field keeps a width that suits that,
+   unless the form holds a table that needs the room. */
+.form:not(.wide) .group > :not(legend) {
 	max-width: 44rem;
 }
 
@@ -413,15 +453,10 @@ details.remove > form {
 .list-tools select {
 	appearance: none;
 	padding: 0 38px 0 12px;
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+	background-image: var(--select-arrow);
 	background-repeat: no-repeat;
 	background-position: right 10px center;
 	background-size: 22px;
-}
-@media (prefers-color-scheme: dark) {
-	.list-tools select {
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
-	}
 }
 .list-tools input:focus-visible,
 .list-tools select:focus-visible {

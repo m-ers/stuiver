@@ -109,6 +109,18 @@ export function matchCosts(movement: Movement, costs: readonly CostCandidate[]):
 		.sort((a, b) => score(a) - score(b));
 }
 
+/** The movements that can have paid a cost, the likeliest first. */
+export function linesForCost<M extends Movement>(
+	cost: Pick<CostCandidate, 'supplier' | 'total' | 'date'>,
+	movements: readonly M[]
+): M[] {
+	const score = (movement: M) =>
+		(namesAlike(movement.name, cost.supplier) ? 0 : 1000) + daysApart(cost.date, movement.date);
+	return movements
+		.filter((movement) => movement.amount === -cost.total)
+		.sort((a, b) => score(a) - score(b));
+}
+
 /** More steps than this and no combination is suggested: the owner then picks. */
 const MOST_STEPS = 100_000;
 

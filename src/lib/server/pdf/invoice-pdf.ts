@@ -1,6 +1,7 @@
 import { create as openFont } from 'fontkit';
 import PDFDocument from 'pdfkit';
 import type { InvoiceDocument } from '../../invoice-document.ts';
+import { logoBox } from '../../logo.ts';
 // The fonts travel inside the server, so the PDF looks the same on every machine and
 // nothing is fetched from elsewhere. Figtree is licensed under the SIL Open Font
 // License (see licenses/Figtree-OFL.txt).
@@ -79,7 +80,24 @@ export type PdfOptions = {
 	createdAt: Date;
 	/** "Pagina 1 van 2", printed when the invoice has more than one page. */
 	pageLabel: (page: number, of: number) => string;
+	/** The logo as a PNG or JPEG, when the invoice shows one. */
+	logo?: Buffer;
 };
+
+/** A picture as it is drawn: a photo can say that it lies on its side. */
+export function pictureSize(doc: PDFKit.PDFDocument, content: Buffer) {
+	// The types of the library leave this one out.
+	const { openImage } = doc as unknown as {
+		openImage(source: Buffer): { width: number; height: number; orientation?: number };
+	};
+	const picture = openImage.call(doc, content);
+	const turned = (picture.orientation ?? 1) > 4;
+	return {
+		picture,
+		width: turned ? picture.height : picture.width,
+		height: turned ? picture.width : picture.height
+	};
+}
 
 /** Draws an invoice as an A4 PDF. */
 export function renderInvoicePdf(document: InvoiceDocument, options: PdfOptions): Promise<Buffer> {
@@ -165,7 +183,18 @@ function draw(doc: PDFKit.PDFDocument, invoice: InvoiceDocument, options: PdfOpt
 	doc.on('pageAdded', watermark);
 
 	// Your business: the name on the left, the details on the right.
-	const nameBottom = block(invoice.seller.name, LEFT, EDGE.top - 3, 250, {
+	// The logo stands above the name, as large as fits in its box without being stretched.
+	let nameTop = EDGE.top - 3;
+	if (options.logo) {
+		const { picture, width, height } = pictureSize(doc, options.logo);
+		const box = logoBox(invoice.logoSize);
+		const scale = Math.min(box.width / width, box.height / height);
+		doc.image(picture as unknown as Buffer, LEFT, EDGE.top, {
+			fit: [width * scale, height * scale]
+		});
+		nameTop = EDGE.top + height * scale + 7;
+	}
+	const nameBottom = block(invoice.seller.name, LEFT, nameTop, 250, {
 		font: 'bold',
 		size: 15
 	});
@@ -176,10 +205,9 @@ function draw(doc: PDFKit.PDFDocument, invoice: InvoiceDocument, options: PdfOpt
 		doc.text(detail, RIGHT - 210, y, { width: 210, align: 'right', lineGap: 2 });
 		y += doc.heightOfString(detail, { width: 210, lineGap: 2 }) + 1.5;
 	}
-	const headBottom = Math.max(nameBottom, y);
-
 	// The client, where the window of an envelope shows it.
-	y = Math.max(148, headBottom + 30);
+	// With a logo the head is taller: the client stays in the window where it can.
+	y = Math.max(148, y + 30, nameBottom + (options.logo ? 18 : 30));
 	invoice.buyer.forEach((text, index) => {
 		y = block(text, LEFT, y, 260, { font: index === 0 ? 'semibold' : 'regular', size: 10.5 }, 3.5);
 	});

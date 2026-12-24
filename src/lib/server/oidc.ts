@@ -16,7 +16,7 @@ import {
 	createPublicKey,
 	randomBytes,
 	verify,
-	type JsonWebKey,
+	type JsonWebKeyInput,
 	type KeyObject
 } from 'node:crypto';
 
@@ -361,7 +361,10 @@ export function verifyIdToken(token: string, expected: Expected): Claims {
 			(header.kid === undefined || key.kid === header.kid)
 	);
 	if (candidates.length !== 1) reject('the provider has no single key that belongs to it');
-	const key: KeyObject = createPublicKey({ key: candidates[0] as JsonWebKey, format: 'jwk' });
+	const key: KeyObject = createPublicKey({
+		key: candidates[0] as JsonWebKeyInput['key'],
+		format: 'jwk'
+	});
 	if (algorithm.kty === 'RSA' && (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) {
 		reject('its key is too short');
 	}

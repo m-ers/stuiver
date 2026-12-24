@@ -111,7 +111,11 @@ test('a new installation: account and business details', async ({ page }) => {
 	await page.getByLabel('Postcode').fill('3511 AB');
 	await page.getByLabel('Plaats').fill('Utrecht');
 	await page.getByLabel('KvK-nummer').fill('12345678');
+	await save(page);
+	await page.goto('/settings/vat');
 	await page.getByLabel('Btw-identificatienummer').fill('NL001234567B01');
+	await save(page);
+	await page.goto('/settings/payment');
 	await page.getByLabel('IBAN').fill('NL91ABNA0417164300');
 	await save(page);
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
@@ -538,7 +542,7 @@ test('a credit note takes an invoice back and gets the next number', async ({ pa
 	await expect(page.getByRole('heading', { level: 1, name: 'Conceptcreditfactuur' })).toBeVisible();
 	// The draft says what it does and what is still to do.
 	await expect(
-		page.getByText(`Deze creditfactuur neemt de factuur helemaal terug.`, {
+		page.getByText(`Neemt de hele factuur terug.`, {
 			exact: false
 		})
 	).toBeVisible();
@@ -601,6 +605,8 @@ test('a payment on a credited invoice can be removed and entered again, and paid
 	await expect(page.getByText('Vul een bedrag in, bijvoorbeeld 85,00.')).toBeVisible();
 	await amount.fill('114,95');
 	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
+	// More than is open, so it is asked first.
+	await page.getByRole('dialog').getByRole('button', { name: 'Toch vastleggen' }).click();
 	await expect(owed).toBeVisible();
 	await expect(page.locator('.badge')).toHaveText('Terugbetalen');
 
@@ -611,6 +617,8 @@ test('a payment on a credited invoice can be removed and entered again, and paid
 	await page.getByText('Betaling toevoegen', { exact: true }).click();
 	await amount.fill('114,95');
 	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
+	// More than is open, so it is asked first.
+	await page.getByRole('dialog').getByRole('button', { name: 'Toch vastleggen' }).click();
 	await expect(owed).toBeVisible();
 
 	// The list and the credit note say that money has to go back.
@@ -651,7 +659,7 @@ test('a client with invoices stays; one without can be removed', async ({ page }
 });
 
 test('in the small-business scheme an invoice shows no VAT and says why', async ({ page }) => {
-	await signIn(page, '/settings/company');
+	await signIn(page, '/settings/vat');
 	await page.getByRole('radio', { name: /^Kleineondernemersregeling/ }).check();
 	await page.getByLabel('Geldt vanaf').fill(day());
 	await save(page);
@@ -829,7 +837,7 @@ test('on a small phone nothing sticks out sideways', async ({ browser }) => {
 		const sideways = await page.evaluate(
 			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 		);
-		expect(sideways, path).toBe(0);
+		expect(sideways, path).toBeLessThanOrEqual(0);
 	}
 	await context.close();
 });

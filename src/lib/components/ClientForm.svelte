@@ -57,6 +57,15 @@
 			error={errors.email}
 			autocomplete="off"
 		/>
+		<Field
+			label={t.clients.phone}
+			name="phone"
+			note={t.optional}
+			type="tel"
+			value={values.phone}
+			error={errors.phone}
+			autocomplete="off"
+		/>
 	</fieldset>
 
 	<fieldset class="group">

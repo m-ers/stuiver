@@ -3,6 +3,7 @@ import type { Texts } from '../i18n/index.ts';
 import { invoiceDocument } from '../invoice-document.ts';
 import type { Invoice } from '../invoice.ts';
 import { storePdf, storedPdf } from './invoices.ts';
+import { getLogo } from './logo.ts';
 import { renderInvoicePdf } from './pdf/invoice-pdf.ts';
 
 /**
@@ -26,6 +27,7 @@ export async function invoicePdf(
 	const drawn = await renderInvoicePdf(document, {
 		language: t.locale,
 		createdAt: new Date(),
+		logo: document.logo === null ? undefined : getLogo(db, document.logo)?.content,
 		pageLabel: t.invoiceDocument.page
 	});
 	if (!issued) return { pdf: drawn, fileName: document.fileName };

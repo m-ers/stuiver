@@ -1,12 +1,13 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { pageTexts } from '#lib/i18n/page.ts';
+	import type { Over } from '#lib/invoice.ts';
 	import { formatMoney, type Cents } from '#lib/money.ts';
 	import Question from './Question.svelte';
 
 	/* Asked before an invoice gets more than is open on it. */
 	type Props = {
-		over: { number: string; open: Cents; amount: Cents }[];
+		over: Over[];
 		onclose: () => void;
 		/** The buttons. */
 		children: Snippet;
@@ -21,7 +22,9 @@
 		<p>{t.bank.moreThanOpen(one.number, money(one.open), money(one.amount))}</p>
 	{/each}
 	<p>
-		{t.bank.moreThanOpenAfter(money(over.reduce((sum, one) => sum + one.amount - one.open, 0)))}
+		{t.bank.moreThanOpenAfter(
+			money(over.reduce((sum, one) => sum + one.amount - one.open + (one.owed ?? 0), 0))
+		)}
 	</p>
 	<div class="answers">{@render children()}</div>
 </Question>

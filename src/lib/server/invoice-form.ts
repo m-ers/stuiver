@@ -1,3 +1,4 @@
+import { settingsFor } from '#lib/company.ts';
 import type Database from 'better-sqlite3';
 import { todayInTheNetherlands, yearOf, type IsoDate } from '../dates.ts';
 import type { Texts } from '../i18n/index.ts';
@@ -122,7 +123,7 @@ export function explainBlocker(blocker: Blocker, invoice: Invoice, t: Texts) {
 		case 'company':
 			return {
 				text: b.company(list(blocker.missing.map((detail) => t.company.missing[detail]))),
-				link: { href: `/settings/company${back}`, label: b.completeCompany }
+				link: { href: `${settingsFor(blocker.missing)}${back}`, label: b.completeCompany }
 			};
 		case 'client':
 			return {

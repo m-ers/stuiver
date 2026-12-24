@@ -1,6 +1,7 @@
 import { formatDate } from './dates.ts';
 import type { Texts } from './i18n/index.ts';
 import { amountOf, type Invoice } from './invoice.ts';
+import { LOGO_SIZE } from './logo.ts';
 import { formatMoney } from './money.ts';
 import { formatQuantity } from './quantity.ts';
 import { isReversed, type InvoiceTotals, type VatGroup } from './tax/vat.ts';
@@ -33,6 +34,10 @@ export type InvoiceDocument = {
 	number: string;
 	draft: boolean;
 	seller: { name: string; details: string[] };
+	/** The logo above the name, by its number; null without one. */
+	logo: number | null;
+	/** How large the logo is, as a percentage of the standard size; see `logoBox`. */
+	logoSize: number;
 	/** The client, one line of the address block each. */
 	buyer: string[];
 	facts: { label: string; value: string }[];
@@ -133,6 +138,8 @@ export function invoiceDocument(invoice: Invoice, t: Texts): InvoiceDocument {
 		title,
 		number: invoice.number ?? d.draft,
 		draft,
+		logo: seller.logoId ?? null,
+		logoSize: seller.logoSize ?? LOGO_SIZE.standard,
 		seller: {
 			name: seller.name,
 			details: filled([

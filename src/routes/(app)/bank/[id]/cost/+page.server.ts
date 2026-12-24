@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { emptyCostForm, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
+import { emptyCostForm, knownInvoices, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { formatAmountInput, formatMoney } from '#lib/money.ts';
@@ -37,6 +37,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		values,
 		schemes: vatSchemes(db),
 		suppliers: listSuppliers(db),
+		invoices: knownInvoices(listCosts(db)),
 		today
 	};
 };

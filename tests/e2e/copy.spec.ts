@@ -34,7 +34,11 @@ test('a new installation with an issued invoice', async ({ page }) => {
 	await page.getByLabel('Postcode').fill('3511 AB');
 	await page.getByLabel('Plaats').fill('Utrecht');
 	await page.getByLabel('KvK-nummer').fill('12345678');
+	await save(page);
+	await page.goto('/settings/vat');
 	await page.getByLabel('Btw-identificatienummer').fill('NL001234567B01');
+	await save(page);
+	await page.goto('/settings/payment');
 	await page.getByLabel('IBAN').fill('NL91ABNA0417164300');
 	await save(page);
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
@@ -116,7 +120,7 @@ test('a cost is copied into a form, and saved only when the user saves', async (
 	await page.waitForURL(/\/costs\?done=added$/);
 	await expect(page.getByRole('link', { name: /Bruna/ })).toHaveCount(2);
 	await page.goto('/costs/2');
-	await expect(page.getByText('Geen bon toegevoegd.')).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Bon toevoegen/ })).toBeVisible();
 });
 
 type Shared = { name: string; type: string; start: string };

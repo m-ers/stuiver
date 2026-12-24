@@ -33,6 +33,9 @@
 	saved={data.saved}
 	suppliers={data.suppliers}
 	today={data.today}
+	invoices={data.invoices}
+	costId={data.id}
+	paidByBank={data.paidByBank}
 	receipt={data.receipt}
 	back="/costs/{data.id}"
 />

@@ -6,6 +6,7 @@ import {
 	type CostCategory,
 	type CostDetails,
 	type CostVat,
+	type KnownSupplier,
 	type PaidWith,
 	type ReceiptType
 } from '../cost.ts';
@@ -24,6 +25,11 @@ type CostRow = {
 	paid_with: PaidWith;
 	useful_years: number | null;
 	residual_value: number;
+	kind: 'receipt' | 'invoice';
+	invoice_number: string;
+	due_date: IsoDate | null;
+	paid_date: IsoDate | null;
+	line_id: number | null;
 	receipt_name: string | null;
 	receipt_type: ReceiptType | null;
 	receipt_size: number | null;
@@ -31,10 +37,13 @@ type CostRow = {
 
 // The receipt itself is left out: lists and screens only need to know that there is one.
 const SELECT = `SELECT c.id, c.cost_date, c.supplier, c.description, c.category, c.total,
-		c.vat_kind, c.vat_amount, c.deductible_vat, c.paid_with,
-		c.useful_years, c.residual_value,
+		c.vat_kind, c.vat_amount, c.deductible_vat,
+		CASE WHEN l.id IS NULL THEN c.paid_with ELSE 'business' END AS paid_with,
+		c.useful_years, c.residual_value, c.kind, c.invoice_number, c.due_date,
+		COALESCE(l.booked_on, c.paid_date) AS paid_date, l.id AS line_id,
 		r.name AS receipt_name, r.type AS receipt_type, r.size AS receipt_size
-	FROM cost c LEFT JOIN cost_receipt r ON r.cost_id = c.id`;
+	FROM cost c LEFT JOIN cost_receipt r ON r.cost_id = c.id
+	LEFT JOIN bank_line l ON l.cost_id = c.id`;
 
 const toCost = (row: CostRow): Cost => ({
 	id: row.id,
@@ -50,6 +59,10 @@ const toCost = (row: CostRow): Cost => ({
 	...(row.useful_years !== null && {
 		depreciation: { years: row.useful_years, residualValue: row.residual_value }
 	}),
+	...(row.kind === 'invoice' && {
+		invoice: { number: row.invoice_number, dueDate: row.due_date!, paidDate: row.paid_date }
+	}),
+	...(row.line_id !== null && { bankLineId: row.line_id }),
 	receipt:
 		row.receipt_name === null
 			? null
@@ -67,15 +80,25 @@ export function getCost(db: Database.Database, id: number): Cost | undefined {
 	return row && toCost(row);
 }
 
-/** The names of suppliers that were used before, the most used first: to pick from. */
-export function listSuppliers(db: Database.Database): string[] {
+/**
+ * The suppliers that were used before, the most used first, each with what their last cost
+ * had: to pick from, and to fill the form in with.
+ */
+export function listSuppliers(db: Database.Database): KnownSupplier[] {
 	return db
 		.prepare(
-			`SELECT supplier FROM cost GROUP BY supplier COLLATE NOCASE
-			 ORDER BY COUNT(*) DESC, MAX(cost_date) DESC LIMIT 200`
+			`SELECT supplier AS name, cost_date AS date, category, vat_kind AS vat
+			 FROM (
+				SELECT supplier, cost_date, category, vat_kind,
+					ROW_NUMBER() OVER (
+						PARTITION BY supplier COLLATE NOCASE ORDER BY cost_date DESC, id DESC
+					) AS place,
+					COUNT(*) OVER (PARTITION BY supplier COLLATE NOCASE) AS uses
+				FROM cost
+			 )
+			 WHERE place = 1 ORDER BY uses DESC, date DESC LIMIT 200`
 		)
-		.pluck()
-		.all() as string[];
+		.all() as KnownSupplier[];
 }
 
 export type NewReceipt = { name: string; type: ReceiptType; content: Buffer };
@@ -112,7 +135,11 @@ const columns = (cost: CostDetails) => ({
 	deductibleVat: cost.deductibleVat,
 	paidWith: cost.paidWith,
 	usefulYears: cost.depreciation?.years ?? null,
-	residualValue: cost.depreciation?.residualValue ?? 0
+	residualValue: cost.depreciation?.residualValue ?? 0,
+	kind: cost.invoice ? 'invoice' : 'receipt',
+	invoiceNumber: cost.invoice?.number ?? '',
+	dueDate: cost.invoice?.dueDate ?? null,
+	paidDate: cost.invoice?.paidDate ?? null
 });
 
 function storeReceipt(db: Database.Database, costId: number, receipt: NewReceipt, now: string) {
@@ -135,10 +162,10 @@ export function createCost(
 			.prepare(
 				`INSERT INTO cost (cost_date, supplier, description, category, total, vat_kind,
 					vat_amount, deductible_vat, paid_with, useful_years,
-					residual_value, created_at, updated_at)
+					residual_value, kind, invoice_number, due_date, paid_date, created_at, updated_at)
 				 VALUES (@date, @supplier, @description, @category, @total, @vat, @vatAmount,
 					@deductibleVat, @paidWith, @usefulYears,
-					@residualValue, @now, @now)`
+					@residualValue, @kind, @invoiceNumber, @dueDate, @paidDate, @now, @now)`
 			)
 			.run({ ...columns(cost), now });
 		const id = Number(result.lastInsertRowid);
@@ -165,7 +192,8 @@ export function updateCost(
 					description = @description, category = @category, total = @total,
 					vat_kind = @vat, vat_amount = @vatAmount, deductible_vat = @deductibleVat,
 					paid_with = @paidWith, useful_years = @usefulYears,
-					residual_value = @residualValue,
+					residual_value = @residualValue, kind = @kind,
+					invoice_number = @invoiceNumber, due_date = @dueDate, paid_date = @paidDate,
 					updated_at = @now
 				 WHERE id = @id`
 			)
@@ -173,6 +201,43 @@ export function updateCost(
 		if (result.changes !== 1) return false;
 		if (receipt === 'remove') db.prepare('DELETE FROM cost_receipt WHERE cost_id = ?').run(id);
 		else if (receipt !== 'keep') storeReceipt(db, id, receipt, now);
+		return true;
+	})();
+}
+
+/**
+ * Says that an invoice of a supplier was paid, or with null that it was not after all. Gives
+ * false when there is no such invoice, or when the bank says it was paid.
+ */
+export function setPaid(
+	db: Database.Database,
+	id: number,
+	payment: { date: IsoDate; with: PaidWith } | null
+): boolean {
+	return (
+		db
+			.prepare(
+				`UPDATE cost SET paid_date = @date, paid_with = @with, updated_at = @now
+				 WHERE id = @id AND kind = 'invoice'
+					AND NOT EXISTS (SELECT 1 FROM bank_line WHERE cost_id = @id)`
+			)
+			.run({
+				id,
+				date: payment?.date ?? null,
+				with: payment?.with ?? 'business',
+				now: new Date().toISOString()
+			}).changes === 1
+	);
+}
+
+/**
+ * Keeps a receipt with a cost that has none. Nothing of the cost itself changes, so this
+ * is also fine for a period that was filed. Gives false when there was one already.
+ */
+export function addReceipt(db: Database.Database, costId: number, receipt: NewReceipt): boolean {
+	return db.transaction(() => {
+		if (getReceipt(db, costId)) return false;
+		storeReceipt(db, costId, receipt, new Date().toISOString());
 		return true;
 	})();
 }

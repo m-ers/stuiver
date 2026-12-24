@@ -82,7 +82,16 @@ describe('costs', () => {
 		createCost(db, { ...paper, supplier: 'NS' }, null);
 		createCost(db, paper, null);
 		createCost(db, { ...paper, supplier: 'bruna' }, null);
-		expect(listSuppliers(db).map((name) => name.toLowerCase())).toEqual(['bruna', 'ns']);
+		expect(listSuppliers(db).map(({ name }) => name.toLowerCase())).toEqual(['bruna', 'ns']);
+	});
+
+	it('come with the category and VAT of their last cost', () => {
+		const db = memory();
+		createCost(db, { ...paper, supplier: 'NS', date: '2026-06-02', category: 'travel' }, null);
+		createCost(db, { ...paper, supplier: 'ns', date: '2026-06-01', category: 'other' }, null);
+		expect(listSuppliers(db)).toEqual([
+			{ name: 'NS', date: '2026-06-02', category: 'travel', vat: paper.vat }
+		]);
 	});
 });
 

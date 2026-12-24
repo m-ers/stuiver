@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import {
+	knownInvoices,
 	MAX_RECEIPT_BYTES,
 	readCostForm,
 	schemeForEdit,
@@ -10,7 +11,7 @@ import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { bankLineOfCost } from '#lib/server/bank.ts';
 import { vatSchemes } from '#lib/server/company.ts';
-import { getCost, listSuppliers, readReceipt, updateCost } from '#lib/server/costs.ts';
+import { getCost, listCosts, listSuppliers, readReceipt, updateCost } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
 import { costScheme, schemeOn } from '#lib/vat-scheme.ts';
@@ -43,6 +44,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		saved: savedScheme(cost),
 		suppliers: listSuppliers(getDb()),
 		paidByBank: bankLineOfCost(getDb(), cost.id) !== null,
+		invoices: knownInvoices(listCosts(getDb())),
 		today: todayInTheNetherlands()
 	};
 };

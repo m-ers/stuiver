@@ -1,9 +1,29 @@
-import { error, redirect } from '@sveltejs/kit';
-import { baseOf, burdenOf, isOwedHere, type Cost, hasDouble } from '#lib/cost.ts';
-import { todayInTheNetherlands, yearOf } from '#lib/dates.ts';
+import { error, fail, redirect } from '@sveltejs/kit';
+import {
+	baseOf,
+	burdenOf,
+	hasDouble,
+	hasSameNumber,
+	isLate,
+	isOwedHere,
+	knownInvoices,
+	MAX_RECEIPT_BYTES,
+	PAID_WITH,
+	type Cost
+} from '#lib/cost.ts';
+import { parseDateInput, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { depreciationSchedule, depreciationToDate } from '#lib/depreciation.ts';
-import { bankLineOfCost } from '#lib/server/bank.ts';
-import { getCost, deleteCost, listCosts } from '#lib/server/costs.ts';
+import { texts } from '#lib/i18n/index.ts';
+import { linesForCost } from '#lib/bank/match.ts';
+import { bankLineOfCost, decide, listBankLines } from '#lib/server/bank.ts';
+import {
+	addReceipt,
+	getCost,
+	deleteCost,
+	listCosts,
+	readReceipt,
+	setPaid
+} from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
 import { rulesFor } from '#lib/tax/rules/index.ts';
@@ -45,11 +65,81 @@ export const load: PageServerLoad = ({ params }) => {
 		depreciation: depreciationOf(cost),
 		filed: isFiled(getDb(), cost.date),
 		double: hasDouble(cost, listCosts(getDb())),
-		bank: bankLineOfCost(getDb(), cost.id)
+		sameNumber: cost.invoice
+			? hasSameNumber(
+					cost.supplier,
+					cost.invoice.number,
+					knownInvoices(listCosts(getDb())),
+					cost.id
+				)
+			: false,
+		late: isLate(cost, todayInTheNetherlands()),
+		today: todayInTheNetherlands(),
+		bank: bankLineOfCost(getDb(), cost.id),
+		// Movements that nothing was said about yet, when this can have been paid by one.
+		lines:
+			cost.paidWith === 'business' && cost.bankLineId === undefined
+				? linesForCost(
+						{ supplier: cost.supplier, total: cost.total, date: cost.date },
+						listBankLines(getDb()).filter((line) => line.kind === null)
+					)
+						.slice(0, 5)
+						.map(({ id, date, name, description, amount }) => ({
+							id,
+							date,
+							name,
+							description,
+							amount
+						}))
+				: []
 	};
 };
 
 export const actions: Actions = {
+	link: async ({ params, request, locals }) => {
+		const cost = costFrom(params.id);
+		const line = parseId(String((await request.formData()).get('line') ?? ''));
+		// The same as choosing this cost on the bank screen, with the same checks.
+		if (line === null || !decide(getDb(), line, { kind: 'cost', costId: cost.id }).ok) {
+			return fail(400, { error: texts(locals.language).costs.linkFailed });
+		}
+		redirect(303, `/costs/${cost.id}`);
+	},
+
+	receipt: async ({ params, request, locals }) => {
+		const cost = costFrom(params.id);
+		const t = texts(locals.language).costs.invalid;
+		const receipt = await readReceipt((await request.formData()).get('receipt'));
+		if (receipt === null) return fail(400, { error: t.receiptMissing });
+		if (receipt === 'wrong-type') return fail(400, { error: t.receiptWrongType });
+		if (receipt === 'too-large') {
+			return fail(400, { error: t.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024) });
+		}
+		addReceipt(getDb(), cost.id, receipt);
+		redirect(303, `/costs/${cost.id}`);
+	},
+
+	pay: async ({ params, request, locals }) => {
+		const cost = costFrom(params.id);
+		const t = texts(locals.language);
+		const form = await request.formData();
+		const today = todayInTheNetherlands();
+		const typed = String(form.get('paidDate') ?? '');
+		const date = parseDateInput(typed, today);
+		const paidWith = PAID_WITH.find((one) => one === form.get('paidWith'));
+		if (!date) return fail(400, { paidDate: typed, error: t.costs.invalid.date });
+		if (date > today) return fail(400, { paidDate: typed, error: t.costs.invalid.dateInFuture });
+		if (!paidWith) return fail(400, { paidDate: typed, error: t.costs.invalid.paidWith });
+		setPaid(getDb(), cost.id, { date, with: paidWith });
+		redirect(303, `/costs/${cost.id}`);
+	},
+
+	unpay: ({ params }) => {
+		const cost = costFrom(params.id);
+		setPaid(getDb(), cost.id, null);
+		redirect(303, `/costs/${cost.id}`);
+	},
+
 	delete: ({ params }) => {
 		deleteCost(getDb(), costFrom(params.id).id);
 		redirect(303, '/costs?done=removed');

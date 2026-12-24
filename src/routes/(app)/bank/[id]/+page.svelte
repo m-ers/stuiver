@@ -3,6 +3,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import OverQuestion from '#lib/components/OverQuestion.svelte';
 	import Question from '#lib/components/Question.svelte';
+	import { accountLabel } from '#lib/bank/account.ts';
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
@@ -15,6 +16,10 @@
 	const line = $derived(data.line);
 	const incoming = $derived(line.amount > 0);
 	const found = $derived(data.suggestions);
+	const label = (account: { name: string; iban: string }) => accountLabel(account, t.bank.account);
+	const transferText = (other: { name: string; iban: string }) =>
+		(incoming ? t.bank.transferFrom : t.bank.transferTo)(label(other));
+	const own = $derived(data.accounts.find((one) => one.iban === line.iban));
 	/** The invoices that are not suggested already. */
 	const others = $derived(
 		found?.otherInvoices.filter(
@@ -52,8 +57,12 @@
 	{#if line.description}
 		<p><span class="muted">{t.bank.description}</span><br />{line.description}</p>
 	{/if}
-	{#if data.severalAccounts}
-		<p><span class="muted">{t.bank.account}</span><br />{line.iban}</p>
+	{#if data.accounts.length > 1 && own}
+		<p>
+			<span class="muted">{t.bank.account}</span><br />{own.name
+				? `${own.name} (${line.iban})`
+				: line.iban}
+		</p>
 	{/if}
 	{#if line.counterIban}
 		<p><span class="muted">{t.bank.counterIban}</span><br />{line.counterIban}</p>
@@ -79,6 +88,8 @@
 				{/each}
 			{:else if line.kind === 'cost'}
 				<a href="/costs/{line.cost!.id}">{t.bank.booked.cost(line.cost!.supplier)}</a>
+			{:else if line.kind === 'transfer'}
+				{transferText(data.accounts.find((one) => one.id === line.transferAccountId)!)}
 			{:else if line.kind === 'vat'}
 				{incoming ? t.bank.vatReceived : t.bank.vatPaid}
 			{:else if line.kind === 'private'}
@@ -128,8 +139,24 @@
 	{/if}
 {:else if found}
 	<h2>{t.bank.whatIsIt}</h2>
-	{#if data.ownTransfer}<p class="hint">{t.bank.ownTransfer}</p>{/if}
 	<form class="choices" id="decide" method="POST" action="?/decide">
+		{#if found.transfer}
+			<section class="card">
+				<h3>{t.bank.transfer}</h3>
+				<ul>
+					<li>
+						<div>
+							<p class="strong">{transferText(found.transfer)}</p>
+							<p class="muted small">{t.bank.transferExplained}</p>
+						</div>
+						<button class="button" name="choice" value="transfer:{found.transfer.id}">
+							{t.bank.bookTransfer}
+						</button>
+					</li>
+				</ul>
+			</section>
+		{/if}
+
 		{#if found.combination}
 			<section class="card">
 				<h3>{incoming ? t.bank.severalInvoices : t.bank.severalRefunds}</h3>
@@ -237,6 +264,7 @@
 			<button class="button quiet" name="choice" value="private">
 				{incoming ? t.bank.deposit : t.bank.withdrawal}
 			</button>
+			<a class="button quiet" href="/bank/{line.id}/transfer">{t.bank.ownAccount}</a>
 			<button class="button quiet" name="choice" value="ignore">{t.bank.ignore}</button>
 		</div>
 		<p class="muted small">{t.bank.ignoreExplained}</p>
@@ -285,12 +313,6 @@
 		display: grid;
 		gap: 6px;
 	}
-	.facts,
-	.done,
-	.choices,
-	h2 {
-		max-width: 44rem;
-	}
 	.facts {
 		gap: 10px;
 		overflow-wrap: anywhere;
@@ -324,9 +346,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 10px;
-	}
-	.hint {
-		max-width: 44rem;
 	}
 	.choices {
 		display: grid;

@@ -38,7 +38,7 @@ const costs = [
 	cost(1, { date: '2025-12-30', supplier: 'NS', category: 'travel', total: 2680 })
 ];
 
-const usual: CostListQuery = { q: '', period: null, sort: null, direction: 'desc' };
+const usual: CostListQuery = { q: '', period: null, sort: null, direction: 'desc', show: null };
 const ids = (query: Partial<CostListQuery>) =>
 	arrangeCosts(costs, { ...usual, ...query }, nl.costs.categories, 'nl-NL').map((one) => one.id);
 
@@ -54,11 +54,14 @@ describe('the choices in the address of the list of costs', () => {
 			q: 'bruna',
 			period: { year: 2026, unit: 'month', n: 3 },
 			sort: 'supplier',
-			direction: 'asc'
+			direction: 'asc',
+			show: null
 		});
 		expect(read('period=26&sort=colour&dir=asc')).toEqual(usual);
 		expect(read('sort=amount').direction).toBe('desc');
 		expect(read('sort=amount&dir=asc').direction).toBe('asc');
+		expect(read('show=late').show).toBe('late');
+		expect(costListHref(usual, { show: 'open' })).toBe('/costs?show=open');
 	});
 
 	it('are written back without what is the usual', () => {

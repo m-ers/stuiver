@@ -1,7 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { texts } from '#lib/i18n/index.ts';
 import {
-	bankIbans,
 	candidates,
 	decide,
 	getBankLine,
@@ -11,8 +10,8 @@ import {
 	type Choice
 } from '#lib/server/bank.ts';
 import { partsFrom, partsValue } from '#lib/server/bank-form.ts';
+import { listAccounts } from '#lib/server/bank-accounts.ts';
 import { getDb } from '#lib/server/db.ts';
-import { getCompany } from '#lib/server/company.ts';
 import { parseId } from '#lib/server/params.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -29,12 +28,7 @@ export const load: PageServerLoad = ({ params }) => {
 		line,
 		suggestions,
 		combinationValue: combination ? `split:${partsValue(combination)}` : null,
-		severalAccounts: bankIbans(getDb()).length > 1,
-		/** Whether the other side is one of the owner's own accounts. */
-		ownTransfer: [
-			...bankIbans(getDb()),
-			getCompany(getDb()).iban.replace(/ /g, '').toUpperCase()
-		].includes(line.counterIban || '-')
+		accounts: listAccounts(getDb())
 	};
 };
 
@@ -52,6 +46,7 @@ function choiceFrom(form: FormData): Choice | null {
 	if (id === null) return null;
 	if (kind === 'invoice' || kind === 'other') return { kind: 'invoice', invoiceId: id, over };
 	if (kind === 'recorded') return { kind, paymentId: id };
+	if (kind === 'transfer') return { kind, accountId: id };
 	if (kind === 'cost') return { kind, costId: id };
 	return null;
 }

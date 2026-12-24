@@ -72,6 +72,11 @@ export type TaxRules = {
 	/** Null while the figures of the year are not published. */
 	profit: ProfitRules | null;
 	depreciation: DepreciationRules;
+	/**
+	 * Up to this amount in cents, VAT included, a simplified invoice such as a till receipt
+	 * is enough to deduct the VAT. Above it a full invoice is needed.
+	 */
+	simplifiedInvoiceLimit: number;
 	sources: {
 		vatRates: Source;
 		korTurnoverLimit: Source;

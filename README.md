@@ -18,16 +18,21 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
 
 ## Wat het kan
 
-- **Facturen** met pdf, eigen nummering, creditfacturen, deelbetalingen en terugbetalingen.
-  Kopieer een vorige factuur, of deel de pdf vanaf je telefoon (via `https`).
-- **Kosten** met een foto of pdf van de bon, ook btw verlegd en aankopen in het buitenland.
+- **Facturen** met pdf, je eigen logo, eigen nummering, creditfacturen, deelbetalingen en
+  terugbetalingen. Kopieer een vorige factuur, of deel de pdf vanaf je telefoon (via `https`).
+- **Kosten**: een bon die al betaald is, of een inkoopfactuur met vervaldatum die openstaat
+  tot je hem betaalt. Voeg de foto of pdf toe door te kiezen of te slepen, of bewaar eerst
+  alleen de bon als concept. Ook btw verlegd en aankopen in het buitenland.
 - **Btw-aangifte** per maand, kwartaal of jaar: de bedragen per rubriek, die je zelf overneemt
   bij de Belastingdienst. Met kleineondernemersregeling (KOR) en vrijstelling.
 - **Bank**: lees een CAMT.053-bestand, of csv van ING of Rabobank, en bevestig per regel wat
-  het was.
-- **Jaaroverzicht**: winst-en-verliesrekening, balans, journaal en afschrijvingen.
+  het was. Meerdere zakelijke rekeningen mag, bijvoorbeeld een spaarrekening voor de btw:
+  overboekingen daartussen tellen niet als omzet of kosten.
+- **Klanten** met wat er openstaat, de omzet van dit jaar en hoe snel ze betalen.
+- **Jaaroverzicht**: winst-en-verliesrekening, balans, journaal en afschrijvingen. Omzet telt
+  op de leverdatum, of op de factuurdatum als die niet is ingevuld.
 - **Eigen gegevens**: export per jaar, back-up en terugzetten.
-- **Op je telefoon** net zo goed als op je computer.
+- **Op je telefoon** net zo goed als op je computer, licht of donker.
 
 <table>
   <tr>
@@ -69,10 +74,12 @@ getal onder `ports` en het getal in `ORIGIN`.
 
 ### Je eerste stappen
 
-1. Vul onder **Instellingen** je bedrijfsgegevens en btw-regeling in.
+1. Vul onder **Instellingen** bij **Bedrijfsgegevens**, **Btw** en **Betaalgegevens** je
+   gegevens in. Een logo mag ook (PNG, JPG of SVG).
 2. Voeg een klant toe en maak je eerste factuur.
 3. Maak een foto van een bon bij **Kosten**.
-4. Lees bij **Bank** een bestand van je bank in en vul je beginsaldo in.
+4. Lees bij **Bank** een bestand van je bank in en vul per rekening het beginsaldo in. Bij een
+   onbekende rekening vraagt Stuiver eerst of die zakelijk is. Lees geen privérekening in.
 
 Begin je halverwege het jaar, zet dan bij Instellingen het volgende factuurnummer goed, en
 markeer onder **Btw** de aangiftes die je al elders hebt gedaan als ingediend.
@@ -208,7 +215,7 @@ blijft bewaard.
 
 ## Ontwikkelen
 
-Je hebt Node.js 22.17 of nieuwer nodig.
+Je hebt Node.js 26 of nieuwer nodig.
 
 ```bash
 git clone https://github.com/m-ers/stuiver.git

@@ -7,6 +7,7 @@ import { dataDir, getDb, keepSnapshotFresh } from '#lib/server/db.ts';
 import { oidcConfig } from '#lib/server/oidc.ts';
 import { setSessionCookie } from '#lib/server/session-cookie.ts';
 import { deleteExpiredSessions, SESSION_COOKIE, validateSession } from '#lib/server/sessions.ts';
+import { readTheme, THEME_COOKIE, themeColors } from '#lib/theme.ts';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
@@ -52,12 +53,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 		redirect(303, '/');
 	}
 
+	const theme = readTheme(event.cookies.get(THEME_COOKIE));
+	const colors = themeColors(theme);
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) => html.replace('%lang%', event.locals.language)
+		transformPageChunk: ({ html }) =>
+			html
+				.replace('%lang%', event.locals.language)
+				.replace('%theme%', theme)
+				.replace('%theme-light%', colors.light)
+				.replace('%theme-dark%', colors.dark)
 	});
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	// No page may be put in a frame, except a receipt on a page of Stuiver itself.
-	const framed = event.route.id === '/(app)/costs/[id]/receipt';
+	const framed =
+		event.route.id === '/(app)/costs/[id]/receipt' ||
+		event.route.id === '/(app)/costs/drafts/[id]/receipt';
 	response.headers.set('X-Frame-Options', framed ? 'SAMEORIGIN' : 'DENY');
 	response.headers.set('Referrer-Policy', 'same-origin');
 	response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');

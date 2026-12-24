@@ -281,6 +281,33 @@ describe('a purchase that is depreciated', () => {
 	});
 });
 
+describe('the date of a sale', () => {
+	const dateOf = (changes: Partial<LedgerInvoice>) =>
+		invoiceBookings({ ...invoice, ...changes })[0]!.date;
+
+	it('is the delivery date, and without one the invoice date', () => {
+		expect(dateOf({ deliveryDate: '2026-02-28' })).toBe('2026-02-28');
+		expect(dateOf({ deliveryDate: '' })).toBe('2026-03-30');
+		expect(dateOf({})).toBe('2026-03-30');
+	});
+
+	it('keeps work invoiced in advance out of the turnover until it is done', () => {
+		const made = invoiceBookings({ ...invoice, deliveryDate: '2027-01-10', payments: [] });
+		expect(made.map((one) => one.date)).toEqual(['2026-03-30', '2027-01-10']);
+		const sum = (upTo: string, account: string) =>
+			made
+				.filter((one) => one.date <= upTo)
+				.flatMap((one) => one.lines)
+				.filter((line) => line.account.startsWith(account))
+				.reduce((total, line) => total + line.amount, 0);
+		expect(sum('2026-12-31', 'receivable')).toBe(invoice.total);
+		expect(sum('2026-12-31', 'revenue')).toBe(0);
+		expect(sum('2026-12-31', 'received-in-advance')).toBeLessThan(0);
+		expect(sum('2027-12-31', 'received-in-advance')).toBe(0);
+		expect(sum('2027-12-31', 'revenue')).toBeLessThan(0);
+	});
+});
+
 describe('all bookings', () => {
 	it('come out oldest first', () => {
 		const made = deriveBookings(

@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { formatDateShort } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
-	import { accountName } from '#lib/ledger/accounts.ts';
+	import { lineName } from '#lib/ledger/accounts.ts';
 	import {
 		JOURNAL_SORT_KEYS,
 		journalQuery,
@@ -112,7 +112,7 @@
 									<span class="kind muted">{j.types[booking.source.type]} {booking.reference}</span>
 								</td>
 							{/if}
-							<td class="account">{accountName(line.account, t)}</td>
+							<td class="account">{lineName(line, t)}</td>
 							<td class="debit figures">{money(line.amount)}</td>
 							<td class="credit figures">{money(-line.amount)}</td>
 						</tr>

@@ -12,6 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { describe, expect, it } from 'vitest';
+import { png } from '../logo-samples.ts';
+import { currentLogo, currentLogoId, getLogo, setLogo } from './logo.ts';
 import { createAdmin, checkAdminPassword } from './admin.ts';
 import { backupFile, removeUnfinishedBackups } from './backup.ts';
 import { createCost, getReceipt, listCosts } from './costs.ts';
@@ -45,6 +47,7 @@ async function backup() {
 		},
 		{ name: 'bon.pdf', type: 'application/pdf', content: pdf }
 	);
+	setLogo(db, { type: 'image/png', content: png(30, 10) }, 120);
 	const file = join(folder(), 'back-up.db');
 	writeFileSync(file, await buffer(backupFile(db, dir).stream));
 	return { db, dir, file };
@@ -82,6 +85,8 @@ describe('restoring a backup', () => {
 		const [cost] = listCosts(db);
 		expect(cost!.supplier).toBe('Bruna');
 		expect(getReceipt(db, cost!.id)!.content).toEqual(pdf);
+		expect(getLogo(db, currentLogoId(db)!)!.content).toEqual(png(30, 10));
+		expect(currentLogo(db)!.size).toBe(120);
 		expect(db.prepare('SELECT count(*) FROM session').pluck().get()).toBe(0);
 		db.close();
 	}

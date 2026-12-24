@@ -1,9 +1,16 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { copyCostForm, emptyCostForm, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
+import {
+	copyCostForm,
+	emptyCostForm,
+	knownInvoices,
+	MAX_RECEIPT_BYTES,
+	readCostForm
+} from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
-import { createCost, getCost, listSuppliers, readReceipt } from '#lib/server/costs.ts';
+import { isEmptyDraft, saveDraft } from '#lib/server/cost-drafts.ts';
+import { createCost, getCost, listCosts, listSuppliers, readReceipt } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { schemeOn } from '#lib/vat-scheme.ts';
 import { parseId } from '#lib/server/params.ts';
@@ -25,6 +32,7 @@ export const load: PageServerLoad = ({ url, locals }) => {
 		back: source ? `/costs/${source.id}` : '/costs',
 		schemes,
 		suppliers: listSuppliers(db),
+		invoices: knownInvoices(listCosts(db)),
 		today
 	};
 };
@@ -40,6 +48,13 @@ export const actions: Actions = {
 			errors.receipt = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);
 		} else if (receipt === 'wrong-type') {
 			errors.receipt = t.costs.invalid.receiptWrongType;
+		}
+		if (form.has('draft') && typeof receipt !== 'string') {
+			if (isEmptyDraft(values, receipt !== null)) {
+				return fail(400, { values, errors: { supplier: t.costs.draftEmpty } });
+			}
+			saveDraft(db, null, values, receipt ?? 'keep');
+			redirect(303, '/costs?done=draft');
 		}
 		if (!cost || typeof receipt === 'string') return fail(400, { values, errors });
 		createCost(db, cost, receipt);

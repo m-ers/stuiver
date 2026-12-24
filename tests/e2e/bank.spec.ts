@@ -50,7 +50,11 @@ test('a new installation with a client and an invoice', async ({ page }) => {
 	await page.getByLabel('Postcode').fill('1234 AB');
 	await page.getByLabel('Plaats').fill('Utrecht');
 	await page.getByLabel('KvK-nummer').fill('12345678');
+	await save(page);
+	await page.goto('/settings/vat');
 	await page.getByLabel('Btw-identificatienummer').fill('NL001234567B01');
+	await save(page);
+	await page.goto('/settings/payment');
 	await page.getByLabel('IBAN').fill('NL91ABNA0417164300');
 	await save(page);
 
@@ -73,7 +77,14 @@ test('a new installation with a client and an invoice', async ({ page }) => {
 });
 
 test('nothing of the bank can be seen without signing in', async ({ page }) => {
-	for (const path of ['/bank', '/bank/1', '/bank/1/cost', '/bank/opening']) {
+	for (const path of [
+		'/bank',
+		'/bank/1',
+		'/bank/1/cost',
+		'/bank/1/transfer',
+		'/bank/opening',
+		'/bank/accounts/new'
+	]) {
 		await page.goto(path);
 		expect(new URL(page.url()).pathname, path).toBe('/login');
 	}
@@ -162,7 +173,7 @@ test('on a phone the menu fits and the settings stand at the top', async ({ page
 	const wider = await page.evaluate(
 		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 	);
-	expect(wider).toBe(0);
+	expect(wider).toBeLessThanOrEqual(0);
 	await expect(page.getByRole('navigation', { name: 'Hoofdmenu' }).getByRole('link')).toHaveCount(
 		6
 	);
@@ -183,7 +194,9 @@ async function invoice(page: Page, price: string) {
 }
 
 const wider = (page: Page) =>
-	page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+	page.evaluate(() =>
+		Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)
+	);
 
 test('one transfer is divided over two invoices, on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
@@ -248,18 +261,20 @@ test('more than is open is booked on one invoice only after a yes', async ({ pag
 	await expect(page.getByText('De regel is verwerkt.')).toBeVisible();
 });
 
-test('the owner moves to another account', async ({ page }) => {
+test('a file of an unknown account asks whether it is a business account', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
 	await signIn(page, '/bank');
-	const next = camt([{ ref: '8', amount: '1.00', way: 'CRDT', name: 'Nieuw' }], {
+	const savings = camt([{ ref: '8', amount: '1.00', way: 'CRDT', name: 'Nieuw' }], {
 		iban: 'NL20INGB0001234567'
 	});
-	await read(page, next);
-	await expect(page.getByText('Bent u van rekening gewisseld?')).toBeVisible();
-	await page.getByRole('link', { name: 'IBAN wijzigen' }).click();
-	await page.getByLabel('IBAN').fill('NL20INGB0001234567');
-	await save(page);
-	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
-	await page.goto('/bank');
-	await read(page, next);
+	await read(page, savings);
+	const question = page.getByRole('dialog');
+	await expect(question).toContainText('NL20 INGB 0001 2345 67');
+	await question.getByRole('button', { name: /^Ja/ }).click();
 	await expect(page.getByText('1 regel ingelezen.')).toBeVisible();
+	await expect(page.getByText('Totaal', { exact: true })).toBeVisible();
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
 });

@@ -1,12 +1,14 @@
 import type Database from 'better-sqlite3';
 import { isIsoDate, type IsoDate } from '../dates.ts';
-import { owedBack, paymentsSeen } from '../invoice.ts';
+import { openAmount, owedBack, paymentsSeen, type Over } from '../invoice.ts';
 import type { Cents } from '../money.ts';
 import { getInvoice, standingOf } from './invoices.ts';
 
 export type PaymentResult =
 	| { ok: true; id: number }
-	| { ok: false; reason: 'not-payable' | 'changed-meanwhile' | 'more-than-owed' };
+	| { ok: false; reason: 'not-payable' | 'changed-meanwhile' | 'more-than-owed' }
+	/** Recorded only when asked again with `confirm` as `confirmed`. */
+	| { ok: false; reason: 'more-than-open'; over: Over; confirm: string };
 
 /**
  * Records money that moved for an issued invoice: above zero what the client paid, below
@@ -18,12 +20,15 @@ export type PaymentResult =
  *
  * With `seen` (see paymentsSeen), the payment is only recorded when the payments are still
  * what the screen showed, so that one payment is not entered twice.
+ *
+ * With `confirmed`, as for a payment typed by hand, more than is open is only recorded when
+ * that says the owner saw by how much: '' at first, then the `confirm` of the refusal.
  */
 export function addPayment(
 	db: Database.Database,
 	invoiceId: number,
 	payment: { paidOn: IsoDate; amount: Cents },
-	options: { seen?: string } = {}
+	options: { seen?: string; confirmed?: string } = {}
 ): PaymentResult {
 	const { paidOn, amount } = payment;
 	if (!isIsoDate(paidOn)) throw new RangeError(`Not a date: ${paidOn}`);
@@ -41,6 +46,16 @@ export function addPayment(
 			}
 			if (amount < 0 && -amount > owedBack(standingOf(invoice))) {
 				return { ok: false, reason: 'more-than-owed' };
+			}
+			const standing = standingOf(invoice);
+			const open = openAmount(standing);
+			if (options.confirmed !== undefined && amount > 0 && amount > open) {
+				const confirm = `${invoiceId}:${amount - open}`;
+				if (options.confirmed !== confirm) {
+					const owed = owedBack(standing);
+					const over = { number: invoice.number!, open, amount, ...(owed > 0 && { owed }) };
+					return { ok: false, reason: 'more-than-open', over, confirm };
+				}
 			}
 			const result = db
 				.prepare(

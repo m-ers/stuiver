@@ -169,7 +169,7 @@ export function readCompanyForm(
 	}
 
 	if (Object.keys(errors).length > 0 || !isVatScheme(vatScheme) || !vatPeriod) {
-		return { values, errors };
+		return { values, errors, since };
 	}
 	const { vatSchemeSince: _since, ...details } = values;
 	return {
@@ -178,6 +178,57 @@ export function readCompanyForm(
 		company: { ...details, vatScheme, vatPeriod, paymentTermDays: Number(values.paymentTermDays) },
 		since
 	};
+}
+
+/** The settings are filled in a form per subject; these are their fields. */
+export const COMPANY_SECTIONS = {
+	business: ['name', 'address', 'postcode', 'city', 'kvk', 'email', 'phone'],
+	vat: ['vatScheme', 'vatSchemeSince', 'vatPeriod', 'vatId'],
+	payment: ['iban', 'accountHolder', 'paymentTermDays']
+} as const satisfies Record<string, readonly (keyof CompanyFormValues)[]>;
+export type CompanySection = keyof typeof COMPANY_SECTIONS;
+
+/**
+ * Reads the form of one subject. What it does not ask stays as it is, and a mistake or
+ * something missing there is not its business.
+ */
+export function readCompanySection(
+	section: CompanySection,
+	form: FormData,
+	current: Company,
+	t: Texts,
+	savedScheme?: VatScheme,
+	today: IsoDate = todayInTheNetherlands()
+): { values: CompanyFormValues; errors: CompanyFormErrors; company?: Company; since?: IsoDate } {
+	const fields: readonly (keyof CompanyFormValues)[] = COMPANY_SECTIONS[section];
+	const whole = new FormData();
+	for (const [name, value] of Object.entries(toFormValues(current, today))) {
+		if (name !== 'vatSchemeSince') whole.set(name, value);
+	}
+	for (const field of fields) whole.set(field, form.get(field) ?? '');
+	const read = readCompanyForm(whole, t, savedScheme, today);
+	const errors: CompanyFormErrors = Object.fromEntries(
+		Object.entries(read.errors).filter(([name]) => fields.includes(name as keyof CompanyFormValues))
+	);
+	if (Object.keys(errors).length > 0) return { values: read.values, errors };
+	const company: Company = { ...current };
+	for (const field of fields) {
+		if (field === 'vatSchemeSince') continue;
+		Object.assign(company, {
+			[field]: field === 'paymentTermDays' ? Number(read.values[field]) : read.values[field]
+		});
+	}
+	return { values: read.values, errors, company, since: read.since };
+}
+
+/** The form where the first of the missing details is filled in. */
+export function settingsFor(missing: readonly InvoiceDetail[]): string {
+	const first = missing[0];
+	return first === 'vatId'
+		? '/settings/vat'
+		: first === 'iban'
+			? '/settings/payment'
+			: '/settings/company';
 }
 
 /** The details an invoice cannot do without. */

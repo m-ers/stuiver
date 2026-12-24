@@ -1,7 +1,8 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Client } from '#lib/client.ts';
-import { todayInTheNetherlands } from '#lib/dates.ts';
+import { todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
+import { owingByClient, revenueByClient, usualDaysToPay } from '#lib/server/client-figures.ts';
 import { deleteClient, getClient } from '#lib/server/clients.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
@@ -16,10 +17,17 @@ function clientFrom(param: string): Client {
 
 export const load: PageServerLoad = ({ params }) => {
 	const client = clientFrom(params.id);
+	const db = getDb();
+	const today = todayInTheNetherlands();
+	const invoices = listInvoices(db, { clientId: client.id });
 	return {
 		client,
-		invoices: listInvoices(getDb(), { clientId: client.id }),
-		today: todayInTheNetherlands()
+		invoices,
+		today,
+		year: yearOf(today),
+		revenue: revenueByClient(db, yearOf(today)).get(client.id) ?? 0,
+		owing: owingByClient(invoices, today).get(client.id) ?? { open: 0, late: 0 },
+		daysToPay: usualDaysToPay(db, client.id)
 	};
 };
 

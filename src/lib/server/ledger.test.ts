@@ -1,10 +1,13 @@
+import type Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import type { ClientDetails } from '../client.ts';
 import type { Company } from '../company.ts';
 import { openAmount, type DraftInput, type LineItem } from '../invoice.ts';
+import { monthlyAmounts, yearOverview } from '../ledger/year.ts';
+import { revenueByClient, usualDaysToPay } from './client-figures.ts';
 import { createClient } from './clients.ts';
 import { saveCompany } from './company.ts';
-import { createCost, deleteCost, getCost, updateCost } from './costs.ts';
+import { createCost, deleteCost, getCost, setPaid, updateCost } from './costs.ts';
 import { openDatabase } from './db.ts';
 import {
 	createCreditDraft,
@@ -240,5 +243,153 @@ describe('the ledger of the database', () => {
 		const { issued, closing } = setup({ vatScheme: 'kor', vatId: '' });
 		issued(10_000);
 		expect(closing()).toEqual({ receivable: 10_000, 'revenue-untaxed': -10_000 });
+	});
+});
+
+describe('turnover on the delivery date', () => {
+	const year = (db: ReturnType<typeof openDatabase>, of: number) =>
+		yearOverview(readBookings(db), of);
+	const issue = (
+		{ db, input }: ReturnType<typeof setup>,
+		invoiceDate: string,
+		deliveryDate: string
+	) => {
+		const id = createDraft(db, { ...input(10_000), invoiceDate, deliveryDate });
+		expect(issueInvoice(db, id)).toMatchObject({ ok: true });
+		return id;
+	};
+	/** Turnover of both years, after checking that both balance sheets balance. */
+	const turnover = (db: ReturnType<typeof openDatabase>) =>
+		[2026, 2027].map((of) => {
+			const overview = year(db, of);
+			expect(overview.assetsTotal).toBe(overview.equityTotal + overview.liabilitiesTotal);
+			return overview.revenueTotal;
+		});
+
+	it('counts an invoice made in the new year for work of the old one', () => {
+		const at = setup();
+		issue(at, '2027-01-05', '2026-12-28');
+		expect(turnover(at.db)).toEqual([10_000, 0]);
+		expect(year(at.db, 2027).earlierResult).toBe(10_000);
+		expect(monthlyAmounts(readBookings(at.db), 2026)[11]!.revenue).toBe(10_000);
+	});
+
+	it('counts an invoice made ahead in the year of the work, also when paid before it', () => {
+		const at = setup();
+		const id = issue(at, '2026-12-15', '2027-01-05');
+		expect(turnover(at.db)).toEqual([0, 10_000]);
+		// Owed by the client, the VAT owed on, and the rest still to be earned.
+		expect(year(at.db, 2026)).toMatchObject({ assetsTotal: 12_100, liabilitiesTotal: 12_100 });
+		payInFull(at.db, id, '2026-12-20');
+		expect(turnover(at.db)).toEqual([0, 10_000]);
+		expect(year(at.db, 2026)).toMatchObject({ assetsTotal: 12_100, equityTotal: 0 });
+		expect(year(at.db, 2027)).toMatchObject({ assetsTotal: 12_100, liabilitiesTotal: 2100 });
+	});
+
+	it('takes turnover back in the year it was counted in, for a credit note of a later year', () => {
+		const at = setup();
+		const id = issue(at, '2026-12-28', '2026-12-28');
+		const credit = createCreditDraft(at.db, id, '2027-02-01');
+		if (!credit.ok) throw new Error(credit.reason);
+		expect(issueInvoice(at.db, credit.id)).toMatchObject({ ok: true });
+		expect(turnover(at.db)).toEqual([0, 0]);
+		expect(year(at.db, 2027)).toMatchObject({ assetsTotal: 0, equityTotal: 0 });
+	});
+
+	it('leaves the old year as it was when the credit note comes a year later', () => {
+		const at = setup();
+		const id = issue(at, '2026-12-01', '2026-12-01');
+		const credit = createCreditDraft(at.db, id, '2027-02-01');
+		if (!credit.ok) throw new Error(credit.reason);
+		expect(issueInvoice(at.db, credit.id)).toMatchObject({ ok: true });
+		expect(turnover(at.db)).toEqual([0, 0]);
+		// At the end of 2026 the client still owed it, and the VAT was owed on.
+		const before = year(at.db, 2026);
+		expect(before.assets.find((row) => row.account === 'receivable')?.amount).toBe(12_100);
+		expect(before.vatDue).toBe(2100);
+		expect(year(at.db, 2027)).toMatchObject({ assetsTotal: 0, liabilitiesTotal: 0 });
+	});
+
+	it('counts an invoice and its credit note together when the delivery is a year later', () => {
+		const at = setup();
+		const id = issue(at, '2026-12-15', '2027-01-05');
+		const credit = createCreditDraft(at.db, id, '2026-12-16');
+		if (!credit.ok) throw new Error(credit.reason);
+		expect(issueInvoice(at.db, credit.id)).toMatchObject({ ok: true });
+		expect(turnover(at.db)).toEqual([0, 0]);
+		for (const of of [2026, 2027]) {
+			expect(year(at.db, of)).toMatchObject({ assetsTotal: 0, liabilitiesTotal: 0 });
+		}
+	});
+});
+
+describe('an invoice of a supplier', () => {
+	const owed = {
+		date: '2026-12-01',
+		supplier: 'Drukkerij',
+		description: 'Folders',
+		category: 'marketing' as const,
+		total: 12_100,
+		vat: 'high' as const,
+		vatAmount: 2100,
+		deductibleVat: 2100,
+		paidWith: 'business' as const,
+		invoice: { number: 'D-1', dueDate: '2026-12-31', paidDate: null }
+	};
+	const balance = (db: Database.Database, account: string, to = '2027-12-31') =>
+		readBalances(db, { from: '2026-01-01', to }, '2027-12-31').find((one) => one.id === account)
+			?.closing ?? 0;
+
+	it('is a debt until it is marked as paid, and leaves the bank alone until then', () => {
+		const db = openDatabase(':memory:');
+		const id = createCost(db, owed, null);
+		expect(balance(db, 'payable')).not.toBe(0);
+		expect(Math.abs(balance(db, 'payable'))).toBe(12_100);
+		expect(balance(db, 'bank')).toBe(0);
+		expect(balance(db, 'private')).toBe(0);
+
+		expect(setPaid(db, id, { date: '2027-01-05', with: 'private' })).toBe(true);
+		expect(Math.abs(balance(db, 'payable', '2026-12-31'))).toBe(12_100);
+		expect(balance(db, 'payable')).toBe(0);
+		expect(Math.abs(balance(db, 'private'))).toBe(12_100);
+		expect(balance(db, 'bank')).toBe(0);
+
+		expect(setPaid(db, id, null)).toBe(true);
+		expect(getCost(db, id)!.invoice!.paidDate).toBeNull();
+		expect(balance(db, 'private')).toBe(0);
+	});
+
+	it('cannot mark a receipt as paid', () => {
+		const db = openDatabase(':memory:');
+		const id = createCost(db, { ...owed, invoice: null }, null);
+		expect(setPaid(db, id, { date: '2027-01-05', with: 'private' })).toBe(false);
+		expect(balance(db, 'payable')).toBe(0);
+	});
+});
+
+describe('the figures of a client', () => {
+	it('count turnover by the delivery date, without VAT, and the days it takes to pay', () => {
+		const db = openDatabase(':memory:');
+		saveCompany(db, company);
+		const clientId = createClient(db, client);
+		const issued = (deliveryDate: string, invoiceDate: string) => {
+			const id = createDraft(db, {
+				clientId,
+				invoiceDate,
+				deliveryDate,
+				reference: '',
+				note: '',
+				lines: [{ description: 'Werk', quantity: 100, unitPrice: 10_000, vat: 'high' }]
+			});
+			issueInvoice(db, id);
+			return id;
+		};
+		const old = issued('2026-12-20', '2027-01-03');
+		issued('2027-02-01', '2027-02-01');
+		expect(revenueByClient(db, 2026).get(clientId)).toBe(10_000);
+		expect(revenueByClient(db, 2027).get(clientId)).toBe(10_000);
+		expect(usualDaysToPay(db, clientId)).toBeNull();
+		addPayment(db, old, { paidOn: '2027-01-13', amount: 12_100 });
+		expect(usualDaysToPay(db, clientId)).toBe(10);
 	});
 });

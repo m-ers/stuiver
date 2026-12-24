@@ -56,19 +56,13 @@
 
 <style>
 	figure {
-		--turnover: #08a674;
-		--costs: #4a63b8;
+		--turnover: var(--chart-turnover, #08a674);
+		--costs: var(--chart-costs, #4a63b8);
 		margin: 0;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		align-content: end;
 		gap: 12px;
-	}
-	@media (prefers-color-scheme: dark) {
-		figure {
-			--turnover: #1fae7c;
-			--costs: #6f86d6;
-		}
 	}
 	figcaption {
 		display: flex;

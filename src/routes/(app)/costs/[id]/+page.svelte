@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { Copy, FileText, Pencil, Trash2 } from '@lucide/svelte';
+	import { enhance } from '$app/forms';
+	import DateField from '#lib/components/DateField.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Question from '#lib/components/Question.svelte';
 	import ReceiptView from '#lib/components/ReceiptView.svelte';
+	import ReceiptDrop from '#lib/components/ReceiptDrop.svelte';
+	import { MAX_RECEIPT_BYTES, PAID_WITH, RECEIPT_TYPES } from '#lib/cost.ts';
+	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	const t = $derived(pageTexts());
 	const cost = $derived(data.cost);
 	const depreciation = $derived(data.depreciation);
@@ -16,6 +21,30 @@
 	const receiptHref = $derived(`/costs/${cost.id}/receipt`);
 
 	let asking = $state(false);
+
+	let input = $state<HTMLInputElement>();
+	let tooLarge = $state('');
+	/** With scripts, choosing or dropping a file is all it takes. */
+	let scripted = $state(false);
+	$effect(() => {
+		scripted = true;
+	});
+
+	/** Sends the file at once, a large photo made smaller first. */
+	async function attach(file: File) {
+		if (!input) return;
+		tooLarge = '';
+		const kept = await shrinkPhoto(file);
+		if (kept.size > MAX_RECEIPT_BYTES) {
+			input.value = '';
+			tooLarge = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);
+			return;
+		}
+		const files = new DataTransfer();
+		files.items.add(kept);
+		input.files = files.files;
+		input.form!.requestSubmit();
+	}
 </script>
 
 <svelte:head>
@@ -28,6 +57,12 @@
 	<p class="muted">{formatDate(cost.date, t.locale)}</p>
 </header>
 
+{#if data.sameNumber}
+	<Notice kind="warn"><p>{t.costs.sameNumber}</p></Notice>
+{/if}
+{#if form?.error}
+	<Notice kind="serious"><p>{form.error}</p></Notice>
+{/if}
 {#if data.double}
 	<Notice kind="warn"><p>{t.costs.possibleDouble}</p></Notice>
 {/if}
@@ -81,16 +116,65 @@
 	<!-- On a wide screen the figures are on the left and the receipt on the right. -->
 	<div class="columns">
 		<div class="figures-side">
+			{#if cost.invoice && !cost.invoice.paidDate}
+				<div class="card owed">
+					<p class={{ late: data.late }}>
+						<strong>
+							{data.late
+								? t.costs.lateSince(formatDate(cost.invoice.dueDate, t.locale))
+								: t.costs.dueOn(formatDate(cost.invoice.dueDate, t.locale))}
+						</strong>
+					</p>
+					<form method="POST" action="?/pay" {@attach enhance()}>
+						<DateField
+							label={t.costs.paidDate}
+							name="paidDate"
+							value={form?.paidDate ?? data.today}
+							width="short"
+							max={data.today}
+							required
+						/>
+						<label>
+							{t.costs.paidWith}
+							<select name="paidWith">
+								{#each PAID_WITH as one (one)}
+									<option value={one}>{t.costs.paidWithChoices[one]}</option>
+								{/each}
+							</select>
+						</label>
+						<button class="button">{t.costs.markPaid}</button>
+					</form>
+				</div>
+			{/if}
+
 			<div class="card">
 				<dl>
+					{#if cost.invoice}
+						<div>
+							<dt>{t.costs.invoiceNumber}</dt>
+							<dd>{cost.invoice.number || '–'}</dd>
+						</div>
+						<div>
+							<dt>{t.costs.dueDate}</dt>
+							<dd>{formatDate(cost.invoice.dueDate, t.locale)}</dd>
+						</div>
+						{#if cost.invoice.paidDate}
+							<div>
+								<dt>{t.costs.paidDate}</dt>
+								<dd>{formatDate(cost.invoice.paidDate, t.locale)}</dd>
+							</div>
+						{/if}
+					{/if}
 					<div>
 						<dt>{t.costs.category}</dt>
 						<dd>{t.costs.categories[cost.category]}</dd>
 					</div>
-					<div>
-						<dt>{t.costs.paidWith}</dt>
-						<dd>{t.costs.paidWithChoices[cost.paidWith]}</dd>
-					</div>
+					{#if !cost.invoice || cost.invoice.paidDate}
+						<div>
+							<dt>{t.costs.paidWith}</dt>
+							<dd>{t.costs.paidWithChoices[cost.paidWith]}</dd>
+						</div>
+					{/if}
 					{#if data.bank}
 						<div>
 							<dt>{t.menu.bank}</dt>
@@ -134,6 +218,35 @@
 					{/if}
 				</dl>
 			</div>
+
+			{#if data.lines.length > 0}
+				<section class="card" aria-labelledby="link">
+					<h2 id="link">{t.costs.linkBank}</h2>
+					<p class="muted">{t.costs.linkExplained}</p>
+					<form method="POST" action="?/link" {@attach enhance()}>
+						<ul class="lines">
+							{#each data.lines as line (line.id)}
+								<li>
+									<span>
+										<strong>{line.name}</strong>
+										<span class="muted">
+											{formatDate(line.date, t.locale)}, {money(line.amount)}
+										</span>
+										<span class="muted">{line.description}</span>
+									</span>
+									<button class="button quiet" name="line" value={line.id}>{t.costs.link}</button>
+								</li>
+							{/each}
+						</ul>
+					</form>
+				</section>
+			{/if}
+
+			{#if cost.invoice?.paidDate && !data.bank}
+				<form method="POST" action="?/unpay" {@attach enhance()}>
+					<button class="button quiet">{t.costs.markUnpaid}</button>
+				</form>
+			{/if}
 
 			{#if depreciation}
 				<section aria-labelledby="depreciation">
@@ -179,12 +292,89 @@
 				label={t.costs.receiptOf(cost.supplier)}
 			/>
 		{:else}
-			<p class="muted">{t.costs.noReceipt}</p>
+			<form
+				class="attach"
+				method="POST"
+				action="?/receipt"
+				enctype="multipart/form-data"
+				{@attach enhance()}
+			>
+				{#if scripted}
+					<ReceiptDrop pick={() => input?.click()} drop={(file) => void attach(file)} />
+				{:else}
+					<p class="muted">{t.costs.noReceipt}</p>
+				{/if}
+				<input
+					bind:this={input}
+					class={{ sr: scripted }}
+					type="file"
+					name="receipt"
+					accept={RECEIPT_TYPES.join(',')}
+					tabindex={scripted ? -1 : undefined}
+					aria-hidden={scripted ? 'true' : undefined}
+					aria-label={t.costs.addReceipt}
+					onchange={(event) => {
+						const file = event.currentTarget.files?.[0];
+						if (file) void attach(file);
+					}}
+				/>
+				{#if !scripted}<button class="button">{t.save}</button>{/if}
+				{#if tooLarge}<p class="problem" role="alert">{tooLarge}</p>{/if}
+			</form>
 		{/if}
 	</div>
 </div>
 
 <style>
+	.lines {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 12px;
+	}
+	.lines li {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+		overflow-wrap: anywhere;
+	}
+	.lines li > span {
+		display: grid;
+		min-width: 0;
+	}
+	.attach {
+		display: grid;
+		gap: 10px;
+		justify-items: start;
+	}
+	.problem {
+		color: var(--serious);
+	}
+	.owed,
+	.owed form {
+		display: grid;
+		gap: 12px;
+		justify-items: start;
+	}
+	.owed label {
+		display: grid;
+		gap: 6px;
+		font-weight: 600;
+	}
+	.owed select {
+		min-height: var(--tap);
+		padding: 0 14px;
+		border: 1px solid var(--field-edge);
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--ink);
+		font: inherit;
+	}
+	.late {
+		color: var(--serious);
+	}
 	header {
 		display: grid;
 		gap: 4px;
