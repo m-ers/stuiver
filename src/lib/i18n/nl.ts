@@ -795,6 +795,12 @@ export const nl = {
 		quantity: 'Aantal',
 		unitPrice: 'Prijs',
 		pricesExVat: 'Prijzen zijn exclusief btw.',
+		period: 'Periode',
+		periodFrom: 'Datum of vanaf',
+		periodTo: 't/m',
+		periodChoice: 'Snelle keuze',
+		periodChoose: 'Kies…',
+		periodBelow: 'Op alle regels hieronder toepassen',
 		vat: 'Btw',
 		amount: 'Bedrag',
 		moveLine: (n: number) => `Regel ${n} verplaatsen`,
@@ -881,7 +887,9 @@ export const nl = {
 			creditTooLarge: (number: string) =>
 				`De creditfactuur geeft meer terug dan op factuur ${number} staat, in totaal of per btw-tarief.`,
 			creditBeforeInvoice: (number: string) =>
-				`De datum van de creditfactuur ligt vóór de datum van factuur ${number}.`
+				`De datum van de creditfactuur ligt vóór de datum van factuur ${number}.`,
+			mixedSchemes:
+				'De regels vallen onder verschillende btw-regelingen. Maak per regeling een aparte factuur.'
 		},
 		korLimit: (limit: string) =>
 			`Met deze factuur komt u dit jaar boven ${limit} omzet. Dan vervalt de kleineondernemersregeling en moet u over deze factuur btw berekenen. Meld u af voor de KOR bij de Belastingdienst en pas daarna uw btw-regeling aan bij de bedrijfsgegevens.`,
@@ -931,6 +939,8 @@ export const nl = {
 			otherYear: (number: string, year: number) =>
 				`Factuur ${number} hoort bij ${year}. Kies een datum in ${year}.`,
 			deliveryFarOff: 'Deze datum ligt meer dan een jaar voor of na de factuurdatum.',
+			periodOrder: 'Deze datum ligt voor de begindatum.',
+			periodFarOff: 'Deze periode ligt te ver van de factuurdatum.',
 			tooManyBreaks: (max: number) => `Gebruik maximaal ${max} regeleinden.`,
 			noLines: 'Vul minstens één regel in.',
 			tooManyLines: (max: number) => `Een factuur heeft maximaal ${max} regels.`,
@@ -1137,6 +1147,8 @@ export const nl = {
 		vat: 'Btw',
 		amount: 'Bedrag',
 		reversedShort: 'Verlegd',
+		lineDate: (date: string) => `Leverdatum: ${date}`,
+		linePeriod: (from: string, to: string) => `Periode: ${from} t/m ${to}`,
 		subtotal: 'Subtotaal',
 		vatLine: (rate: number) => `${rate}% btw`,
 		vatLineOver: (rate: number, base: string) => `${rate}% btw over ${base}`,

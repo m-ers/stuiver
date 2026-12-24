@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { accountLabel } from '../bank/account.ts';
+import { amountOf } from '../invoice.ts';
 import type { IsoDate } from '../dates.ts';
 import { accountBalances, type AccountBalance, type Period } from '../ledger/balances.ts';
 import {
@@ -16,6 +17,7 @@ import { listCosts } from './costs.ts';
 type InvoiceRow = {
 	id: number;
 	number: string;
+	client_id: number;
 	client_name: string;
 	invoice_date: IsoDate;
 	delivery_date: IsoDate;
@@ -30,22 +32,51 @@ type PaymentRow = {
 	bank: number | null;
 };
 
-type VatRow = { invoice_id: number; kind: SaleVat; base: Cents; amount: Cents };
+type PeriodRow = {
+	invoice_id: number;
+	kind: SaleVat;
+	quantity: number;
+	unitPrice: Cents;
+	from: IsoDate;
+	to: IsoDate;
+};
+
+type VatRow = {
+	invoice_id: number;
+	kind: SaleVat;
+	percent: number;
+	base: Cents;
+	amount: Cents;
+};
 
 /** The issued invoices and credit notes, with their amounts as they were stored. */
-function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
+export function ledgerInvoices(db: Database.Database): (LedgerInvoice & { clientId: number })[] {
 	const rows = db
 		.prepare(
-			`SELECT id, number, json_extract(buyer, '$.name') AS client_name, invoice_date, delivery_date,
+			`SELECT id, number, client_id, json_extract(buyer, '$.name') AS client_name, invoice_date, delivery_date,
 				total
 			 FROM invoice WHERE status = 'issued'`
 		)
 		.all() as InvoiceRow[];
 	const vat = new Map<number, VatRow[]>();
 	for (const row of db
-		.prepare('SELECT invoice_id, kind, base, amount FROM invoice_vat ORDER BY invoice_id, kind')
+		.prepare(
+			'SELECT invoice_id, kind, percent, base, amount FROM invoice_vat ORDER BY invoice_id, kind'
+		)
 		.all() as VatRow[]) {
 		vat.set(row.invoice_id, [...(vat.get(row.invoice_id) ?? []), row]);
+	}
+	const periods = new Map<number, NonNullable<LedgerInvoice['periods']>[number][]>();
+	for (const row of db
+		.prepare(
+			`SELECT invoice_id, vat AS kind, quantity, unit_price AS unitPrice, period_from AS "from",
+				period_to AS "to"
+			 FROM invoice_line WHERE period_from <> '' ORDER BY invoice_id, position`
+		)
+		.all() as PeriodRow[]) {
+		const { invoice_id, kind, from, to } = row;
+		const line = { kind, from, to, amount: amountOf(row) };
+		periods.set(invoice_id, [...(periods.get(invoice_id) ?? []), line]);
 	}
 	const payments = new Map<number, PaymentRow[]>();
 	// A payment that is tied to the bank counts on the day of the bank, also when it was
@@ -67,11 +98,18 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 	return rows.map((row) => ({
 		id: row.id,
 		number: row.number,
+		clientId: row.client_id,
 		clientName: row.client_name,
 		invoiceDate: row.invoice_date,
 		deliveryDate: row.delivery_date,
 		total: row.total,
-		vat: (vat.get(row.id) ?? []).map(({ kind, base, amount }) => ({ kind, base, amount })),
+		periods: periods.get(row.id) ?? [],
+		vat: (vat.get(row.id) ?? []).map(({ kind, percent, base, amount }) => ({
+			kind,
+			percent,
+			base,
+			amount
+		})),
 		payments: (payments.get(row.id) ?? []).map(({ id, paidOn, amount, bank }) => ({
 			id,
 			paidOn,

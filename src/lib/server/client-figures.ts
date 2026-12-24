@@ -2,7 +2,9 @@ import type Database from 'better-sqlite3';
 import { burdenOf, type Cost } from '../cost.ts';
 import { daysBetween, yearOf, type IsoDate } from '../dates.ts';
 import { invoiceState, openAmount, type InvoiceSummary } from '../invoice.ts';
+import { turnoverOf } from '../ledger/turnover.ts';
 import type { Cents } from '../money.ts';
+import { ledgerInvoices } from './ledger.ts';
 
 /** The costs of each supplier. */
 export function costsByContact(costs: readonly Cost[]): Map<number, Cost[]> {
@@ -28,19 +30,19 @@ export type Owing = { open: Cents; late: Cents };
 
 /**
  * The turnover of a year per client, without VAT, counted as the year overview does: by
- * the delivery date, or the invoice date without one. Credit notes take it back.
+ * the delivery date, or the invoice date without one, and spread over the periods of
+ * lines that have one. Credit notes take it back.
  */
 export function revenueByClient(db: Database.Database, year: number): Map<number, Cents> {
-	const rows = db
-		.prepare(
-			`SELECT i.client_id AS id, SUM(v.base) AS revenue
-			 FROM invoice i JOIN invoice_vat v ON v.invoice_id = i.id
-			 WHERE i.status = 'issued'
-				AND substr(COALESCE(NULLIF(i.delivery_date, ''), i.invoice_date), 1, 4) = ?
-			 GROUP BY i.client_id`
-		)
-		.all(String(year)) as { id: number; revenue: Cents }[];
-	return new Map(rows.map((row) => [row.id, row.revenue]));
+	const all = new Map<number, Cents>();
+	for (const invoice of ledgerInvoices(db)) {
+		for (const { date, amount } of turnoverOf(invoice)) {
+			if (yearOf(date) === year) {
+				all.set(invoice.clientId, (all.get(invoice.clientId) ?? 0) + amount);
+			}
+		}
+	}
+	return all;
 }
 
 export function owingByClient(

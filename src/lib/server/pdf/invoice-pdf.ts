@@ -260,12 +260,16 @@ function draw(doc: PDFKit.PDFDocument, invoice: InvoiceDocument, options: PdfOpt
 	y += 18;
 	tableHead();
 	for (const row of invoice.rows) {
-		const height = heightOf(row.description, descriptionWidth, cell, 2.5) + 17;
+		const text = heightOf(row.description, descriptionWidth, cell, 2.5);
+		const small: Style = { size: 8.5, color: MUTED };
+		const period = row.period ? heightOf(row.period, descriptionWidth, small, 2) : 0;
+		const height = text + period + 17;
 		if (y + height > FLOOR) {
 			nextPage();
 			tableHead();
 		}
 		block(row.description, LEFT, y + 9, descriptionWidth, cell, 2.5);
+		if (row.period) block(row.period, LEFT, y + 9 + text, descriptionWidth, small, 2);
 		figures(row.quantity, quantityRight, y + 9, cell);
 		figures(row.unitPrice, priceRight, y + 9, cell);
 		if (invoice.columns.vat !== null) figures(row.vat, vatRight, y + 9, cell);

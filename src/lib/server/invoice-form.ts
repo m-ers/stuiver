@@ -20,7 +20,7 @@ import { schemeOn } from '../vat-scheme.ts';
 import { getClient, listClients } from './clients.ts';
 import { vatSchemes } from './company.ts';
 import { invoicePdf } from './invoice-files.ts';
-import { createDraft, getInvoice, updateInvoice } from './invoices.ts';
+import { createDraft, getInvoice, mixesSchemes, updateInvoice } from './invoices.ts';
 import { parseId } from './params.ts';
 
 /**
@@ -95,8 +95,10 @@ export function toInvoiceForm(invoice: Invoice, locale: string): InvoiceFormValu
 		// A draft that was delivered on the day of the invoice shows no delivery date, so the
 		// two keep going together. An invoice that has its number shows the date it states:
 		// changing its invoice date must not move the delivery, which decides the VAT period.
+		// With a period on every line it follows from those, and is not one that was typed.
 		deliveryDate:
-			invoice.number === null && invoice.deliveryDate === invoice.invoiceDate
+			invoice.lines.every((line) => line.period) ||
+			(invoice.number === null && invoice.deliveryDate === invoice.invoiceDate)
 				? ''
 				: invoice.deliveryDate,
 		reference: invoice.reference,
@@ -105,7 +107,9 @@ export function toInvoiceForm(invoice: Invoice, locale: string): InvoiceFormValu
 			description: line.description,
 			quantity: typed(line.quantity / 100, locale, 0),
 			unitPrice: typed(line.unitPrice / 100, locale, 2),
-			vat: line.vat
+			vat: line.vat,
+			...(line.period && { periodFrom: line.period.from }),
+			...(line.period && line.period.to !== line.period.from && { periodTo: line.period.to })
 		}))
 	};
 }
@@ -140,6 +144,8 @@ export function explainBlocker(blocker: Blocker, invoice: Invoice, t: Texts) {
 			return { text: b.creditNotNegative };
 		case 'credit-too-large':
 			return { text: b.creditTooLarge(original) };
+		case 'mixed-schemes':
+			return { text: b.mixedSchemes };
 		case 'credit-before-invoice':
 			return { text: b.creditBeforeInvoice(original) };
 	}
@@ -170,6 +176,10 @@ export async function saveInvoiceForm(
 		return { ok: false, values, errors: { ...errors, clientId: t.invoices.invalid.client } };
 	}
 	if (!draft) return { ok: false, values, errors };
+	if (mixesSchemes(db, draft, existing)) {
+		errors.blocked = [{ text: t.invoices.blockers.mixedSchemes }];
+		return { ok: false, values, errors };
+	}
 	if (!existing) return { ok: true, id: createDraft(db, draft) };
 
 	// The form says which revision of the invoice it shows. Without one that can be read,

@@ -25,8 +25,8 @@ const invoice: LedgerInvoice = {
 	invoiceDate: '2026-03-30',
 	total: 131_900,
 	vat: [
-		{ kind: 'high', base: 100_000, amount: 21_000 },
-		{ kind: 'low', base: 10_000, amount: 900 }
+		{ kind: 'high', percent: 21, base: 100_000, amount: 21_000 },
+		{ kind: 'low', percent: 9, base: 10_000, amount: 900 }
 	],
 	payments: []
 };
@@ -102,7 +102,7 @@ describe('the bookings of an invoice', () => {
 		const [credit] = invoiceBookings({
 			...invoice,
 			total: -12_100,
-			vat: [{ kind: 'high', base: -10_000, amount: -2100 }]
+			vat: [{ kind: 'high', percent: 21, base: -10_000, amount: -2100 }]
 		});
 		expect(linesOf(credit!)).toEqual({
 			receivable: -12_100,
@@ -116,10 +116,10 @@ describe('the bookings of an invoice', () => {
 			...invoice,
 			total: 1000,
 			vat: [
-				{ kind: 'zero', base: 100, amount: 0 },
-				{ kind: 'reverse-high', base: 200, amount: 0 },
-				{ kind: 'reverse-low', base: 300, amount: 0 },
-				{ kind: 'none', base: 400, amount: 0 }
+				{ kind: 'zero', percent: 0, base: 100, amount: 0 },
+				{ kind: 'reverse-high', percent: 0, base: 200, amount: 0 },
+				{ kind: 'reverse-low', percent: 0, base: 300, amount: 0 },
+				{ kind: 'none', percent: 0, base: 400, amount: 0 }
 			]
 		});
 		// The two reversed kinds share one account: 200 + 300.
@@ -141,7 +141,11 @@ describe('the bookings of an invoice', () => {
 	it('refuses amounts that do not add up', () => {
 		expect(() => invoiceBookings({ ...invoice, total: 131_901 })).toThrow(RangeError);
 		expect(() =>
-			invoiceBookings({ ...invoice, total: 101, vat: [{ kind: 'none', base: 100, amount: 1 }] })
+			invoiceBookings({
+				...invoice,
+				total: 101,
+				vat: [{ kind: 'none', percent: 0, base: 100, amount: 1 }]
+			})
 		).toThrow(RangeError);
 	});
 });

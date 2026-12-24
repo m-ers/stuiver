@@ -21,18 +21,30 @@ import type { ZipEntry } from './zip.ts';
 
 /** The years that have an issued invoice or a cost, the latest first. */
 export function exportYears(db: Database.Database): number[] {
-	return db
+	const years = db
 		.prepare(
 			`SELECT CAST(substr(invoice_date, 1, 4) AS INTEGER) AS year FROM invoice
 			 WHERE status = 'issued'
 			 UNION SELECT CAST(substr(cost_date, 1, 4) AS INTEGER) FROM cost
 			 -- Work delivered in a year before its invoice is in the journal of that year.
 			 UNION SELECT CAST(substr(delivery_date, 1, 4) AS INTEGER) FROM invoice
-			 WHERE status = 'issued' AND delivery_date <> ''
-			 ORDER BY year DESC`
+			 WHERE status = 'issued' AND delivery_date <> ''`
 		)
 		.pluck()
 		.all() as number[];
+	// So is work in any year that the period of a line runs through.
+	const periods = db
+		.prepare(
+			`SELECT CAST(substr(l.period_from, 1, 4) AS INTEGER) AS first,
+				CAST(substr(l.period_to, 1, 4) AS INTEGER) AS last
+			 FROM invoice_line l JOIN invoice i ON i.id = l.invoice_id
+			 WHERE i.status = 'issued' AND l.period_from <> ''`
+		)
+		.all() as { first: number; last: number }[];
+	for (const { first, last } of periods) {
+		for (let year = first; year <= last; year++) years.push(year);
+	}
+	return [...new Set(years)].sort((a, b) => b - a);
 }
 
 const range = (year: number): [string, string] => [`${year}-01-01`, `${year}-12-31`];

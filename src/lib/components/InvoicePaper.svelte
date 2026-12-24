@@ -75,7 +75,9 @@
 		<tbody role="rowgroup">
 			{#each invoice.rows as row, index (index)}
 				<tr role="row">
-					<td role="cell" class="description">{row.description}</td>
+					<td role="cell" class="description">
+						{row.description}{#if row.period}<span class="period">{row.period}</span>{/if}
+					</td>
 					<td role="cell" class="figures">{row.quantity}</td>
 					<td role="cell" class="figures price">{row.unitPrice}</td>
 					{#if invoice.columns.vat !== null}
@@ -231,6 +233,11 @@
 	}
 	.description {
 		white-space: pre-line;
+	}
+	.period {
+		display: block;
+		color: var(--muted);
+		font-size: 0.875rem;
 	}
 
 	.totals {

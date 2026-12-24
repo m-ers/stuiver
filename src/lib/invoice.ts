@@ -1,8 +1,9 @@
-import type { SchemeChange } from './vat-scheme.ts';
+import { schemeOn, type SchemeChange } from './vat-scheme.ts';
 import { missingForInvoice, type ClientDetails, type ClientInvoiceDetail } from './client.ts';
 import { missingForInvoices, type Company, type InvoiceDetail, type VatScheme } from './company.ts';
 import {
 	addDays,
+	daysBetween,
 	isIsoDate,
 	parseDateInput,
 	todayInTheNetherlands,
@@ -20,6 +21,7 @@ import {
 	type InvoiceTotals,
 	type SaleVat
 } from './tax/vat.ts';
+import { parsePeriod, periodDates } from './vat-period.ts';
 
 /** One line of an invoice: what was supplied, how much of it and at what price. */
 export type LineItem = {
@@ -28,7 +30,53 @@ export type LineItem = {
 	/** The price of one, without VAT. */
 	unitPrice: Cents;
 	vat: SaleVat;
+	/** When it was delivered; without one, on the delivery date of the invoice. */
+	period?: Period;
 };
+
+/** The first and the last day; the same day twice for a single date. */
+export type Period = { from: IsoDate; to: IsoDate };
+
+/**
+ * The days on which what is on an invoice was supplied: per line the last day of its
+ * period, or the delivery date for a line without one. The delivery date without lines.
+ */
+export function supplyDates(
+	lines: readonly { period?: Period }[],
+	deliveryDate: IsoDate
+): IsoDate[] {
+	const dates = new Set(lines.map((line) => line.period?.to ?? deliveryDate));
+	return dates.size > 0 ? [...dates].sort() : [deliveryDate];
+}
+
+/**
+ * The delivery date of an invoice as a whole. With a period on every line it follows from
+ * those: the last day of the latest one. Otherwise it is the one that was given.
+ */
+export function deliveryDateOf(lines: readonly { period?: Period }[], given: IsoDate): IsoDate {
+	const all = lines.length > 0 && lines.every((line) => line.period);
+	return all ? supplyDates(lines, given).at(-1)! : given;
+}
+
+/**
+ * Whether more than one VAT scheme applied to what is on an invoice: an invoice follows
+ * one scheme, that of the time of supply.
+ */
+export function mixedSchemes(
+	history: readonly SchemeChange[],
+	lines: readonly { period?: Period }[],
+	deliveryDate: IsoDate
+): boolean {
+	const found = new Set<VatScheme>();
+	for (const line of lines) {
+		const { from, to } = line.period ?? { from: deliveryDate, to: deliveryDate };
+		found.add(schemeOn(history, from));
+		for (const change of history) {
+			if (change.since > from && change.since <= to) found.add(change.scheme);
+		}
+	}
+	return found.size > 1;
+}
 
 /** What a draft holds: everything that can still be changed. */
 export type DraftInput = {
@@ -211,7 +259,8 @@ export type Blocker =
 	| { kind: 'negative-total' }
 	| { kind: 'credit-not-negative' }
 	| { kind: 'credit-too-large' }
-	| { kind: 'credit-before-invoice' };
+	| { kind: 'credit-before-invoice' }
+	| { kind: 'mixed-schemes' };
 
 /**
  * Checks an invoice against what it has to hold. Empty when it can be issued.
@@ -271,7 +320,15 @@ export function issueBlockers(invoice: Invoice): Blocker[] {
 // ---------------------------------------------------------------------------
 // The invoice form
 
-export type LineValues = { description: string; quantity: string; unitPrice: string; vat: string };
+export type LineValues = {
+	description: string;
+	quantity: string;
+	unitPrice: string;
+	vat: string;
+	/** Left out while the line has no period. `periodTo` alone is left out for a single date. */
+	periodFrom?: string;
+	periodTo?: string;
+};
 export type LineErrors = Partial<Record<Exclude<keyof LineValues, 'vat'>, string>>;
 
 /** What the form holds while it is being edited: everything is still text. */
@@ -335,10 +392,14 @@ const MAX_DESCRIPTION_BREAKS = 15;
 const MAX_NOTE_BREAKS = 25;
 const breaksIn = (text: string) => text.split('\n').length - 1;
 
-/** A line nothing was typed into. Such lines are left out when the form is read. */
+/** How long a period may be, and how far ahead it may end: ten years. */
+const MAX_PERIOD_DAYS = 3660;
 const isNear = (date: string, other: string) =>
 	date >= addDays(other, -MAX_DAYS_APART) && date <= addDays(other, MAX_DAYS_APART);
+/** A line nothing was typed into. Such lines are left out when the form is read. */
 const isUntouched = (line: LineValues) =>
+	!line.periodFrom &&
+	!line.periodTo &&
 	line.description === '' &&
 	line.unitPrice === '' &&
 	(line.quantity === '' || line.quantity === '1');
@@ -362,7 +423,8 @@ export function readInvoiceForm(
 		return typeof raw === 'string' ? raw.trim() : '';
 	};
 	/** A date as it was typed, "23-12-2026"; what is no date stays as it is, to be refused. */
-	const date = (name: string) => parseDateInput(text(name), today) ?? text(name);
+	const asDate = (typed: string) => parseDateInput(typed, today) ?? typed;
+	const date = (name: string) => asDate(text(name));
 	const column = (name: string) =>
 		form.getAll(name).map((raw) => (typeof raw === 'string' ? raw.trim() : ''));
 
@@ -370,13 +432,31 @@ export function readInvoiceForm(
 	const quantities = column('quantity');
 	const prices = column('unitPrice');
 	const vats = column('vat');
+	const froms = column('periodFrom');
+	const tos = column('periodTo');
+	const choices = column('periodChoice');
+	const periodOfLine = (index: number) => {
+		// A quick choice, such as "2027-m3" for a month, goes before what the date fields
+		// hold: without JavaScript choosing cannot fill those in.
+		const chosen = parsePeriod(choices[index] ?? '');
+		const { from, to } = chosen
+			? periodDates(chosen)
+			: { from: asDate(froms[index] ?? ''), to: asDate(tos[index] ?? '') };
+		// One date, in either field, is a single day.
+		const start = from || to;
+		return {
+			...(start && { periodFrom: start }),
+			...(to && to !== start && { periodTo: to })
+		};
+	};
 	const typed = descriptions
 		.map((description, index): LineValues => ({
 			// Lines may hold line breaks; other runs of white space are tidied.
 			description: description.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' '),
 			quantity: quantities[index] ?? '',
 			unitPrice: prices[index] ?? '',
-			vat: vats[index] ?? ''
+			vat: vats[index] ?? '',
+			...periodOfLine(index)
 		}))
 		.filter((line) => !isUntouched(line));
 
@@ -406,8 +486,13 @@ export function readInvoiceForm(
 		errors.invoiceDate = t.invoices.invalid.yearUnknown(yearOf(values.invoiceDate));
 		fail();
 	}
+	// With a period on every line the delivery date follows from them, whatever was typed.
+	const periods = typed.map(({ periodFrom: from, periodTo: to = from }) =>
+		from && to && isIsoDate(from) && isIsoDate(to) ? { period: { from, to } } : {}
+	);
+	const followed = deliveryDateOf(periods, '');
 	// Left empty, the delivery was on the day of the invoice: by far the most common case.
-	if (values.deliveryDate === '') {
+	if (followed !== '' || values.deliveryDate === '') {
 		// Nothing to check.
 	} else if (!isIsoDate(values.deliveryDate)) {
 		errors.deliveryDate = t.invoices.invalid.date;
@@ -442,7 +527,7 @@ export function readInvoiceForm(
 		fail();
 	}
 
-	const supplied = [values.deliveryDate, values.invoiceDate].find(isIsoDate) ?? today;
+	const supplied = [followed, values.deliveryDate, values.invoiceDate].find(isIsoDate) ?? today;
 	const allowed = typeof allowedVat === 'function' ? allowedVat(supplied) : allowedVat;
 	const lines: LineItem[] = [];
 	typed.forEach((line, index) => {
@@ -468,13 +553,35 @@ export function readInvoiceForm(
 		) {
 			problems.unitPrice = t.invoices.invalid.tooLarge;
 		}
+		const from = line.periodFrom;
+		const to = line.periodTo ?? from;
+		if (from !== undefined && to !== undefined) {
+			if (!isIsoDate(from)) problems.periodFrom = t.invoices.invalid.date;
+			if (!isIsoDate(to)) {
+				if (line.periodTo !== undefined) problems.periodTo = t.invoices.invalid.date;
+			} else if (isIsoDate(from) && to < from) problems.periodTo = t.invoices.invalid.periodOrder;
+			else if (
+				isIsoDate(from) &&
+				isIsoDate(values.invoiceDate) &&
+				// The end can decide the VAT period, so as for the delivery date a slip of the
+				// keys is not let through: not ended more than a year before the invoice.
+				(daysBetween(from, to) > MAX_PERIOD_DAYS ||
+					daysBetween(values.invoiceDate, to) > MAX_PERIOD_DAYS ||
+					(to < addDays(values.invoiceDate, -MAX_DAYS_APART) &&
+						!(originalDate && to >= addDays(originalDate, -MAX_DAYS_APART))))
+			) {
+				const single = line.periodTo === undefined;
+				problems[single ? 'periodFrom' : 'periodTo'] = t.invoices.invalid.periodFarOff;
+			}
+		}
 		if (Object.keys(problems).length > 0) fail();
 		else
 			lines.push({
 				description: line.description,
 				quantity: quantity!,
 				unitPrice: unitPrice!,
-				vat
+				vat,
+				...(from !== undefined && { period: { from, to: to! } })
 			});
 	});
 
@@ -485,7 +592,7 @@ export function readInvoiceForm(
 		draft: {
 			clientId: Number(values.clientId),
 			invoiceDate: values.invoiceDate,
-			deliveryDate: values.deliveryDate || values.invoiceDate,
+			deliveryDate: followed || values.deliveryDate || values.invoiceDate,
 			reference: values.reference,
 			note: values.note,
 			lines

@@ -4,7 +4,7 @@ import { texts } from '#lib/i18n/index.ts';
 import { invoiceDocument } from '#lib/invoice-document.ts';
 import {
 	invoiceState,
-	issueBlockers,
+	supplyDates,
 	openAmount,
 	owedBack,
 	paymentsSeen,
@@ -23,6 +23,7 @@ import {
 	issueInvoice,
 	numberSeries,
 	standingOf,
+	blockersOf,
 	turnoverOfYear,
 	turnoverPassed
 } from '#lib/server/invoices.ts';
@@ -74,7 +75,7 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 			((invoice.totals.subtotal > 0 && turnoverPassed(db, year, rules.korTurnoverLimit)) ||
 				korSaleExceedsLimit(turnoverOfYear(db, year), invoice.totals.subtotal, rules));
 		draft = {
-			blockers: issueBlockers(invoice).map((blocker) => explainBlocker(blocker, invoice, t)),
+			blockers: blockersOf(db, invoice).map((blocker) => explainBlocker(blocker, invoice, t)),
 			// A number cannot be taken back once it is given. So before the first invoice of
 			// the year, the screen says where the numbers start: the moment to count on from
 			// invoices that were made in another program.
@@ -98,7 +99,10 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 
 	// Changing an invoice of a filed quarter makes the return differ from what was filed.
 	const filed =
-		invoice.status === 'issued' && isFiled(db, invoiceVatDate({ ...invoice, isCreditNote }));
+		invoice.status === 'issued' &&
+		supplyDates(invoice.lines, invoice.deliveryDate).some((deliveryDate) =>
+			isFiled(db, invoiceVatDate({ ...invoice, deliveryDate, isCreditNote }))
+		);
 
 	return {
 		filed,
