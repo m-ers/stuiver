@@ -8,6 +8,10 @@ on:
   # Start by hand to build an image from any branch, tagged with the branch name.
   workflow_dispatch:
 
+# A job gets no more than it needs; the ones that publish the image ask for more.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

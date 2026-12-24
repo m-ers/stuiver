@@ -80,7 +80,7 @@
 
 {#if data.toPay.owed !== 0}
 	<a class="card vat" href="/costs?show=open">
-		<span class="period">{t.costs.toPay}</span>
+		<span class="period">{t.costs.toPayTitle}</span>
 		{#if data.toPay.late > 0}
 			<span class="late">{t.costs.owedLate(formatMoney(data.toPay.late, t.locale))}</span>
 		{/if}

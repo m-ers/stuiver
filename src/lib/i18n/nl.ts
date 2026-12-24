@@ -919,7 +919,6 @@ export const nl = {
 		}
 	},
 
-	/** The texts on the invoice itself: the PDF and its preview on screen. */
 	costs: {
 		title: 'Kosten',
 		add: 'Kosten toevoegen',
@@ -977,6 +976,7 @@ export const nl = {
 			'Controleer of op de factuur staan: factuurnummer en datum, naam, adres en btw-id van de leverancier, uw naam en adres, wat er is geleverd, het bedrag zonder btw, het btw-tarief en de btw.',
 		receiptNotEnough: (limit: string) =>
 			`Boven ${limit} inclusief btw is een bon meestal niet genoeg om de btw af te trekken. Vraag een factuur op uw naam en kies dan ‘Inkoopfactuur’.`,
+		toPayTitle: 'Te betalen inkoopfacturen',
 		toPay: 'Te betalen',
 		filter: 'Welke kosten',
 		state: 'Status',
@@ -1097,6 +1097,7 @@ export const nl = {
 		}
 	},
 
+	/** The texts on the invoice itself: the PDF and its preview on screen. */
 	invoiceDocument: {
 		invoice: 'Factuur',
 		creditNote: 'Creditfactuur',

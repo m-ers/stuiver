@@ -14,30 +14,36 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
 
 > **Nog jong.** Stuiver is nieuw en niet door een boekhouder gecontroleerd. Vergelijk je eerste
 > btw-aangifte en jaarcijfers met een eigen berekening voordat je erop vertrouwt. Niet getest
-> met echte bankbestanden, een echte Pocket ID of een echte iPhone.
+> met echte bankbestanden, een echte Pocket ID of een echte iPhone. Stuiver rekent met de
+> cijfers van 2026 en (voorlopig) 2027, en ondersteunt geen verkoop aan bedrijven in andere
+> EU-landen.
 
 ## Wat het kan
 
-- **Facturen** met pdf, je eigen logo, eigen nummering, creditfacturen, deelbetalingen en
-  terugbetalingen. Kopieer een vorige factuur, of deel de pdf vanaf je telefoon (via `https`).
+- **Facturen** als pdf, met je eigen logo (in de grootte die jij kiest), doorlopende nummering,
+  creditfacturen, deelbetalingen en terugbetalingen. Kopieer een vorige factuur, of deel de
+  pdf vanaf je telefoon (via `https`).
 - **Kosten**: een bon die al betaald is, of een inkoopfactuur met vervaldatum die openstaat
-  tot je hem betaalt. Voeg de foto of pdf toe door te kiezen of te slepen, of bewaar eerst
+  tot je hem betaalt. Voeg een foto of pdf toe door te kiezen of te slepen, of bewaar eerst
   alleen de bon als concept. Ook btw verlegd en aankopen in het buitenland.
+- **Afschrijven**: een aankoop vanaf € 450 (zonder de btw die je terugvraagt) die langer dan een
+  jaar meegaat, verdeel je over meerdere jaren.
 - **Btw-aangifte** per maand, kwartaal of jaar: de bedragen per rubriek, die je zelf overneemt
-  bij de Belastingdienst. Met kleineondernemersregeling (KOR) en vrijstelling.
-- **Bank**: lees een CAMT.053-bestand, of csv van ING of Rabobank, en bevestig per regel wat
-  het was. Meerdere zakelijke rekeningen mag, bijvoorbeeld een spaarrekening voor de btw:
-  overboekingen daartussen tellen niet als omzet of kosten.
+  bij de Belastingdienst. Ook met de kleineondernemersregeling (KOR) of vrijstelling.
+- **Bank**: lees een CAMT.053-bestand in, of csv van ING of Rabobank, en bevestig per regel wat
+  het was. Eén betaling mag over meerdere facturen verdeeld worden. Je kunt meerdere zakelijke
+  rekeningen hebben, bijvoorbeeld een spaarrekening voor de btw: overboekingen daartussen
+  tellen niet als omzet of kosten.
 - **Klanten** met wat er openstaat, de omzet van dit jaar en hoe snel ze betalen.
-- **Jaaroverzicht**: winst-en-verliesrekening, balans, journaal en afschrijvingen. Omzet telt
-  op de leverdatum, of op de factuurdatum als die niet is ingevuld.
+- **Jaaroverzicht**: winst-en-verliesrekening, balans en journaal. Omzet telt op de
+  leverdatum, of op de factuurdatum als die niet is ingevuld.
 - **Eigen gegevens**: export per jaar, back-up en terugzetten.
 - **Op je telefoon** net zo goed als op je computer, licht of donker.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/desktop-invoice.png" alt="Een factuur met betalingen" /></td>
-    <td><img src="docs/screenshots/desktop-bank.png" alt="Ingelezen bankregels met voorstellen" /></td>
+    <td><img src="docs/screenshots/desktop-invoice.png" alt="Een factuur met logo en een deelbetaling" /></td>
+    <td><img src="docs/screenshots/desktop-bank.png" alt="Twee bankrekeningen en ingelezen regels met voorstellen" /></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/desktop-cost-receipt.png" alt="Kosten met de bon ernaast" /></td>
@@ -52,7 +58,9 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
 
 ## Snel starten
 
-Je hebt een computer of server met [Docker](https://docs.docker.com/get-docker/) nodig.
+Je hebt een computer of server met [Docker](https://docs.docker.com/get-docker/) nodig. De
+image werkt op `amd64` (de meeste pc's en servers) en op `arm64` (zoals een Raspberry Pi met
+een 64-bits systeem, of een Mac met Apple silicon).
 
 ```bash
 mkdir stuiver && cd stuiver
@@ -75,25 +83,36 @@ getal onder `ports` en het getal in `ORIGIN`.
 ### Je eerste stappen
 
 1. Vul onder **Instellingen** bij **Bedrijfsgegevens**, **Btw** en **Betaalgegevens** je
-   gegevens in. Een logo mag ook (PNG, JPG of SVG).
+   gegevens in. Een logo (PNG, JPG of SVG) zet je erbij onder **Factuuropmaak**.
 2. Voeg een klant toe en maak je eerste factuur.
 3. Maak een foto van een bon bij **Kosten**.
 4. Lees bij **Bank** een bestand van je bank in en vul per rekening het beginsaldo in. Bij een
    onbekende rekening vraagt Stuiver eerst of die zakelijk is. Lees geen privérekening in.
 
 Begin je halverwege het jaar, zet dan bij Instellingen het volgende factuurnummer goed, en
-markeer onder **Btw** de aangiftes die je al elders hebt gedaan als ingediend.
+markeer in het menu **Btw** de aangiftes die je al elders hebt gedaan als ingediend.
 
 ### Bijwerken
+
+Zorg eerst voor een back-up (zie [Gegevens en back-up](#gegevens-en-back-up)) en kijk onder
+**Instellingen** welke versie je nu hebt: onderaan staat `Commit` met een code van zeven
+tekens. Werk dan bij in de map van `compose.yaml`:
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-`latest` volgt de ontwikkeling op de hoofdtak. Zorg voor een back-up voordat je bijwerkt, en
-kijk onder **Instellingen** welke versie je nu hebt. Daarin staat een code van zeven tekens.
-Wil je terug, zet dan in `compose.yaml` bij `image` die code achter de naam, zoals
-`ghcr.io/m-ers/stuiver:sha-1a2b3c4`.
+`latest` volgt de ontwikkeling op de hoofdtak.
+
+### Terug naar de vorige versie
+
+Zet in `compose.yaml` achter `image` de code van de oude versie, zoals
+`ghcr.io/m-ers/stuiver:sha-1a2b3c4`, en voer `docker compose up -d` uit.
+
+Heeft de nieuwe versie de database aangepast, dan start de oude niet meer en staat dat in het
+logboek (`docker compose logs stuiver`). Zet dan ook de kopie van vóór de update terug,
+`stuiver-before-upgrade-<nummer>.db`, met de stappen onder [Terugzetten](#terugzetten). Na
+stap 2 vind je die in `data-oud/backup`. Wat je na de update hebt ingevoerd, staat er niet in.
 
 ### Achter een reverse proxy
 
@@ -141,9 +160,8 @@ administratie, dan overschrijft Stuiver die niet, maar bewaart hem als
 `stuiver-kept-<datum>.db`. Ook terugzetten doet dat met de kopie die er al staat.
 
 Voordat een nieuwe versie de database aanpast, bewaart Stuiver hem zoals hij was als
-`data/backup/stuiver-before-upgrade-<nummer>.db`. Gaat een update mis, dan zet je die terug
-met de stappen hieronder, samen met de oude versie van Stuiver (zie
-[Bijwerken](#bijwerken)).
+`data/backup/stuiver-before-upgrade-<nummer>.db`. Gaat een update mis, zie dan
+[Terug naar de vorige versie](#terug-naar-de-vorige-versie).
 
 Je kunt ook zelf een back-up downloaden, onder **Instellingen > Exporteren en back-up**. Dat
 bestand bevat je hele administratie en is niet versleuteld: bewaar het op een veilige plek.
@@ -240,7 +258,9 @@ onder Instellingen komt uit git.
 
 ## Meedoen
 
-Een fout gevonden of een idee? Maak een [issue](https://github.com/m-ers/stuiver/issues) aan.
+Een beveiligingsprobleem meld je niet in een issue, maar zoals in [SECURITY.md](SECURITY.md)
+staat. Een andere fout gevonden of een idee? Maak een
+[issue](https://github.com/m-ers/stuiver/issues) aan.
 Zet er nooit je eigen administratie of back-up in. Voor een wijziging is een pull request
 welkom; de teksten op het scherm staan in `src/lib/i18n/nl.ts`.
 

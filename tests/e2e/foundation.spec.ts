@@ -176,14 +176,16 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 	for (const scheme of ['Kleineondernemersregeling (KOR)', 'Vrijgesteld van btw']) {
 		await page.goto('/settings/vat');
 		await page
-			.getByRole('radio', { name: new RegExp(`^${scheme.replace(/[()]/g, '\\$&')}`) })
+			.getByRole('radio', { name: new RegExp(`^${scheme.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })
 			.check();
 		await page.getByLabel('Geldt vanaf').fill(day());
 		await page.getByRole('button', { name: 'Opslaan' }).click();
 		await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 		await page.reload();
 		await expect(
-			page.getByRole('radio', { name: new RegExp(`^${scheme.replace(/[()]/g, '\\$&')}`) })
+			page.getByRole('radio', {
+				name: new RegExp(`^${scheme.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+			})
 		).toBeChecked();
 
 		await page.goto('/settings');
