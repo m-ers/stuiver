@@ -69,7 +69,7 @@
 	</fieldset>
 
 	<fieldset class="group">
-		<legend>{t.clients.addressGroup}</legend>
+		<legend>{t.clients.addressGroup} <span class="note">{t.clients.forInvoices}</span></legend>
 		<Field
 			label={t.clients.address}
 			name="address"
@@ -132,3 +132,11 @@
 
 	<button class="button" disabled={busy}>{t.save}</button>
 </form>
+
+<style>
+	.note {
+		color: var(--muted);
+		font-size: 1rem;
+		font-weight: 400;
+	}
+</style>

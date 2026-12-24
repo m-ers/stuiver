@@ -21,6 +21,6 @@ export const actions: Actions = {
 		const id = createClient(getDb(), client);
 		// Someone who came here while making an invoice goes on with that invoice.
 		const forInvoice = url.searchParams.get('for') === 'invoice';
-		redirect(303, forInvoice ? `/invoices/new?client=${id}` : `/clients/${id}`);
+		redirect(303, forInvoice ? `/invoices/new?client=${id}` : `/contacts/${id}`);
 	}
 };

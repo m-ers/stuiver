@@ -32,6 +32,6 @@ export const actions: Actions = {
 		);
 		if (!client) return fail(400, { values, errors });
 		if (!updateClient(getDb(), id, client)) error(404);
-		redirect(303, returnPath(url) ?? `/clients/${id}`);
+		redirect(303, returnPath(url) ?? `/contacts/${id}`);
 	}
 };

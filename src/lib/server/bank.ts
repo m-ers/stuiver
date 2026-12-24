@@ -74,10 +74,11 @@ type LineRow = Omit<BankLine, 'made' | 'payments' | 'cost'> & {
 const SELECT = `SELECT l.id, l.iban, l.booked_on AS date, l.amount, l.name,
 		l.counter_iban AS counterIban, l.description, l.kind, l.cost_id AS costId, l.made,
 		l.transfer_account_id AS transferAccountId,
-		l.decided_at AS decidedAt, c.supplier,
+		l.decided_at AS decidedAt, COALESCE(ct.name, c.supplier) AS supplier,
 		EXISTS (SELECT 1 FROM cost_receipt r WHERE r.cost_id = l.cost_id) AS hasReceipt
 	FROM bank_line l
-	LEFT JOIN cost c ON c.id = l.cost_id`;
+	LEFT JOIN cost c ON c.id = l.cost_id
+	LEFT JOIN client ct ON ct.id = c.contact_id`;
 
 /** The payments of one line, or of all of them. */
 function paymentsByLine(db: Database.Database, lineId?: number): Map<number, BankPayment[]> {

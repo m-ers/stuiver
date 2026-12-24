@@ -65,7 +65,7 @@ test('a new installation with a client and an invoice', async ({ page }) => {
 	await save(page);
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 
-	await page.goto('/clients/new');
+	await page.goto('/contacts/new');
 	await page.getByLabel('Naam', { exact: true }).fill('Bakkerij Jansen');
 	await page.getByLabel('Contactpersoon').fill('Fatima');
 	await page.getByLabel('Straat en huisnummer').fill('Straat 2');
@@ -267,13 +267,13 @@ test('on a wide screen the empty place of the receipt picks a file', async ({ pa
 });
 
 test('clients are searched, and dark stays on this device, also signed out', async ({ page }) => {
-	await signIn(page, '/clients');
+	await signIn(page, '/contacts');
 	await expect(page.getByRole('link', { name: /Bakkerij Jansen/ })).toContainText('121,00');
 	await page.getByRole('searchbox').fill('amersf fatima');
 	await expect(page.getByRole('link', { name: /Bakkerij Jansen/ })).toBeVisible();
 	await page.getByRole('searchbox').fill('utrecht');
-	await expect(page.getByText('Geen klanten gevonden.')).toBeVisible();
-	await page.goto('/clients?q=bakkerij');
+	await expect(page.getByText('Geen contacten gevonden.')).toBeVisible();
+	await page.goto('/contacts?q=bakkerij');
 	await expect(page.getByRole('searchbox')).toHaveValue('bakkerij');
 
 	await page.goto('/settings/appearance');
@@ -295,7 +295,7 @@ test('every screen is as wide as the page', async ({ page }) => {
 	await signIn(page);
 	const routes = [
 		...['/', '/invoices', '/invoices/new', '/costs', '/costs/new', '/bank', '/bank/opening'],
-		...['/bank/accounts/new', '/vat', '/clients', '/clients/new', '/settings'],
+		...['/bank/accounts/new', '/vat', '/contacts', '/contacts/new', '/contacts/1', '/settings'],
 		...['company', 'company/logo', 'vat', 'payment', 'invoice-number', 'data', 'appearance'].map(
 			(name) => `/settings/${name}`
 		),

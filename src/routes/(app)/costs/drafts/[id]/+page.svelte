@@ -34,6 +34,7 @@
 		invoices={data.invoices}
 		today={data.today}
 		receipt={data.receipt}
+		supplierWas={form?.supplierWas ?? data.values.supplier}
 		back="/costs"
 		draftable
 		discardable

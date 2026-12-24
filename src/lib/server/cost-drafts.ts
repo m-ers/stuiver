@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { CostFormValues, ReceiptType } from '../cost.ts';
+import { nameKey } from '../plain-text.ts';
+import { contactNamed, dropLeftOver, getClient } from './clients.ts';
 import { createCost, type NewReceipt } from './costs.ts';
 import type { CostDetails } from '../cost.ts';
 
@@ -9,6 +11,8 @@ export type CostDraft = {
 	id: number;
 	values: CostFormValues;
 	receipt: { name: string; type: ReceiptType } | null;
+	/** The contact the supplier is; null for a name that is not a contact (yet). */
+	contactId: number | null;
 };
 
 type Row = {
@@ -16,13 +20,15 @@ type Row = {
 	fields: string;
 	receipt_name: string | null;
 	receipt_type: ReceiptType | null;
+	contact_id: number | null;
 };
 
-const SELECT = 'SELECT id, fields, receipt_name, receipt_type FROM cost_draft';
+const SELECT = 'SELECT id, fields, receipt_name, receipt_type, contact_id FROM cost_draft';
 
 const toDraft = (row: Row): CostDraft => ({
 	id: row.id,
 	values: JSON.parse(row.fields) as CostFormValues,
+	contactId: row.contact_id,
 	receipt: row.receipt_name === null ? null : { name: row.receipt_name, type: row.receipt_type! }
 });
 
@@ -46,6 +52,39 @@ export const getDraftReceipt = (db: Database.Database, id: number) =>
 		)
 		.get(id) as NewReceipt | undefined;
 
+/** The drafts of a contact. */
+export const draftsOf = (db: Database.Database, contactId: number): CostDraft[] =>
+	listDrafts(db).filter((draft) => draft.contactId === contactId);
+
+function write(
+	db: Database.Database,
+	id: number,
+	values: CostFormValues,
+	contactId: number | null
+): void {
+	db.prepare('UPDATE cost_draft SET fields = ?, contact_id = ? WHERE id = ?').run(
+		JSON.stringify(values),
+		contactId,
+		id
+	);
+}
+
+/** Has the drafts of a contact follow its new name. */
+export function renameInDrafts(db: Database.Database, contactId: number, name: string): void {
+	for (const { id, values } of draftsOf(db, contactId)) {
+		write(db, id, { ...values, supplier: name }, contactId);
+	}
+}
+
+/** Gives a contact the drafts that named it before it was there. */
+export function claimDrafts(db: Database.Database, contactId: number, name: string): void {
+	for (const { id, values, contactId: taken } of listDrafts(db)) {
+		if (taken === null && nameKey(values.supplier) === nameKey(name)) {
+			write(db, id, values, contactId);
+		}
+	}
+}
+
 /** Whether there is anything to keep. */
 export const isEmptyDraft = (values: CostFormValues, hasReceipt: boolean): boolean =>
 	!hasReceipt &&
@@ -61,25 +100,30 @@ export function saveDraft(
 	db: Database.Database,
 	id: number | null,
 	values: CostFormValues,
-	receipt: NewReceipt | 'keep' | 'remove'
+	receipt: NewReceipt | 'keep' | 'remove',
+	{ preferred, kept = false }: { preferred?: number; kept?: boolean } = {}
 ): number | null {
 	return db.transaction(() => {
+		const before = id === null ? undefined : getDraft(db, id);
+		if (id !== null && !before) return null;
 		const now = new Date().toISOString();
-		const fields = JSON.stringify(values);
-		let draft = id;
-		if (draft === null) {
-			draft = Number(
+		// An untouched supplier field stays with its contact, whatever that is called by now.
+		const linked = kept && before?.contactId ? getClient(db, before.contactId) : undefined;
+		const fields = linked ? { ...values, supplier: linked.name } : values;
+		const contactId =
+			linked?.id ??
+			contactNamed(db, values.supplier, preferred ?? before?.contactId ?? undefined) ??
+			null;
+		const draft =
+			id ??
+			Number(
 				db
-					.prepare('INSERT INTO cost_draft (fields, created_at, updated_at) VALUES (?, ?, ?)')
-					.run(fields, now, now).lastInsertRowid
+					.prepare("INSERT INTO cost_draft (fields, created_at, updated_at) VALUES ('', ?, ?)")
+					.run(now, now).lastInsertRowid
 			);
-		} else if (
-			db
-				.prepare('UPDATE cost_draft SET fields = ?, updated_at = ? WHERE id = ?')
-				.run(fields, now, draft).changes !== 1
-		) {
-			return null;
-		}
+		write(db, draft, fields, contactId);
+		db.prepare('UPDATE cost_draft SET updated_at = ? WHERE id = ?').run(now, draft);
+		if (before?.contactId && before.contactId !== contactId) dropLeftOver(db, before.contactId);
 		if (receipt !== 'keep') {
 			const file = receipt === 'remove' ? null : receipt;
 			db.prepare(
@@ -101,18 +145,23 @@ export function completeDraft(
 	db: Database.Database,
 	id: number,
 	cost: CostDetails,
-	receipt: NewReceipt | 'keep' | 'remove'
+	receipt: NewReceipt | 'keep' | 'remove',
+	supplierKept = false
 ): number | null {
 	return db.transaction(() => {
-		if (!getDraft(db, id)) return null;
+		const draft = getDraft(db, id);
+		if (!draft) return null;
+		const linked = draft.contactId ? getClient(db, draft.contactId) : undefined;
 		const kept =
 			receipt === 'remove'
 				? null
 				: receipt === 'keep'
 					? (getDraftReceipt(db, id) ?? null)
 					: receipt;
-		const made = createCost(db, cost, kept);
+		const supplier = supplierKept && linked ? linked.name : cost.supplier;
+		const made = createCost(db, { ...cost, supplier }, kept, linked?.id);
 		deleteDraft(db, id);
+		if (linked) dropLeftOver(db, linked.id);
 		return made;
 	})();
 }

@@ -10,13 +10,13 @@ export const load: PageServerLoad = ({ url }) => {
 	const db = getDb();
 	const today = todayInTheNetherlands();
 	const context = invoiceFormContext(db, today);
-	// The client screen and the "new client" screen pass on who the invoice is for.
+	// The contact screen and the "new contact" screen pass on who the invoice is for.
 	const asked = parseId(url.searchParams.get('client'));
 	const client = context.clients.find(({ id }) => id === asked);
 	return {
 		context,
 		values: newInvoiceForm(context.allowedVat, client?.id ?? null, today),
-		backHref: client ? `/clients/${client.id}` : '/invoices'
+		backHref: client ? `/contacts/${client.id}` : '/invoices'
 	};
 };
 

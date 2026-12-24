@@ -29,7 +29,7 @@
 	import { formatMoney, parseMoney } from '#lib/money.ts';
 	import { showOutcome } from '#lib/show-outcome.ts';
 	import { costScheme, schemeOn, type SchemeChange } from '#lib/vat-scheme.ts';
-	import { plainText } from '#lib/plain-text.ts';
+	import { nameKey } from '#lib/plain-text.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
 	import DateField from './DateField.svelte';
@@ -48,11 +48,13 @@
 		schemes: SchemeChange[];
 		/** The date of the saved cost and the scheme it is changed under. */
 		saved?: { date: IsoDate; scheme: VatScheme };
-		/** Suppliers that were used before, to pick from while typing. */
+		/** The contacts, to pick the supplier from while typing. */
 		suppliers: KnownSupplier[];
 		today: IsoDate;
 		/** The receipt that is kept with the cost now. */
 		receipt?: { name: string; href: string; type: ReceiptType } | null;
+		/** The supplier as the form was opened, when it belongs to something that is saved. */
+		supplierWas?: string;
 		/** Where "Annuleren" leads. */
 		back: string;
 		/** Entered from a bank line: it was paid from the business account. */
@@ -76,6 +78,7 @@
 		suppliers,
 		today,
 		receipt = null,
+		supplierWas,
 		back,
 		fromBank = false,
 		paidByBank = false,
@@ -113,8 +116,7 @@
 
 	// The supplier: what is typed, and whether it was taken from the list.
 	const options = $derived(suppliers.map(({ name }) => ({ key: name, name })));
-	const knownAs = (name: string) =>
-		suppliers.find((one) => plainText(one.name) === plainText(name));
+	const knownAs = (name: string) => suppliers.find((one) => nameKey(one.name) === nameKey(name));
 	let chosenSupplier = $state(untrack(() => knownAs(values.supplier)?.name ?? ''));
 
 	// A known supplier fills in what their last cost had, in fields that were not filled in.
@@ -133,10 +135,11 @@
 		if (vatByHand || !untouched) return;
 		// Without deduction "no VAT" was not read from a receipt, so it says nothing.
 		const useful =
-			known &&
+			known?.vat &&
+			known.date &&
 			costVatChoices(scheme).includes(known.vat) &&
 			!(known.vat === 'none' && schemeOn(schemes, known.date) !== 'standard');
-		if (useful) vat = known.vat;
+		if (useful) vat = known!.vat!;
 		else if (filledVat) vat = withVat ? 'high' : 'none';
 		filledVat = Boolean(useful);
 	}
@@ -318,6 +321,9 @@
 			};
 		})}
 	>
+		{#if supplierWas !== undefined}
+			<input type="hidden" name="supplierWas" value={supplierWas} />
+		{/if}
 		<div class="group">
 			<fieldset class="kinds">
 				<legend class="sr">{t.costs.kind}</legend>

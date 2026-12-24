@@ -74,7 +74,7 @@
 		<h1>{title}</h1>
 		<StateBadge state={data.state} />
 	</div>
-	<p><a href="/clients/{data.client.id}">{data.client.name}</a></p>
+	<p><a href="/contacts/{data.client.id}">{data.client.name}</a></p>
 </header>
 
 {#if data.draft && data.creditFor}

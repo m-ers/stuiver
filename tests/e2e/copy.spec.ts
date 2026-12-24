@@ -43,13 +43,13 @@ test('a new installation with an issued invoice', async ({ page }) => {
 	await save(page);
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 
-	await page.goto('/clients/new');
+	await page.goto('/contacts/new');
 	await page.getByLabel('Naam', { exact: true }).fill('Bakkerij De Korenbloem');
 	await page.getByLabel('Straat en huisnummer').fill('Molenweg 3');
 	await page.getByLabel('Postcode').fill('5678 CD');
 	await page.getByLabel('Plaats').fill('Broodstad');
 	await save(page);
-	await page.waitForURL(/\/clients\/1/);
+	await page.waitForURL(/\/contacts\/1/);
 
 	await page.goto('/invoices/new?client=1');
 	await page.getByLabel('Omschrijving').fill('Onderhoud website');

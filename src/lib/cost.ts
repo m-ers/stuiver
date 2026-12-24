@@ -1,3 +1,5 @@
+import { MAX_TEXT_LENGTH } from './client.ts';
+import { nameKey } from './plain-text.ts';
 import type { VatScheme } from './company.ts';
 import {
 	DEFAULT_YEARS,
@@ -142,12 +144,12 @@ export const costState = (cost: Payable, today: IsoDate): Exclude<CostState, 'dr
 /** A number without what people write differently: spaces and capitals. */
 const plainNumber = (number: string) => number.replace(/\s+/g, '').toLowerCase();
 
-/** A supplier that was used before, with what their last cost had. */
+/** A contact to pick as supplier, with what their last cost had when there is one. */
 export type KnownSupplier = {
 	name: string;
-	date: IsoDate;
-	category: CostCategory;
-	vat: CostVat;
+	date?: IsoDate;
+	category?: CostCategory;
+	vat?: CostVat;
 };
 
 export type KnownInvoice = { id: number; supplier: string; number: string };
@@ -164,15 +166,12 @@ export function hasSameNumber(
 	others: readonly KnownInvoice[],
 	id?: number
 ): boolean {
-	const name = supplier.trim().toLowerCase();
+	const name = nameKey(supplier);
 	const wanted = plainNumber(number);
 	return (
 		wanted !== '' &&
 		others.some(
-			(one) =>
-				one.id !== id &&
-				one.supplier.trim().toLowerCase() === name &&
-				plainNumber(one.number) === wanted
+			(one) => one.id !== id && nameKey(one.supplier) === name && plainNumber(one.number) === wanted
 		)
 	);
 }
@@ -186,6 +185,8 @@ export const needsFullInvoice = (total: Cents, deductibleVat: Cents, year: numbe
 
 export type Cost = CostDetails & {
 	id: number;
+	/** The contact the supplier is. */
+	contactId?: number;
 	/** The movement on the bank it is tied to, when there is one. */
 	bankLineId?: number;
 	/** The photo or PDF that was kept with it, if any. */
@@ -297,7 +298,6 @@ export type CostFormValues = {
 };
 export type CostFormErrors = Partial<Record<keyof CostFormValues | 'receipt', string>>;
 
-const MAX_SUPPLIER = 100;
 const MAX_NUMBER = 60;
 const MAX_DESCRIPTION = 200;
 /** Ten million euros: more than that is a typing mistake. */
@@ -420,7 +420,9 @@ export function readCostForm(
 	else if (values.date > today) errors.date = e.dateInFuture;
 
 	if (values.supplier === '') errors.supplier = e.supplierMissing;
-	else if (values.supplier.length > MAX_SUPPLIER) errors.supplier = t.invalid.tooLong(MAX_SUPPLIER);
+	else if (values.supplier.length > MAX_TEXT_LENGTH) {
+		errors.supplier = t.invalid.tooLong(MAX_TEXT_LENGTH);
+	}
 	if (values.description.length > MAX_DESCRIPTION) {
 		errors.description = t.invalid.tooLong(MAX_DESCRIPTION);
 	}
@@ -544,9 +546,21 @@ export function receiptTypeOf(bytes: Uint8Array): ReceiptType | null {
 	return null;
 }
 
+/**
+ * Whether the supplier field was sent as it was opened. The cost then stays with its contact,
+ * also when that was renamed or merged while the form was open.
+ */
+export function supplierKept(form: FormData): boolean {
+	const text = (name: string) =>
+		String(form.get(name) ?? '')
+			.trim()
+			.replace(/\s+/g, ' ');
+	return form.has('supplierWas') && text('supplierWas') === text('supplier');
+}
+
 /** Whether another cost has the same supplier, date and amount: perhaps entered twice. */
 export function hasDouble(cost: Cost, all: readonly Cost[]): boolean {
-	const supplier = (one: Cost) => one.supplier.trim().toLowerCase();
+	const supplier = (one: Cost) => nameKey(one.supplier);
 	return all.some(
 		(one) =>
 			one.id !== cost.id &&

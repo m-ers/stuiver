@@ -4,6 +4,7 @@ import {
 	MAX_RECEIPT_BYTES,
 	readCostForm,
 	schemeForEdit,
+	supplierKept,
 	toCostForm,
 	type Cost
 } from '#lib/cost.ts';
@@ -59,15 +60,16 @@ export const actions: Actions = {
 			(date) => costScheme(vatSchemes(getDb()), date, savedScheme(before)),
 			t
 		);
+		const supplierWas = String(form.get('supplierWas') ?? '');
 		const receipt = await readReceipt(form.get('receipt'));
 		if (receipt === 'too-large') {
 			errors.receipt = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);
 		} else if (receipt === 'wrong-type') {
 			errors.receipt = t.costs.invalid.receiptWrongType;
 		}
-		if (!cost || typeof receipt === 'string') return fail(400, { values, errors });
+		if (!cost || typeof receipt === 'string') return fail(400, { values, errors, supplierWas });
 		const change = receipt ?? (form.get('removeReceipt') === '1' ? 'remove' : 'keep');
-		if (!updateCost(getDb(), before.id, cost, change)) error(404);
+		if (!updateCost(getDb(), before.id, cost, change, supplierKept(form))) error(404);
 		redirect(303, `/costs/${before.id}`);
 	}
 };

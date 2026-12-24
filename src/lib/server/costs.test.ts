@@ -34,7 +34,7 @@ describe('costs', () => {
 	it('are kept as they were entered', () => {
 		const db = memory();
 		const id = createCost(db, paper, null);
-		expect(getCost(db, id)).toEqual({ ...paper, id, receipt: null });
+		expect(getCost(db, id)).toEqual({ ...paper, id, contactId: 1, receipt: null });
 		expect(getCost(db, id + 1)).toBeUndefined();
 	});
 

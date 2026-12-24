@@ -87,7 +87,7 @@ describe('clients', () => {
 		const db = memory();
 		const id = createClient(db, bakery);
 		draftFor(db, id);
-		expect(deleteClient(db, id)).toBe('has-invoices');
+		expect(deleteClient(db, id)).toBe('in-use');
 		expect(getClient(db, id)).toEqual({ ...bakery, id });
 	});
 });

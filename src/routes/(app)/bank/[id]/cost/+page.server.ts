@@ -1,8 +1,10 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { MAX_TEXT_LENGTH } from '#lib/client.ts';
 import { emptyCostForm, knownInvoices, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { formatAmountInput, formatMoney } from '#lib/money.ts';
+import { nameKey } from '#lib/plain-text.ts';
 import { decideNewCost, getBankLine, type BankLine } from '#lib/server/bank.ts';
 import { vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { listCosts, listSuppliers, readReceipt } from '#lib/server/costs.ts';
@@ -22,12 +24,10 @@ export const load: PageServerLoad = ({ params, locals }) => {
 	const line = openLine(params.id);
 	const today = todayInTheNetherlands();
 	// What was entered for this supplier before is likely right again.
-	const before = listCosts(db).find(
-		(cost) => cost.supplier.toLowerCase() === line.name.toLowerCase()
-	);
+	const before = listCosts(db).find((cost) => nameKey(cost.supplier) === nameKey(line.name));
 	const values = {
 		...emptyCostForm(line.date < today ? line.date : today),
-		supplier: line.name.slice(0, 100),
+		supplier: line.name.slice(0, MAX_TEXT_LENGTH),
 		description: line.description.slice(0, 200),
 		total: formatAmountInput(-line.amount, texts(locals.language).locale),
 		...(before && { category: before.category, vat: before.vat })

@@ -52,7 +52,8 @@ export function toClientForm(client: ClientDetails): ClientFormValues {
 	};
 }
 
-const MAX_TEXT_LENGTH = 200;
+/** The most a name or a line of an address holds; a supplier is the name of a contact. */
+export const MAX_TEXT_LENGTH = 200;
 
 /**
  * Reads the client form. Only the name is required to save; the address is asked for
@@ -109,6 +110,52 @@ export function readClientForm(
 			paymentTermDays: values.paymentTermDays === '' ? null : Number(values.paymentTermDays)
 		}
 	};
+}
+
+/** The details of a contact that merging can fill in or drop, besides the address. */
+const SINGLE = ['contact', 'email', 'phone', 'kvk', 'vatId', 'paymentTermDays'] as const;
+export type DroppedDetail = { field: (typeof SINGLE)[number] | 'address'; value: string };
+
+/**
+ * The details of two contacts made one: what `keep` has stays, what it lacks comes from
+ * `gone`. The address is taken as a whole, never pieced together from two: it comes from
+ * `gone` when `keep` has none, or only part of one and `gone` a full one. `dropped` is what
+ * was filled in on `gone` and does not come along.
+ */
+export function mergeClientDetails(
+	keep: ClientDetails,
+	gone: ClientDetails
+): { details: ClientDetails; dropped: DroppedDetail[] } {
+	const details: ClientDetails = {
+		name: keep.name,
+		contact: keep.contact || gone.contact,
+		address: keep.address,
+		postcode: keep.postcode,
+		city: keep.city,
+		email: keep.email || gone.email,
+		...((keep.phone || gone.phone) && { phone: keep.phone || gone.phone }),
+		kvk: keep.kvk || gone.kvk,
+		vatId: keep.vatId || gone.vatId,
+		paymentTermDays: keep.paymentTermDays ?? gone.paymentTermDays
+	};
+	const address = (one: ClientDetails) =>
+		[one.address, one.postcode, one.city].filter(Boolean).join(', ');
+	const fromGone =
+		address(keep) === '' ||
+		(missingForInvoice(keep).length > 0 && missingForInvoice(gone).length === 0);
+	if (fromGone) {
+		Object.assign(details, { address: gone.address, postcode: gone.postcode, city: gone.city });
+	}
+	const dropped: DroppedDetail[] = [];
+	const [lost, kept] = fromGone ? [keep, gone] : [gone, keep];
+	if (address(lost) !== '' && address(lost) !== address(kept)) {
+		dropped.push({ field: 'address', value: address(lost) });
+	}
+	for (const field of SINGLE) {
+		const value = String(gone[field] ?? '');
+		if (value !== '' && value !== String(details[field] ?? '')) dropped.push({ field, value });
+	}
+	return { details, dropped };
 }
 
 /** The details of a client an invoice cannot do without. */

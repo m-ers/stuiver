@@ -21,7 +21,7 @@
 
 {#if data.context.clients.length === 0}
 	<p>{t.invoices.needsClient}</p>
-	<a class="button" href="/clients/new?for=invoice">{t.clients.add}</a>
+	<a class="button" href="/contacts/new?for=invoice">{t.clients.add}</a>
 {:else}
 	{#if hasFormErrors(errors)}
 		<Notice kind="serious"><p>{t.invoices.checkFields}</p></Notice>

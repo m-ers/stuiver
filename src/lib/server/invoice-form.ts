@@ -117,7 +117,7 @@ export function explainBlocker(blocker: Blocker, invoice: Invoice, t: Texts) {
 		new Intl.ListFormat(t.locale, { style: 'long', type: 'conjunction' }).format(words);
 	// After saving there, the way leads back to this invoice.
 	const back = `?back=/invoices/${invoice.id}`;
-	const client = { href: `/clients/${invoice.clientId}/edit${back}`, label: b.completeClient };
+	const client = { href: `/contacts/${invoice.clientId}/edit${back}`, label: b.completeClient };
 	const original = invoice.creditFor?.number ?? '';
 	switch (blocker.kind) {
 		case 'company':

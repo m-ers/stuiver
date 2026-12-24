@@ -18,7 +18,8 @@ const installations = [
 	{ name: 'copy', port: 4181 },
 	{ name: 'pocket-id', port: 4177 },
 	{ name: 'bank', port: 4184 },
-	{ name: 'extras', port: 4185 }
+	{ name: 'extras', port: 4185 },
+	{ name: 'contacts', port: 4186 }
 ];
 const origin = (port: number) => `http://localhost:${port}`;
 // Made once and handed on, because Playwright reads this file again in its workers.

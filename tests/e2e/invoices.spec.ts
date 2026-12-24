@@ -128,7 +128,7 @@ test('nothing about clients or invoices can be seen without signing in', async (
 		'/invoices/1',
 		'/invoices/1/edit',
 		'/invoices/1/pdf',
-		'/clients',
+		'/contacts',
 		'/settings/invoice-number'
 	]) {
 		await page.goto(path);
@@ -140,8 +140,8 @@ test('the first invoice starts with making a client', async ({ page }) => {
 	await signIn(page, '/invoices');
 	await expect(page.getByText('Nog geen facturen.')).toBeVisible();
 	await page.getByRole('link', { name: 'Nieuwe factuur' }).click();
-	await expect(page.getByText('Maak eerst een klant aan.')).toBeVisible();
-	await page.getByRole('link', { name: 'Nieuwe klant' }).click();
+	await expect(page.getByText('Maak eerst een contact aan.')).toBeVisible();
+	await page.getByRole('link', { name: 'Nieuw contact' }).click();
 
 	// A client needs a name; the rest is checked and tidied.
 	await page.getByLabel('Postcode').fill('3811cd');
@@ -229,7 +229,7 @@ test('a draft cannot be issued while details of the client are missing', async (
 	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Factuur aanmaken' })).toHaveCount(0);
 
-	await page.getByRole('link', { name: 'Klant wijzigen' }).click();
+	await page.getByRole('link', { name: 'Contact wijzigen' }).click();
 	await page.getByLabel('Straat en huisnummer').fill('Molenweg 4');
 	await page.getByLabel('Plaats').fill('Amersfoort');
 	await save(page);
@@ -644,17 +644,17 @@ test('a payment on a credited invoice can be removed and entered again, and paid
 });
 
 test('a client with invoices stays; one without can be removed', async ({ page }) => {
-	await signIn(page, '/clients');
+	await signIn(page, '/contacts');
 	await page.getByRole('link', { name: new RegExp(client.slice(0, 20)) }).click();
 	await expect(row(page, 37)).toBeVisible();
-	await expect(page.getByText('Klant verwijderen')).toHaveCount(0);
+	await expect(page.getByText('Contact verwijderen')).toHaveCount(0);
 
-	await page.goto('/clients/new');
+	await page.goto('/contacts/new');
 	await page.getByLabel('Naam', { exact: true }).fill('Tijdelijke klant');
 	await save(page);
-	await page.getByText('Klant verwijderen').click();
+	await page.getByText('Contact verwijderen').click();
 	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Klanten' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Contacten' })).toBeVisible();
 	await expect(page.getByText('Tijdelijke klant')).toHaveCount(0);
 });
 
@@ -820,8 +820,8 @@ test('on a small phone nothing sticks out sideways', async ({ browser }) => {
 		'/',
 		'/invoices',
 		'/invoices/new',
-		'/clients',
-		'/clients/new',
+		'/contacts',
+		'/contacts/new',
 		'/settings/invoice-number'
 	];
 	await page.goto('/invoices');

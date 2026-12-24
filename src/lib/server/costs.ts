@@ -11,11 +11,14 @@ import {
 	type ReceiptType
 } from '../cost.ts';
 import type { IsoDate } from '../dates.ts';
+import { nameKey } from '../plain-text.ts';
+import { contactFor, dropLeftOver } from './clients.ts';
 
 type CostRow = {
 	id: number;
 	cost_date: IsoDate;
 	supplier: string;
+	contact_id: number | null;
 	description: string;
 	category: CostCategory;
 	total: number;
@@ -36,19 +39,23 @@ type CostRow = {
 };
 
 // The receipt itself is left out: lists and screens only need to know that there is one.
-const SELECT = `SELECT c.id, c.cost_date, c.supplier, c.description, c.category, c.total,
+// The supplier goes by the name of the contact, so that a renamed contact is renamed here too.
+const SELECT = `SELECT c.id, c.cost_date, COALESCE(ct.name, c.supplier) AS supplier, c.contact_id,
+		c.description, c.category, c.total,
 		c.vat_kind, c.vat_amount, c.deductible_vat,
 		CASE WHEN l.id IS NULL THEN c.paid_with ELSE 'business' END AS paid_with,
 		c.useful_years, c.residual_value, c.kind, c.invoice_number, c.due_date,
 		COALESCE(l.booked_on, c.paid_date) AS paid_date, l.id AS line_id,
 		r.name AS receipt_name, r.type AS receipt_type, r.size AS receipt_size
 	FROM cost c LEFT JOIN cost_receipt r ON r.cost_id = c.id
+	LEFT JOIN client ct ON ct.id = c.contact_id
 	LEFT JOIN bank_line l ON l.cost_id = c.id`;
 
 const toCost = (row: CostRow): Cost => ({
 	id: row.id,
 	date: row.cost_date,
 	supplier: row.supplier,
+	...(row.contact_id !== null && { contactId: row.contact_id }),
 	description: row.description,
 	category: row.category,
 	total: row.total,
@@ -81,24 +88,29 @@ export function getCost(db: Database.Database, id: number): Cost | undefined {
 }
 
 /**
- * The suppliers that were used before, the most used first, each with what their last cost
- * had: to pick from, and to fill the form in with.
+ * The contacts, those with the most costs first, each with what their last cost had: to pick
+ * a supplier from, and to fill the form in with. A name is offered once.
  */
 export function listSuppliers(db: Database.Database): KnownSupplier[] {
-	return db
+	const rows = db
 		.prepare(
-			`SELECT supplier AS name, cost_date AS date, category, vat_kind AS vat
-			 FROM (
-				SELECT supplier, cost_date, category, vat_kind,
-					ROW_NUMBER() OVER (
-						PARTITION BY supplier COLLATE NOCASE ORDER BY cost_date DESC, id DESC
-					) AS place,
-					COUNT(*) OVER (PARTITION BY supplier COLLATE NOCASE) AS uses
+			`SELECT ct.name, last.cost_date AS date, last.category, last.vat_kind AS vat
+			 FROM client ct LEFT JOIN (
+				SELECT contact_id, cost_date, category, vat_kind,
+					ROW_NUMBER() OVER (PARTITION BY contact_id ORDER BY cost_date DESC, id DESC) AS place,
+					COUNT(*) OVER (PARTITION BY contact_id) AS uses
 				FROM cost
-			 )
-			 WHERE place = 1 ORDER BY uses DESC, date DESC LIMIT 200`
+			 ) last ON last.contact_id = ct.id AND last.place = 1
+			 ORDER BY COALESCE(last.uses, 0) DESC, last.cost_date DESC, ct.name COLLATE NOCASE, ct.id`
 		)
-		.all() as KnownSupplier[];
+		.all() as { name: string; date: IsoDate | null; category: CostCategory; vat: CostVat }[];
+	const offered = new Map<string, KnownSupplier>();
+	for (const { name, date, category, vat } of rows) {
+		if (!offered.has(nameKey(name))) {
+			offered.set(nameKey(name), date === null ? { name } : { name, date, category, vat });
+		}
+	}
+	return [...offered.values()];
 }
 
 export type NewReceipt = { name: string; type: ReceiptType; content: Buffer };
@@ -154,20 +166,22 @@ function storeReceipt(db: Database.Database, costId: number, receipt: NewReceipt
 export function createCost(
 	db: Database.Database,
 	cost: CostDetails,
-	receipt: NewReceipt | null
+	receipt: NewReceipt | null,
+	/** The contact the form was opened for: meant when two contacts go by one name. */
+	preferred?: number
 ): number {
 	return db.transaction(() => {
 		const now = new Date().toISOString();
 		const result = db
 			.prepare(
-				`INSERT INTO cost (cost_date, supplier, description, category, total, vat_kind,
+				`INSERT INTO cost (cost_date, supplier, contact_id, description, category, total, vat_kind,
 					vat_amount, deductible_vat, paid_with, useful_years,
 					residual_value, kind, invoice_number, due_date, paid_date, created_at, updated_at)
-				 VALUES (@date, @supplier, @description, @category, @total, @vat, @vatAmount,
+				 VALUES (@date, @supplier, @contactId, @description, @category, @total, @vat, @vatAmount,
 					@deductibleVat, @paidWith, @usefulYears,
 					@residualValue, @kind, @invoiceNumber, @dueDate, @paidDate, @now, @now)`
 			)
-			.run({ ...columns(cost), now });
+			.run({ ...columns(cost), contactId: contactFor(db, cost.supplier, preferred), now });
 		const id = Number(result.lastInsertRowid);
 		if (receipt) storeReceipt(db, id, receipt, now);
 		return id;
@@ -182,13 +196,23 @@ export function updateCost(
 	db: Database.Database,
 	id: number,
 	cost: CostDetails,
-	receipt: NewReceipt | 'keep' | 'remove'
+	receipt: NewReceipt | 'keep' | 'remove',
+	/** The supplier field was not touched: the cost stays with its contact. */
+	supplierKept = false
 ): boolean {
 	return db.transaction(() => {
 		const now = new Date().toISOString();
+		const before = db.prepare('SELECT supplier, contact_id FROM cost WHERE id = ?').get(id) as
+			{ supplier: string; contact_id: number | null } | undefined;
+		if (!before) return false;
+		const kept = supplierKept && before.contact_id !== null;
+		const supplier = kept ? before.supplier : cost.supplier;
+		const contactId = kept
+			? before.contact_id
+			: contactFor(db, supplier, before.contact_id ?? undefined);
 		const result = db
 			.prepare(
-				`UPDATE cost SET cost_date = @date, supplier = @supplier,
+				`UPDATE cost SET cost_date = @date, supplier = @supplier, contact_id = @contactId,
 					description = @description, category = @category, total = @total,
 					vat_kind = @vat, vat_amount = @vatAmount, deductible_vat = @deductibleVat,
 					paid_with = @paidWith, useful_years = @usefulYears,
@@ -197,8 +221,11 @@ export function updateCost(
 					updated_at = @now
 				 WHERE id = @id`
 			)
-			.run({ ...columns(cost), id, now });
+			.run({ ...columns(cost), supplier, contactId, id, now });
 		if (result.changes !== 1) return false;
+		if (before.contact_id !== null && before.contact_id !== contactId) {
+			dropLeftOver(db, before.contact_id);
+		}
 		if (receipt === 'remove') db.prepare('DELETE FROM cost_receipt WHERE cost_id = ?').run(id);
 		else if (receipt !== 'keep') storeReceipt(db, id, receipt, now);
 		return true;
