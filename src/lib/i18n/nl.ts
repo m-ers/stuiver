@@ -468,7 +468,8 @@ export const nl = {
 		everything: 'Alles met pdf’s en bonnen (zip)',
 		backup: 'Back-up',
 		backupExplanation: 'De hele administratie in één bestand, om te bewaren of te verhuizen.',
-		backupWarning: 'Niet versleuteld: bewaar het veilig.',
+		backupWarning:
+			'Niet versleuteld. Goede back-ups, ook buitenshuis, zijn uw eigen verantwoordelijkheid.',
 		restoreExplanation: 'Terugzetten gaat op de server en alleen in een lege installatie.',
 		download: 'Back-up downloaden',
 		backupFileName: (moment: string) => `stuiver-back-up-${moment}.db`,
