@@ -16,6 +16,7 @@ export const rules2027: TaxRules = {
 	profit: null,
 	// To be checked at the source, as in 2026.ts; taken over from there.
 	depreciation: rules2026.depreciation,
+	simplifiedInvoiceLimit: rules2026.simplifiedInvoiceLimit,
 	sources: {
 		depreciation: rules2026.sources.depreciation,
 		vatRates: rules2026.sources.vatRates,

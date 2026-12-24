@@ -128,6 +128,61 @@ test('a cost is entered with the photo of its receipt', async ({ page }) => {
 	expect(Buffer.compare(await receipt.body(), photo.buffer)).toBe(0);
 });
 
+test('a known supplier is picked from a list that narrows while typing', async ({ page }) => {
+	await signIn(page, '/costs/new');
+	const supplier = page.getByRole('combobox', { name: 'Leverancier' });
+	const list = page.getByRole('listbox', { name: 'Leverancier' });
+	const category = page.getByLabel('Categorie');
+
+	// It opens on focus, and finds a name by any part of it, whatever the capitals or accents.
+	await supplier.focus();
+	await expect(list.getByRole('option')).toHaveText(['Bruna']);
+	await supplier.fill('ÚN');
+	await expect(list.getByRole('option')).toHaveText(['Bruna']);
+
+	// A new name is simply typed: nothing fits, and Enter does not swap it for another.
+	await supplier.fill('Praxis');
+	await expect(list).toBeHidden();
+	await supplier.fill('br');
+	await supplier.press('Enter');
+	await expect(supplier).toHaveValue('br');
+
+	// Picking one with the keyboard fills in what was entered for them last.
+	await supplier.fill('br');
+	await supplier.press('ArrowDown');
+	await supplier.press('Enter');
+	await expect(supplier).toHaveValue('Bruna');
+	await expect(list).toBeHidden();
+	await expect(category).toHaveValue('office');
+
+	// Another name takes that back; a category that was chosen by hand stays.
+	await supplier.fill('Praxis');
+	await supplier.press('Tab');
+	await expect(category).toHaveValue('');
+	await category.selectOption('travel');
+	await supplier.fill('bru');
+	await page.getByRole('option', { name: 'Bruna' }).click();
+	await expect(supplier).toHaveValue('Bruna');
+	await expect(category).toHaveValue('travel');
+});
+
+test('without JavaScript the supplier and the kind of cost are plain fields', async ({
+	browser,
+	baseURL
+}) => {
+	const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
+	const page = await context.newPage();
+	await page.goto('/login');
+	await page.getByLabel('Wachtwoord').fill(password);
+	await page.getByRole('button', { name: 'Inloggen' }).click();
+	await page.goto('/costs/new');
+	await expect(page.getByRole('combobox', { name: 'Leverancier' })).toHaveCount(0);
+	await expect(page.getByRole('textbox', { name: 'Leverancier' })).toBeEditable();
+	await page.getByRole('radio', { name: 'Inkoopfactuur' }).check();
+	await expect(page.getByRole('radio', { name: 'Inkoopfactuur' })).toBeChecked();
+	await context.close();
+});
+
 test('a file that is no photo or PDF is refused as a receipt', async ({ page }) => {
 	await signIn(page, '/costs/new');
 	await fill(page, { supplier: 'NS', amount: '26,80', vat: '9%', category: 'Reiskosten' });
@@ -162,7 +217,27 @@ test('for an invoice from abroad the VAT is owed here', async ({ page }) => {
 	await row(page, 'Hetzner').click();
 	await expect(page.getByText('Btw, aangeven en aftrekken')).toBeVisible();
 	await expect(page.getByText(/€\s21,00/)).toBeVisible();
-	await expect(page.getByText('Geen bon toegevoegd.')).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Bon toevoegen/ })).toBeVisible();
+});
+
+test('choosing a supplier fills in their VAT, but not over a choice made by hand', async ({
+	page
+}) => {
+	await signIn(page, '/costs/new');
+	const supplier = page.getByRole('combobox', { name: 'Leverancier' });
+	const vat = page.getByLabel('Btw', { exact: true });
+	await supplier.fill('hetzner');
+	await supplier.press('Tab');
+	await expect(vat).toHaveValue('eu');
+	await expect(page.getByLabel('Categorie')).toHaveValue('software');
+	await supplier.fill('Praxis');
+	await supplier.press('Tab');
+	await expect(vat).toHaveValue('high');
+
+	await vat.selectOption('low');
+	await supplier.fill('Hetzner');
+	await supplier.press('Tab');
+	await expect(vat).toHaveValue('low');
 });
 
 test('the list of costs can be searched and sorted', async ({ page }) => {
@@ -216,7 +291,7 @@ test('a cost is changed, and its receipt taken away', async ({ page }) => {
 
 	await expect(page.getByText(/€\s24,20/)).toBeVisible();
 	await expect(page.getByText(/€\s20,00/)).toBeVisible();
-	await expect(page.getByText('Geen bon toegevoegd.')).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Bon toevoegen/ })).toBeVisible();
 	expect((await page.request.get(`${pathOf(page)}/receipt`)).status()).toBe(404);
 });
 
@@ -266,6 +341,9 @@ test('in the small-business scheme VAT from abroad is still owed, also after a c
 }) => {
 	await signIn(page, '/settings/company');
 	await page.getByLabel('Bedrijfsnaam').fill('Voorbeeld');
+	await page.getByRole('button', { name: 'Opslaan' }).click();
+	await expect(page.getByText(/opgeslagen/)).toBeVisible();
+	await page.goto('/settings/vat');
 	await page.getByRole('radio', { name: /^Kleineondernemersregeling/ }).check();
 	await page.getByRole('button', { name: 'Opslaan' }).click();
 	await expect(page.getByText(/opgeslagen/)).toBeVisible();
@@ -286,7 +364,7 @@ test('in the small-business scheme VAT from abroad is still owed, also after a c
 	await expect(page.getByText('Btw, zelf aangeven')).toBeVisible();
 
 	// Back to normal VAT: changing the old cost does not start deducting.
-	await page.goto('/settings/company');
+	await page.goto('/settings/vat');
 	await page.getByRole('radio', { name: /^Btw/ }).check();
 	await page.getByLabel('Geldt vanaf').fill(day());
 	await page.getByLabel(/Btw-id/).fill('NL000099998B57');

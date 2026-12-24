@@ -21,6 +21,9 @@ export const rules2026: TaxRules = {
 	// To be checked at the source: the two figures of depreciation were found through a
 	// search engine; the pages under `sources.depreciation` have not been read themselves.
 	depreciation: { threshold: 45_000, maxRateBasisPoints: 2000 },
+	// To be checked at the source: found through a search engine; the page of the
+	// Belastingdienst on invoice requirements has not been read itself.
+	simplifiedInvoiceLimit: 10_000,
 	sources: {
 		depreciation: [
 			{

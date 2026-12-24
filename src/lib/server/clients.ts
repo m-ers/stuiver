@@ -11,6 +11,7 @@ type ClientRow = {
 	email: string;
 	kvk: string;
 	vat_id: string;
+	phone: string;
 	payment_term_days: number | null;
 };
 
@@ -22,6 +23,7 @@ const toClient = (row: ClientRow): Client => ({
 	postcode: row.postcode,
 	city: row.city,
 	email: row.email,
+	...(row.phone && { phone: row.phone }),
 	kvk: row.kvk,
 	vatId: row.vat_id,
 	paymentTermDays: row.payment_term_days
@@ -44,12 +46,12 @@ export function createClient(db: Database.Database, client: ClientDetails): numb
 	const now = new Date().toISOString();
 	const result = db
 		.prepare(
-			`INSERT INTO client (name, contact, address, postcode, city, email, kvk, vat_id,
+			`INSERT INTO client (name, contact, address, postcode, city, email, phone, kvk, vat_id,
 				payment_term_days, created_at, updated_at)
-			 VALUES (@name, @contact, @address, @postcode, @city, @email, @kvk, @vatId,
+			 VALUES (@name, @contact, @address, @postcode, @city, @email, @phone, @kvk, @vatId,
 				@paymentTermDays, @now, @now)`
 		)
-		.run({ ...client, now });
+		.run({ ...client, phone: client.phone ?? '', now });
 	return Number(result.lastInsertRowid);
 }
 
@@ -61,11 +63,12 @@ export function updateClient(db: Database.Database, id: number, client: ClientDe
 	const result = db
 		.prepare(
 			`UPDATE client SET name = @name, contact = @contact, address = @address,
-				postcode = @postcode, city = @city, email = @email, kvk = @kvk, vat_id = @vatId,
+				postcode = @postcode, city = @city, email = @email, phone = @phone,
+				kvk = @kvk, vat_id = @vatId,
 				payment_term_days = @paymentTermDays, updated_at = @now
 			 WHERE id = @id`
 		)
-		.run({ ...client, id, now: new Date().toISOString() });
+		.run({ ...client, phone: client.phone ?? '', id, now: new Date().toISOString() });
 	return result.changes === 1;
 }
 

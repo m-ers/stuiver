@@ -29,6 +29,7 @@
 	schemes={data.schemes}
 	suppliers={data.suppliers}
 	today={data.today}
+	invoices={data.invoices}
 	back="/bank/{data.id}"
 	fromBank
 />

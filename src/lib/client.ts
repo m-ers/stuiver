@@ -17,6 +17,8 @@ export type ClientDetails = {
 	postcode: string;
 	city: string;
 	email: string;
+	/** To call them; absent when not filled in. Invoices do not show it. */
+	phone?: string;
 	kvk: string;
 	vatId: string;
 	/** Null: the payment term of your own business applies. */
@@ -26,7 +28,7 @@ export type ClientDetails = {
 export type Client = ClientDetails & { id: number };
 
 export type ClientField = keyof ClientDetails;
-export type ClientFormValues = Record<ClientField, string>;
+export type ClientFormValues = Required<Record<ClientField, string>>;
 export type ClientFormErrors = Partial<Record<ClientField, string>>;
 
 export const emptyClientForm: ClientFormValues = {
@@ -36,6 +38,7 @@ export const emptyClientForm: ClientFormValues = {
 	postcode: '',
 	city: '',
 	email: '',
+	phone: '',
 	kvk: '',
 	vatId: '',
 	paymentTermDays: ''
@@ -44,6 +47,7 @@ export const emptyClientForm: ClientFormValues = {
 export function toClientForm(client: ClientDetails): ClientFormValues {
 	return {
 		...client,
+		phone: client.phone ?? '',
 		paymentTermDays: client.paymentTermDays === null ? '' : String(client.paymentTermDays)
 	};
 }
@@ -69,6 +73,7 @@ export function readClientForm(
 		postcode: text('postcode'),
 		city: text('city'),
 		email: text('email'),
+		phone: text('phone'),
 		kvk: text('kvk'),
 		vatId: text('vatId'),
 		paymentTermDays: text('paymentTermDays')
@@ -76,7 +81,7 @@ export function readClientForm(
 	const errors: ClientFormErrors = {};
 
 	if (values.name === '') errors.name = t.clients.nameMissing;
-	for (const field of ['name', 'contact', 'address', 'city', 'email'] as const) {
+	for (const field of ['name', 'contact', 'address', 'city', 'email', 'phone'] as const) {
 		if (values[field].length > MAX_TEXT_LENGTH) errors[field] = t.invalid.tooLong(MAX_TEXT_LENGTH);
 	}
 	const checks: [ClientField, Checked][] = [
@@ -94,11 +99,13 @@ export function readClientForm(
 	}
 
 	if (Object.keys(errors).length > 0) return { values, errors };
+	const { phone, ...details } = values;
 	return {
 		values,
 		errors,
 		client: {
-			...values,
+			...details,
+			...(phone && { phone }),
 			paymentTermDays: values.paymentTermDays === '' ? null : Number(values.paymentTermDays)
 		}
 	};
@@ -115,4 +122,26 @@ export type ClientInvoiceDetail = 'address' | 'postcode' | 'city';
  */
 export function missingForInvoice(client: ClientDetails): ClientInvoiceDetail[] {
 	return (['address', 'postcode', 'city'] as const).filter((field) => client[field] === '');
+}
+
+/** What can be called: the number as typed, without what is only there to read it. */
+export const telHref = (phone: string) =>
+	// "+31 (0)6 …": the zero between brackets is only dialled inside the country.
+	`tel:${(phone.trim().startsWith('+') ? phone.replace('(0)', '') : phone).replace(/[^\d+]/g, '')}`;
+
+/** The clients that have every word of the search in their name, contact, place or address. */
+export function searchClients<T extends Pick<ClientDetails, 'name' | 'contact' | 'city' | 'email'>>(
+	clients: readonly T[],
+	query: string
+): T[] {
+	const plain = (text: string) =>
+		text
+			.normalize('NFD')
+			.replace(/\p{Diacritic}/gu, '')
+			.toLowerCase();
+	const words = plain(query).split(/\s+/).filter(Boolean);
+	return clients.filter((client) => {
+		const text = plain([client.name, client.contact, client.city, client.email].join(' '));
+		return words.every((word) => text.includes(word));
+	});
 }

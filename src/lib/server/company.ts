@@ -74,7 +74,11 @@ export function saveCompany(db: Database.Database, company: Company, since = ALW
 	})();
 }
 
-function writeCompany(db: Database.Database, company: Company): void {
+/**
+ * Saves the business details other than the VAT scheme: that one is only recorded once it
+ * has been chosen.
+ */
+export function writeCompany(db: Database.Database, company: Company): void {
 	db.prepare(
 		`INSERT INTO company (id, name, address, postcode, city, kvk, vat_id, vat_scheme, vat_period,
 			iban, account_holder,

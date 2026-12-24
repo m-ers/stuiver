@@ -6,7 +6,14 @@ import {
 	MIN_YEARS,
 	type Depreciation
 } from './depreciation.ts';
-import { isIsoDate, parseDateInput, todayInTheNetherlands, yearOf, type IsoDate } from './dates.ts';
+import {
+	addDays,
+	isIsoDate,
+	parseDateInput,
+	todayInTheNetherlands,
+	yearOf,
+	type IsoDate
+} from './dates.ts';
 import type { Texts } from './i18n/index.ts';
 import { formatAmountInput, formatMoney, parseMoney, type Cents } from './money.ts';
 import { hasRules, rulesFor } from './tax/rules/index.ts';
@@ -90,10 +97,97 @@ export type CostDetails = {
 	paidWith: PaidWith;
 	/** Set for a purchase that is depreciated; absent or null for one that counts at once. */
 	depreciation?: Depreciation | null;
+	/** Set for an invoice of a supplier; absent or null for a receipt, paid on the spot. */
+	invoice?: PurchaseInvoice | null;
 };
+
+/** What an invoice of a supplier has that a receipt has not. It is paid in full or not. */
+export type PurchaseInvoice = {
+	/** The number the supplier gave it; empty when it was left out. */
+	number: string;
+	dueDate: IsoDate;
+	/** Null while it is still owed. */
+	paidDate: IsoDate | null;
+};
+
+/** The days to pay in, when an invoice is entered without a due date. */
+export const DEFAULT_TERM_DAYS = 30;
+
+type Payable = Pick<CostDetails, 'total' | 'invoice'>;
+
+export const isOwed = (cost: Payable): boolean =>
+	Boolean(cost.invoice) && cost.invoice!.paidDate === null;
+
+/** Owed and past its due date. Money that is still to come from a supplier is never late. */
+export const isLate = (cost: Payable, today: IsoDate): boolean =>
+	isOwed(cost) && cost.total > 0 && cost.invoice!.dueDate < today;
+
+/** What is still to be paid to suppliers, and the part of it that is late. */
+export function owedTo(costs: readonly Payable[], today: IsoDate): { owed: Cents; late: Cents } {
+	let owed = 0;
+	let late = 0;
+	for (const cost of costs) {
+		if (isOwed(cost)) owed += cost.total;
+		if (isLate(cost, today)) late += cost.total;
+	}
+	return { owed, late };
+}
+
+/** How a cost stands. A receipt was paid on the spot; a draft is not a cost yet. */
+export type CostState = 'draft' | 'open' | 'late' | 'paid';
+
+export const costState = (cost: Payable, today: IsoDate): Exclude<CostState, 'draft'> =>
+	isLate(cost, today) ? 'late' : isOwed(cost) ? 'open' : 'paid';
+
+/** A number without what people write differently: spaces and capitals. */
+const plainNumber = (number: string) => number.replace(/\s+/g, '').toLowerCase();
+
+/** A supplier that was used before, with what their last cost had. */
+export type KnownSupplier = {
+	name: string;
+	date: IsoDate;
+	category: CostCategory;
+	vat: CostVat;
+};
+
+export type KnownInvoice = { id: number; supplier: string; number: string };
+
+export const knownInvoices = (costs: readonly Cost[]): KnownInvoice[] =>
+	costs.flatMap(({ id, supplier, invoice }) =>
+		invoice?.number ? [{ id, supplier, number: invoice.number }] : []
+	);
+
+/** Whether another invoice of this supplier has the same number. */
+export function hasSameNumber(
+	supplier: string,
+	number: string,
+	others: readonly KnownInvoice[],
+	id?: number
+): boolean {
+	const name = supplier.trim().toLowerCase();
+	const wanted = plainNumber(number);
+	return (
+		wanted !== '' &&
+		others.some(
+			(one) =>
+				one.id !== id &&
+				one.supplier.trim().toLowerCase() === name &&
+				plainNumber(one.number) === wanted
+		)
+	);
+}
+
+/**
+ * Whether a receipt is too little to deduct this VAT on: above the limit of the year a full
+ * invoice is needed.
+ */
+export const needsFullInvoice = (total: Cents, deductibleVat: Cents, year: number): boolean =>
+	deductibleVat > 0 && total > rulesFor(year).simplifiedInvoiceLimit;
 
 export type Cost = CostDetails & {
 	id: number;
+	/** The movement on the bank it is tied to, when there is one. */
+	bankLineId?: number;
 	/** The photo or PDF that was kept with it, if any. */
 	receipt: { name: string; type: ReceiptType; size: number } | null;
 };
@@ -193,10 +287,18 @@ export type CostFormValues = {
 	depreciate: string;
 	usefulYears: string;
 	residualValue: string;
+	/** "receipt" or "invoice". */
+	kind: string;
+	invoiceNumber: string;
+	dueDate: string;
+	/** "1" when an invoice has been paid already. */
+	paid: string;
+	paidDate: string;
 };
 export type CostFormErrors = Partial<Record<keyof CostFormValues | 'receipt', string>>;
 
 const MAX_SUPPLIER = 100;
+const MAX_NUMBER = 60;
 const MAX_DESCRIPTION = 200;
 /** Ten million euros: more than that is a typing mistake. */
 const MAX_AMOUNT = 1_000_000_000;
@@ -212,10 +314,19 @@ export const emptyCostForm = (today: IsoDate): CostFormValues => ({
 	paidWith: 'business',
 	depreciate: '',
 	usefulYears: String(DEFAULT_YEARS),
-	residualValue: ''
+	residualValue: '',
+	kind: 'receipt',
+	invoiceNumber: '',
+	dueDate: '',
+	paid: '',
+	paidDate: today
 });
 
-export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
+export function toCostForm(
+	cost: CostDetails,
+	locale: string,
+	today: IsoDate = todayInTheNetherlands()
+): CostFormValues {
 	return {
 		date: cost.date,
 		supplier: cost.supplier,
@@ -229,7 +340,12 @@ export function toCostForm(cost: CostDetails, locale: string): CostFormValues {
 		usefulYears: String(cost.depreciation?.years ?? DEFAULT_YEARS),
 		residualValue: cost.depreciation?.residualValue
 			? formatAmountInput(cost.depreciation.residualValue, locale)
-			: ''
+			: '',
+		kind: cost.invoice ? 'invoice' : 'receipt',
+		invoiceNumber: cost.invoice?.number ?? '',
+		dueDate: cost.invoice?.dueDate ?? '',
+		paid: cost.invoice?.paidDate ? '1' : '',
+		paidDate: cost.invoice?.paidDate ?? today
 	};
 }
 
@@ -244,7 +360,15 @@ export function copyCostForm(
 	locale: string,
 	today: IsoDate
 ): CostFormValues {
-	const values = { ...toCostForm(cost, locale), date: today };
+	// Another invoice has a number and days of its own, and is not paid yet.
+	const values = {
+		...toCostForm(cost, locale),
+		date: today,
+		invoiceNumber: '',
+		dueDate: '',
+		paid: '',
+		paidDate: today
+	};
 	return costVatChoices(scheme).includes(cost.vat)
 		? values
 		: { ...values, vat: 'none', vatAmount: '' };
@@ -281,7 +405,12 @@ export function readCostForm(
 		paidWith: text('paidWith') || 'business',
 		depreciate: text('depreciate'),
 		usefulYears: text('usefulYears') || String(DEFAULT_YEARS),
-		residualValue: text('residualValue')
+		residualValue: text('residualValue'),
+		kind: text('kind') === 'invoice' ? 'invoice' : 'receipt',
+		invoiceNumber: text('invoiceNumber'),
+		dueDate: parseDateInput(text('dueDate'), today) ?? text('dueDate'),
+		paid: text('paid'),
+		paidDate: parseDateInput(text('paidDate'), today) ?? (text('paidDate') || today)
 	};
 	const errors: CostFormErrors = {};
 	const e = t.costs.invalid;
@@ -354,6 +483,25 @@ export function readCostForm(
 		} else depreciation = { years, residualValue };
 	}
 
+	let invoice: PurchaseInvoice | null = null;
+	if (values.kind === 'invoice') {
+		if (values.invoiceNumber.length > MAX_NUMBER) {
+			errors.invoiceNumber = t.invalid.tooLong(MAX_NUMBER);
+		}
+		let dueDate = values.dueDate;
+		if (dueDate === '') {
+			dueDate = isIsoDate(values.date) ? addDays(values.date, DEFAULT_TERM_DAYS) : '';
+		} else if (!isIsoDate(dueDate)) errors.dueDate = e.date;
+		else if (isIsoDate(values.date) && dueDate < values.date) errors.dueDate = e.dueBeforeDate;
+		let paidDate: IsoDate | null = null;
+		if (values.paid === '1') {
+			if (!isIsoDate(values.paidDate)) errors.paidDate = e.date;
+			else if (values.paidDate > today) errors.paidDate = e.dateInFuture;
+			else paidDate = values.paidDate;
+		}
+		invoice = { number: values.invoiceNumber, dueDate, paidDate };
+	}
+
 	if (Object.keys(errors).length > 0 || !category || !vatted || !paidWith || total === null) {
 		return { values, errors };
 	}
@@ -366,9 +514,11 @@ export function readCostForm(
 			description: values.description,
 			category,
 			total,
-			paidWith,
+			// What is still owed is not paid with anything yet.
+			paidWith: invoice && !invoice.paidDate ? 'business' : paidWith,
 			...vatted,
-			...(depreciation && { depreciation })
+			...(depreciation && { depreciation }),
+			...(invoice && { invoice })
 		}
 	};
 }

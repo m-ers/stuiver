@@ -1,12 +1,18 @@
 <script lang="ts">
 	import type { InvoiceDocument } from '#lib/invoice-document.ts';
+	import { logoBox } from '#lib/logo.ts';
 
 	type Props = {
 		/** The same data the PDF is drawn from, so both always say the same. */
 		document: InvoiceDocument;
+		/** For a logo that has no address yet, because it is not saved. */
+		logoSource?: string;
+		/** What the logo is called; on an invoice the name is written under it. */
+		logoName?: string;
 	};
 	// Renamed, so that `document` keeps meaning the browser's document.
-	let { document: invoice }: Props = $props();
+	let { document: invoice, logoSource, logoName = '' }: Props = $props();
+	const box = $derived(logoBox(invoice.logoSize));
 </script>
 
 <article class="paper" aria-label="{invoice.title} {invoice.number}">
@@ -15,7 +21,18 @@
 	{/if}
 
 	<header>
-		<p class="name">{invoice.seller.name}</p>
+		<div>
+			{#if invoice.logo !== null}
+				<img
+					class="logo"
+					src={logoSource ?? `/logo/${invoice.logo}`}
+					alt={logoName}
+					style:--logo-width={box.width}
+					style:--logo-height={box.height}
+				/>
+			{/if}
+			<p class="name">{invoice.seller.name}</p>
+		</div>
 		<div class="details">
 			{#each invoice.seller.details as detail, index (index)}
 				<p>{detail}</p>
@@ -130,6 +147,26 @@
 		transform: rotate(-32deg);
 	}
 
+	/* So that the logo can be measured against the width of the sheet. */
+	header {
+		container-type: inline-size;
+	}
+	/*
+	  As large on the sheet as on paper: the text of the PDF is 483 points wide. A narrow sheet
+	  is not a small page (its text stays readable), so there a point stays at least a pixel.
+	  The height follows the shape of the picture; a tall one is held by the largest height.
+	*/
+	.logo {
+		--pt: max(100cqw / 483, 1px);
+		display: block;
+		width: calc(var(--logo-width) * var(--pt));
+		max-width: 100%;
+		height: auto;
+		max-height: calc(var(--logo-height) * var(--pt));
+		margin-bottom: 10px;
+		object-fit: contain;
+		object-position: left top;
+	}
 	.name {
 		font-size: 1.25rem;
 		font-weight: 700;
@@ -294,8 +331,9 @@
 	@media (min-width: 560px) {
 		header {
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-			gap: 24px;
+			/* The columns of the PDF: the name and logo, and the details. */
+			grid-template-columns: minmax(0, 250fr) minmax(0, 210fr);
+			column-gap: 4.8%;
 		}
 		.details {
 			margin-top: 2px;

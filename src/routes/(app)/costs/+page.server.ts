@@ -1,8 +1,9 @@
 import { arrangeCosts, readCostListQuery } from '#lib/cost-list.ts';
-import { baseOf } from '#lib/cost.ts';
+import { baseOf, owedTo } from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
-import { totalsOf, yearsOf } from '#lib/list-period.ts';
+import { inPeriod, totalsOf, yearsOf } from '#lib/list-period.ts';
+import { listDrafts } from '#lib/server/cost-drafts.ts';
 import { listCosts } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import type { PageServerLoad } from './$types';
@@ -11,18 +12,33 @@ export const load: PageServerLoad = ({ url, locals }) => {
 	const t = texts(locals.language);
 	const query = readCostListQuery(url.searchParams);
 	const all = listCosts(getDb());
-	const costs = arrangeCosts(all, query, t.costs.categories, t.locale);
+	const today = todayInTheNetherlands();
+	const costs = arrangeCosts(all, query, t.costs.categories, t.locale, today);
+
+	// Drafts stand above the costs. They have no state but their own and count in no total.
+	const drafts = listDrafts(getDb());
+	const words = query.q.toLowerCase().split(/\s+/);
+	const shownDrafts = drafts.filter(({ values }) => {
+		const text = `${values.supplier} ${values.description} ${values.total}`.toLowerCase();
+		return (
+			(query.show === null || query.show === 'draft') &&
+			inPeriod(values.date, query.period) &&
+			words.every((word) => text.includes(word))
+		);
+	});
 
 	// What just happened, to say so.
 	const done = url.searchParams.get('done');
 
 	return {
-		done: done === 'added' || done === 'removed' ? done : null,
+		done: done === 'added' || done === 'removed' || done === 'draft' ? done : null,
+		drafts: shownDrafts,
 		costs,
 		totals: totalsOf(costs, (cost) => ({ net: baseOf(cost), total: cost.total })),
-		today: todayInTheNetherlands(),
+		today,
+		owed: owedTo(all, today),
 		query,
 		years: yearsOf(all.map((cost) => cost.date)),
-		total: all.length
+		total: all.length + drafts.length
 	};
 };

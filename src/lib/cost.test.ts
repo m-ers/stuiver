@@ -6,6 +6,10 @@ import {
 	type Cost,
 	burdenOf,
 	readCostForm,
+	hasSameNumber,
+	isLate,
+	isOwed,
+	needsFullInvoice,
 	receiptTypeOf,
 	toCostForm,
 	toPurchase,
@@ -266,7 +270,12 @@ describe('the form of a cost', () => {
 			paidWith: 'business',
 			depreciate: '',
 			usefulYears: '5',
-			residualValue: ''
+			residualValue: '',
+			kind: 'receipt',
+			invoiceNumber: '',
+			dueDate: '',
+			paid: '',
+			paidDate: expect.any(String)
 		});
 	});
 });
@@ -390,7 +399,12 @@ describe('copying a cost', () => {
 			paidWith: 'private',
 			depreciate: '',
 			usefulYears: '5',
-			residualValue: ''
+			residualValue: '',
+			kind: 'receipt',
+			invoiceNumber: '',
+			dueDate: '',
+			paid: '',
+			paidDate: '2026-12-23'
 		});
 	});
 
@@ -411,5 +425,47 @@ describe('a cost that may be entered twice', () => {
 		expect(hasDouble(cost(1), [cost(1), cost(2, { supplier: ' bruna' })])).toBe(true);
 		expect(hasDouble(cost(1), [cost(1), cost(2, { total: 1211 })])).toBe(false);
 		expect(hasDouble(cost(1), [cost(1), cost(2, { date: '2026-03-03' })])).toBe(false);
+	});
+});
+
+describe('an invoice of a supplier', () => {
+	const invoice = { kind: 'invoice', invoiceNumber: 'F-12' };
+
+	it('is owed until it is paid, and is due in thirty days when nothing is said', () => {
+		const { cost } = read({ ...invoice, paidWith: 'private' });
+		expect(cost!.invoice).toEqual({ number: 'F-12', dueDate: '2027-01-19', paidDate: null });
+		// Nothing has paid it, whatever was in that field.
+		expect(cost!.paidWith).toBe('business');
+		expect(isOwed(cost!)).toBe(true);
+		expect(isLate(cost!, '2027-01-19')).toBe(false);
+		expect(isLate(cost!, '2027-01-20')).toBe(true);
+	});
+
+	it('can be paid already', () => {
+		const { cost } = read({ ...invoice, paid: '1', paidDate: '2026-12-21', paidWith: 'private' });
+		expect(cost!.invoice!.paidDate).toBe('2026-12-21');
+		expect(cost!.paidWith).toBe('private');
+		expect(isOwed(cost!)).toBe(false);
+	});
+
+	it('refuses a due date before its date, and a payment in the future', () => {
+		expect(read({ ...invoice, dueDate: '2026-12-01' }).errors).toHaveProperty('dueDate');
+		expect(read({ ...invoice, paid: '1', paidDate: '2027-02-01' }).errors).toHaveProperty(
+			'paidDate'
+		);
+	});
+
+	it('is warned about when the number is there already, however it is written', () => {
+		const known = [{ id: 1, supplier: 'Bruna', number: 'F 12' }];
+		expect(hasSameNumber('bruna ', 'f12', known)).toBe(true);
+		expect(hasSameNumber('Bruna', 'f12', known, 1)).toBe(false);
+		expect(hasSameNumber('NS', 'F 12', known)).toBe(false);
+		expect(hasSameNumber('Bruna', '', known)).toBe(false);
+	});
+
+	it('cannot be a mere receipt above the limit when VAT is deducted', () => {
+		expect(needsFullInvoice(10_000, 1736, 2026)).toBe(false);
+		expect(needsFullInvoice(10_001, 1736, 2026)).toBe(true);
+		expect(needsFullInvoice(50_000, 0, 2026)).toBe(false);
 	});
 });

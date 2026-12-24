@@ -19,6 +19,7 @@ import { formatInvoiceNumber, nextInvoiceNumber, parseInvoiceNumber } from '../i
 import type { Cents } from '../money.ts';
 import { hasRules } from '../tax/rules/index.ts';
 import { SALE_VAT_KINDS, type InvoiceTotals, type SaleVat, type VatGroup } from '../tax/vat.ts';
+import { currentLogo } from './logo.ts';
 import { getClient } from './clients.ts';
 import { getCompany, vatSchemeOn } from './company.ts';
 
@@ -98,7 +99,8 @@ function compose(
 ): Parts {
 	const company = getCompany(db);
 	const vatScheme = creditFor?.vatScheme ?? issuedUnder ?? vatSchemeOn(db, input.deliveryDate);
-	const seller = { ...company, vatScheme };
+	const logo = currentLogo(db);
+	const seller = { ...company, vatScheme, ...(logo && { logoId: logo.id, logoSize: logo.size }) };
 	const { id: _id, ...buyer } = getClient(db, input.clientId)!;
 	const lines = creditFor
 		? input.lines
@@ -171,7 +173,7 @@ function toInvoice(db: Database.Database, row: InvoiceRow): Invoice {
 			...shared,
 			dueDate: row.due_date!,
 			lines: readLines(db, row.id),
-			seller: JSON.parse(row.seller!) as Company,
+			seller: JSON.parse(row.seller!) as Invoice['seller'],
 			buyer: JSON.parse(row.buyer!) as ClientDetails,
 			totals: storedTotals(db, row)
 		};

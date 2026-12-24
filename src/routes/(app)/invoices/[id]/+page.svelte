@@ -5,6 +5,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import InvoicePaper from '#lib/components/InvoicePaper.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import OverQuestion from '#lib/components/OverQuestion.svelte';
 	import Question from '#lib/components/Question.svelte';
 	import SharePdf from '#lib/components/SharePdf.svelte';
 	import StateBadge from '#lib/components/StateBadge.svelte';
@@ -50,6 +51,8 @@
 		data.creditFor !== null || (!data.draft && !data.isCreditNote) || data.earlier.length > 0
 	);
 	const ready = $derived(data.draft !== undefined && data.draft.blockers.length === 0);
+
+	let question = $derived(form?.question ?? null);
 
 	const submitting = () => {
 		busy = true;
@@ -112,7 +115,14 @@
 	{const sent = $derived(form?.direction === way ? form : undefined)}
 	<!-- Made anew after each change, so that it starts from what is open now. -->
 	{#key `${data.seen}/${suggested}`}
-		<form class="pay" method="POST" action="?/pay" novalidate {@attach enhance(submitting)}>
+		<form
+			id="pay-{way}"
+			class="pay"
+			method="POST"
+			action="?/pay"
+			novalidate
+			{@attach enhance(submitting)}
+		>
 			<input type="hidden" name="direction" value={way} />
 			<input type="hidden" name="seen" value={data.seen} />
 			<DateField
@@ -339,6 +349,19 @@
 			{/if}
 		</div>
 
+		{#if question}
+			<!-- Only money that comes in can be more than is open. -->
+			<OverQuestion over={question.over} onclose={() => (question = null)}>
+				<input type="hidden" name="over" value={question.confirm} form="pay-received" />
+				<button type="button" class="button quiet" onclick={() => (question = null)}>
+					{t.cancel}
+				</button>
+				<button class="button caution" form="pay-received" disabled={busy}>
+					{t.bank.bookAnyway}
+				</button>
+			</OverQuestion>
+		{/if}
+
 		{#if removing}
 			{const amount = $derived(money(Math.abs(removing.amount)))}
 			{const on = $derived(date(removing.paidOn))}
@@ -441,8 +464,11 @@
 		align-content: start;
 	}
 	@container page (min-width: 62rem) {
-		.sheet {
+		/* A column for the payments only when there is something to put in it. */
+		.sheet:has(> aside) {
 			grid-template-columns: minmax(0, 52rem) minmax(16rem, 1fr);
+		}
+		.sheet {
 			gap: 20px 32px;
 			align-items: start;
 		}

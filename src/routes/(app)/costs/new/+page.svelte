@@ -29,5 +29,7 @@
 	schemes={data.schemes}
 	suppliers={data.suppliers}
 	today={data.today}
+	invoices={data.invoices}
+	draftable
 	back={data.back}
 />

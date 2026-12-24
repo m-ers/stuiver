@@ -12,6 +12,8 @@ export type ExpenseAccount = `expense-${CostCategory}`;
 
 const FIXED_ACCOUNTS = {
 	bank: 'asset',
+	// Money on its way between two accounts of the business, both of whose sides are read in.
+	transit: 'asset',
 	receivable: 'asset',
 	// Purchases that are depreciated, at what is left of their cost.
 	'fixed-assets': 'asset',
@@ -20,9 +22,13 @@ const FIXED_ACCOUNTS = {
 	private: 'equity',
 	// What was on the business account before Stuiver kept it.
 	opening: 'equity',
-	// Costs that are entered and that the bank shows as paid: from the day of the cost
-	// until the day of the payment.
+	// Creditors: invoices of suppliers, and costs that the bank shows as paid, from the day
+	// of the cost until the day of the payment.
 	payable: 'liability',
+	// Invoiced for work that still has to be done.
+	'received-in-advance': 'liability',
+	// Turnover taken back by a credit note that is dated later than that turnover.
+	'to-be-credited': 'liability',
 	// VAT paid to the Belastingdienst, less what came back.
 	'vat-settled': 'liability',
 	'vat-sales-high': 'liability',
@@ -61,3 +67,9 @@ export function accountName(id: AccountId, t: Texts): string {
 		? t.costs.categories[id.slice('expense-'.length) as CostCategory]
 		: t.ledger.accounts[id as FixedAccount];
 }
+
+/** As `accountName`, with the bank account behind it when there are several. */
+export const lineName = (line: { account: AccountId; bankName?: string }, t: Texts): string =>
+	line.bankName
+		? `${accountName(line.account, t)} (${line.bankName})`
+		: accountName(line.account, t);

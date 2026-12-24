@@ -1,7 +1,7 @@
 import { formatDateInput } from '../dates.ts';
 import type { Texts } from '../i18n/index.ts';
 import type { Cents } from '../money.ts';
-import { accountName } from './accounts.ts';
+import { lineName } from './accounts.ts';
 import type { Booking } from './bookings.ts';
 
 /* The journal: the list of bookings, on screen and as a file for a spreadsheet. */
@@ -71,7 +71,7 @@ export function journalCsv(bookings: readonly Booking[], t: Texts): string {
 				t.journal.types[booking.source.type],
 				field(booking.reference),
 				field(booking.party),
-				field(accountName(line.account, t)),
+				field(lineName(line, t)),
 				number(Math.max(0, line.amount)),
 				number(Math.max(0, -line.amount))
 			])

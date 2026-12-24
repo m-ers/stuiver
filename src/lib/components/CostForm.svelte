@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Camera, Trash2 } from '@lucide/svelte';
+	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { VatScheme } from '#lib/company.ts';
 	import {
@@ -10,12 +11,16 @@
 		MAX_RECEIPT_BYTES,
 		PAID_WITH,
 		RECEIPT_TYPES,
+		hasSameNumber,
 		isOwedHere,
+		needsFullInvoice,
 		vatOf,
 		type CostCategory,
 		type CostFormErrors,
 		type CostFormValues,
 		type CostVat,
+		type KnownInvoice,
+		type KnownSupplier,
 		type ReceiptType
 	} from '#lib/cost.ts';
 	import { isIsoDate, yearOf, type IsoDate } from '#lib/dates.ts';
@@ -23,12 +28,15 @@
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney, parseMoney } from '#lib/money.ts';
 	import { showOutcome } from '#lib/show-outcome.ts';
-	import { costScheme, type SchemeChange } from '#lib/vat-scheme.ts';
+	import { costScheme, schemeOn, type SchemeChange } from '#lib/vat-scheme.ts';
+	import { plainText } from '#lib/plain-text.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
 	import DateField from './DateField.svelte';
 	import Field from './Field.svelte';
+	import ReceiptDrop from './ReceiptDrop.svelte';
 	import ReceiptView from './ReceiptView.svelte';
+	import SuggestField from './SuggestField.svelte';
 
 	type Props = {
 		values: CostFormValues;
@@ -40,8 +48,8 @@
 		schemes: SchemeChange[];
 		/** The date of the saved cost and the scheme it is changed under. */
 		saved?: { date: IsoDate; scheme: VatScheme };
-		/** Names that were used before, to pick from while typing. */
-		suppliers: string[];
+		/** Suppliers that were used before, to pick from while typing. */
+		suppliers: KnownSupplier[];
 		today: IsoDate;
 		/** The receipt that is kept with the cost now. */
 		receipt?: { name: string; href: string; type: ReceiptType } | null;
@@ -49,6 +57,16 @@
 		back: string;
 		/** Entered from a bank line: it was paid from the business account. */
 		fromBank?: boolean;
+		/** A movement on the bank says that it was paid. */
+		paidByBank?: boolean;
+		/** Invoices that are entered, to warn about one that is entered twice. */
+		invoices?: KnownInvoice[];
+		/** The cost that is changed. */
+		costId?: number;
+		/** Offers to keep it unfinished. */
+		draftable?: boolean;
+		/** It is a draft, that can be thrown away. */
+		discardable?: boolean;
 	};
 	let {
 		values,
@@ -59,7 +77,12 @@
 		today,
 		receipt = null,
 		back,
-		fromBank = false
+		fromBank = false,
+		paidByBank = false,
+		invoices = [],
+		costId,
+		draftable = false,
+		discardable = false
 	}: Props = $props();
 	const t = $derived(pageTexts());
 	const id = $props.id();
@@ -79,6 +102,44 @@
 	let depreciate = $derived(values.depreciate === '1');
 	let usefulYears = $derived(values.usefulYears);
 	let residualValue = $derived(values.residualValue);
+	let kind = $derived(values.kind);
+	let paid = $derived(values.paid === '1');
+	let supplier = $derived(values.supplier);
+	let invoiceNumber = $derived(values.invoiceNumber);
+	const isInvoice = $derived(kind === 'invoice');
+	const sameNumber = $derived(
+		isInvoice && hasSameNumber(supplier, invoiceNumber, invoices, costId)
+	);
+
+	// The supplier: what is typed, and whether it was taken from the list.
+	const options = $derived(suppliers.map(({ name }) => ({ key: name, name })));
+	const knownAs = (name: string) =>
+		suppliers.find((one) => plainText(one.name) === plainText(name));
+	let chosenSupplier = $state(untrack(() => knownAs(values.supplier)?.name ?? ''));
+
+	// A known supplier fills in what their last cost had, in fields that were not filled in.
+	// The VAT of an empty form stands at the high rate already, which nobody chose.
+	const untouched = untrack(() => values.category === '' && values.vat === 'high');
+	let categoryByHand = false;
+	let vatByHand = false;
+	let filledCategory = '';
+	let filledVat = false;
+
+	function prefill(name: string) {
+		const known = knownAs(name);
+		if (!categoryByHand && (category === '' || category === filledCategory)) {
+			category = filledCategory = known?.category ?? '';
+		}
+		if (vatByHand || !untouched) return;
+		// Without deduction "no VAT" was not read from a receipt, so it says nothing.
+		const useful =
+			known &&
+			costVatChoices(scheme).includes(known.vat) &&
+			!(known.vat === 'none' && schemeOn(schemes, known.date) !== 'standard');
+		if (useful) vat = known.vat;
+		else if (filledVat) vat = withVat ? 'high' : 'none';
+		filledVat = Boolean(useful);
+	}
 
 	const withVat = $derived(scheme === 'standard');
 	const year = $derived(isIsoDate(date) && hasRules(yearOf(date)) ? yearOf(date) : yearOf(today));
@@ -141,6 +202,17 @@
 		formatMoney(rulesFor(year).depreciation.threshold, t.locale).replace(/,00$/, '')
 	);
 
+	/** Whether VAT would be deducted on an amount that a receipt is too little for. */
+	const deductsLarge = $derived(
+		withVat &&
+			category !== 'hospitality' &&
+			(vat === 'high' || vat === 'low' || vat === 'mixed') &&
+			needsFullInvoice(parseMoney(total) ?? 0, 1, year)
+	);
+	const limit = $derived(
+		formatMoney(rulesFor(year).simplifiedInvoiceLimit, t.locale).replace(/,00$/, '')
+	);
+
 	// The receipt: the file that was picked, made smaller when it is a large photo.
 	let picked = $state<{ name: string; type: ReceiptType; url: string } | null>(null);
 	let smaller: File | null = null;
@@ -153,6 +225,12 @@
 		forget();
 		if (!file) return;
 		const kept = await shrinkPhoto(file);
+		// A dropped file has not been narrowed down by the file picker.
+		if (!RECEIPT_TYPES.some((one) => one === kept.type) && kept.type !== '') {
+			if (input) input.value = '';
+			fileError = t.costs.invalid.receiptWrongType;
+			return;
+		}
 		if (kept.size > MAX_RECEIPT_BYTES) {
 			if (input) input.value = '';
 			fileError = t.costs.invalid.receiptTooLarge(MAX_RECEIPT_BYTES / 1024 / 1024);
@@ -172,6 +250,37 @@
 		fileError = '';
 	}
 
+	let over = $state(false);
+
+	/** A file that is dragged onto one of the places for the receipt. */
+	function dropped(event: DragEvent) {
+		event.preventDefault();
+		over = false;
+		const file = event.dataTransfer?.files[0];
+		if (file) take(file);
+	}
+
+	function take(file: File) {
+		if (!input) return;
+		// The same as picking it: the field holds it and the form sends it.
+		const files = new DataTransfer();
+		files.items.add(file);
+		input.files = files.files;
+		void choose();
+	}
+
+	function dragged(event: DragEvent) {
+		if (!event.dataTransfer?.types.includes('Files')) return;
+		event.preventDefault();
+		over = true;
+	}
+
+	/** Leaving for something inside the place is not leaving it. */
+	function left(event: DragEvent) {
+		const to = event.relatedTarget;
+		if (!(to instanceof Node) || !(event.currentTarget as Node).contains(to)) over = false;
+	}
+
 	function takeAway() {
 		forget();
 		if (input) input.value = '';
@@ -180,6 +289,12 @@
 
 	const kept = $derived(receipt && !removed && !picked ? receipt : null);
 	const receiptError = $derived(fileError || errors.receipt);
+	// Without JavaScript the large empty place beside the form does nothing, so the field
+	// below stays until the page is live.
+	let live = $state(false);
+	$effect(() => {
+		live = true;
+	});
 	/** The receipt to show next to the form: the one just picked, or the one that is kept. */
 	const shown = $derived(
 		picked ? { src: picked.url, type: picked.type } : kept && { src: kept.href, type: kept.type }
@@ -204,6 +319,16 @@
 		})}
 	>
 		<div class="group">
+			<fieldset class="kinds">
+				<legend class="sr">{t.costs.kind}</legend>
+				{#each ['receipt', 'invoice'] as const as one (one)}
+					<label>
+						<input type="radio" name="kind" value={one} bind:group={kind} />
+						<span>{t.costs.kinds[one]}</span>
+					</label>
+				{/each}
+			</fieldset>
+
 			<DateField
 				label={t.costs.date}
 				name="date"
@@ -214,20 +339,50 @@
 				required
 				onchange={(value) => (date = value)}
 			/>
-			<Field
+			<SuggestField
 				label={t.costs.supplier}
 				name="supplier"
-				value={values.supplier}
+				{options}
+				text={supplier}
+				selected={chosenSupplier}
+				free
 				error={errors.supplier}
-				list="{id}-suppliers"
-				autocomplete="off"
 				required
+				oninput={(text) => {
+					supplier = text;
+					chosenSupplier = '';
+				}}
+				onchoose={(option) => {
+					supplier = chosenSupplier = option.name;
+					prefill(option.name);
+				}}
+				onleave={() => prefill(supplier)}
 			/>
-			<datalist id="{id}-suppliers">
-				{#each suppliers as supplier (supplier)}
-					<option value={supplier}></option>
-				{/each}
-			</datalist>
+
+			{#if isInvoice}
+				<Field
+					label={t.costs.invoiceNumber}
+					name="invoiceNumber"
+					value={values.invoiceNumber}
+					error={errors.invoiceNumber}
+					oninput={(event) => (invoiceNumber = event.currentTarget.value)}
+					autocomplete="off"
+					width="short"
+				/>
+				{#if sameNumber}
+					<p class="warning" role="status">{t.costs.sameNumber}</p>
+				{:else if invoiceNumber.trim() === ''}
+					<p class="worked muted">{t.costs.numberMissing}</p>
+				{/if}
+				<DateField
+					label={t.costs.dueDate}
+					name="dueDate"
+					value={values.dueDate}
+					error={errors.dueDate}
+					note={t.costs.dueDateNote}
+					width="short"
+				/>
+			{/if}
 
 			<div class="amounts">
 				<Field
@@ -247,6 +402,7 @@
 						id="{id}-vat"
 						name="vat"
 						bind:value={vat}
+						onchange={() => (vatByHand = true)}
 						aria-invalid={errors.vat ? 'true' : undefined}
 					>
 						{#each costVatChoices(scheme) as kind (kind)}
@@ -270,6 +426,13 @@
 				/>
 			{/if}
 			{#if worked}<p class="worked muted" aria-live="polite">{worked}</p>{/if}
+			{#if deductsLarge}
+				{#if isInvoice}
+					<p class="worked muted">{t.costs.invoiceHint}</p>
+				{:else}
+					<p class="warning" role="status">{t.costs.receiptNotEnough(limit)}</p>
+				{/if}
+			{/if}
 			{#if (parseMoney(total) ?? 0) < 0}
 				<p class="muted">{t.costs.returnedRefund}</p>
 			{/if}
@@ -280,6 +443,7 @@
 					id="{id}-category"
 					name="category"
 					bind:value={category}
+					onchange={() => (categoryByHand = true)}
 					aria-invalid={errors.category ? 'true' : undefined}
 					aria-describedby={errors.category ? `${id}-category-error` : undefined}
 				>
@@ -331,7 +495,25 @@
 				{/if}
 			{/if}
 
-			{#if !fromBank}
+			{#if isInvoice && !fromBank && !paidByBank}
+				<label class="check">
+					<input type="checkbox" name="paid" value="1" bind:checked={paid} />
+					{t.costs.alreadyPaid}
+				</label>
+				{#if paid}
+					<DateField
+						label={t.costs.paidDate}
+						name="paidDate"
+						value={values.paidDate}
+						error={errors.paidDate}
+						width="short"
+						max={today}
+						required
+					/>
+				{/if}
+			{/if}
+
+			{#if !fromBank && (!isInvoice || (paid && !paidByBank))}
 				<div class="field">
 					<label for="{id}-paid-with">{t.costs.paidWith}</label>
 					<select
@@ -358,7 +540,15 @@
 			/>
 		</div>
 
-		<div class="group">
+		<!-- A file can be dropped here as well as chosen. -->
+		<div
+			class={['group', { over, spare: live && !shown && !receiptError }]}
+			role="group"
+			aria-label={t.costs.receipt}
+			ondragover={dragged}
+			ondragleave={left}
+			ondrop={dropped}
+		>
 			<div class="field">
 				<span class="label">{t.costs.receipt} <span class="note">{t.optional}</span></span>
 				{#if picked}
@@ -402,17 +592,34 @@
 
 		<div class="end">
 			<button class="button" disabled={busy}>{t.save}</button>
+			{#if draftable}
+				<button class="button quiet" name="draft" value="1" disabled={busy}>
+					{t.costs.saveDraft}
+				</button>
+			{/if}
 			<a class="button quiet" href={back}>{t.cancel}</a>
+			{#if discardable}
+				<button
+					class="button danger bin"
+					name="discard"
+					value="1"
+					disabled={busy}
+					aria-label={t.costs.discardDraft}
+					title={t.costs.discardDraft}
+				>
+					<Trash2 size={20} aria-hidden="true" />
+				</button>
+			{/if}
 		</div>
 	</form>
 
-	<aside>
+	<aside ondragover={dragged} ondragleave={left} ondrop={dropped}>
 		{#if shown}
 			{#key shown.src}
 				<ReceiptView src={shown.src} type={shown.type} label={t.costs.receipt} />
 			{/key}
 		{:else}
-			<p class="empty muted">{t.costs.noReceipt}</p>
+			<ReceiptDrop pick={() => input?.click()} drop={take} />
 		{/if}
 	</aside>
 </div>
@@ -436,17 +643,64 @@
 			position: sticky;
 			top: calc(53px + 20px);
 		}
+		/* The empty place beside the form takes the file: no second place for it here. */
+		.group.spare {
+			display: none;
+		}
 		/* The receipt is shown large next to the form, so not small inside it as well. */
 		.field .thumb {
 			display: none;
 		}
 	}
-	.empty {
+	.group.over {
+		border-color: var(--link);
+		background: var(--good-wash);
+	}
+	.group.over {
+		outline: 2px dashed var(--link);
+	}
+	/* Two choices in one control. The radios lie over their half, unseen. */
+	.kinds {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		justify-self: start;
+		gap: 2px;
+		margin: 0;
+		padding: 2px;
+		border: 1px solid var(--field-edge);
+		border-radius: var(--radius);
+		background: var(--surface);
+	}
+	.kinds label {
+		position: relative;
 		display: grid;
 		place-items: center;
-		min-height: 20rem;
-		border: 1px dashed var(--field-edge);
-		border-radius: var(--radius-card);
+		/* With the edge around it, as high as a field. */
+		min-height: calc(var(--tap) - 6px);
+		padding: 0 18px;
+		border-radius: calc(var(--radius) - 3px);
+		cursor: pointer;
+	}
+	.kinds label:has(:checked) {
+		background: var(--action);
+		color: var(--action-ink);
+	}
+	.kinds label:has(:focus-visible) {
+		outline: 2px solid var(--link);
+		outline-offset: 3px;
+	}
+	.kinds input {
+		position: absolute;
+		inset: 0;
+		margin: 0;
+		opacity: 0;
+		cursor: pointer;
+	}
+	.warning {
+		padding: 10px 12px;
+		border: 1px solid var(--warn-edge);
+		border-radius: var(--radius);
+		background: var(--warn-wash);
 	}
 	.field {
 		display: grid;
@@ -496,23 +750,18 @@
 	select {
 		appearance: none;
 		width: 100%;
-		max-width: 24rem;
+		max-width: 18rem;
 		min-height: var(--tap);
 		padding: 0 38px 0 14px;
 		border: 1px solid var(--field-edge);
 		border-radius: var(--radius);
 		background-color: var(--surface);
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+		background-image: var(--select-arrow);
 		background-repeat: no-repeat;
 		background-position: right 10px center;
 		background-size: 22px;
 		color: var(--ink);
 		font: inherit;
-	}
-	@media (prefers-color-scheme: dark) {
-		select {
-			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
-		}
 	}
 	select:focus-visible {
 		outline: 2px solid var(--link);
@@ -539,6 +788,11 @@
 	.pick label:focus-within {
 		outline: 2px solid var(--link);
 		outline-offset: 2px;
+	}
+	.end .bin {
+		width: var(--tap);
+		margin-left: auto;
+		padding: 0;
 	}
 	.thumb {
 		max-width: min(100%, 12rem);

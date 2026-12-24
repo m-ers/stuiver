@@ -3,6 +3,8 @@ import {
 	emptyClientForm,
 	missingForInvoice,
 	readClientForm,
+	searchClients,
+	telHref,
 	toClientForm,
 	type ClientDetails,
 	type ClientField
@@ -22,6 +24,7 @@ const complete = {
 	postcode: '1234ab',
 	city: 'Voorbeeldstad',
 	email: ' info@bakkerij.nl ',
+	phone: ' 030 - 123 45 67 ',
 	kvk: '1234 5678',
 	vatId: 'nl001234567b01',
 	paymentTermDays: '30'
@@ -34,6 +37,7 @@ const tidied: ClientDetails = {
 	postcode: '1234 AB',
 	city: 'Voorbeeldstad',
 	email: 'info@bakkerij.nl',
+	phone: '030 - 123 45 67',
 	kvk: '12345678',
 	vatId: 'NL001234567B01',
 	paymentTermDays: 30
@@ -52,6 +56,7 @@ describe('readClientForm', () => {
 		expect(result.errors).toEqual({});
 		expect(result.client).toEqual({
 			...emptyClientForm,
+			phone: undefined,
 			name: 'Bakkerij Voorbeeld',
 			paymentTermDays: null
 		});
@@ -114,7 +119,36 @@ describe('missingForInvoice', () => {
 	});
 
 	it('does not ask for the other details', () => {
-		const bare = { ...tidied, contact: '', email: '', kvk: '', vatId: '', paymentTermDays: null };
+		const bare = {
+			...tidied,
+			contact: '',
+			email: '',
+			phone: undefined,
+			kvk: '',
+			vatId: '',
+			paymentTermDays: null
+		};
 		expect(missingForInvoice(bare)).toEqual([]);
+	});
+});
+
+describe('searching clients', () => {
+	const clients = [
+		{ name: 'Bakkerij Voorbeeld', contact: 'Zoë', city: 'Amersfoort', email: 'z@bakker.nl' },
+		{ name: 'Garage Jansen', contact: '', city: 'Utrecht', email: '' }
+	];
+
+	it('looks in name, contact, place and email, without minding capitals or accents', () => {
+		const names = (q: string) => searchClients(clients, q).map((one) => one.name);
+		expect(names('')).toHaveLength(2);
+		expect(names('zoe amers')).toEqual(['Bakkerij Voorbeeld']);
+		expect(names('UTRECHT')).toEqual(['Garage Jansen']);
+		expect(names('bakker.nl')).toEqual(['Bakkerij Voorbeeld']);
+		expect(names('garage amersfoort')).toEqual([]);
+	});
+
+	it('makes a number that can be called', () => {
+		expect(telHref('030 - 123 45 67')).toBe('tel:0301234567');
+		expect(telHref('+31 (0)6 12345678')).toBe('tel:+31612345678');
 	});
 });

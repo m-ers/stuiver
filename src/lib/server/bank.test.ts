@@ -1,13 +1,15 @@
 import type Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bytes, camt, OWN, type Entry } from '../bank/samples.ts';
+import { formatIban } from '../validation.ts';
 import { openAmount } from '../invoice.ts';
+import { nl } from '../i18n/nl.ts';
+import { bankBalance } from '../ledger/bookings.ts';
+import { journalCsv } from '../ledger/journal.ts';
 import { readStatement } from '../bank/read.ts';
 import { vatOf, type CostDetails } from '../cost.ts';
 import {
-	bankIbans,
 	candidates,
-	currentIban,
 	decide,
 	decideNewCost,
 	getBankLine,
@@ -15,12 +17,18 @@ import {
 	listBankLines,
 	listImports,
 	removeImport,
-	setOpening,
 	statementBalance,
 	suggest,
 	suggestedOpening,
 	undo
 } from './bank.ts';
+import {
+	addAccount,
+	listAccounts,
+	removeAccount,
+	setOpening as setAccountOpening,
+	type Balance
+} from './bank-accounts.ts';
 import { createClient } from './clients.ts';
 import { saveCompany } from './company.ts';
 import { createCost, deleteCost, getCost, listCosts, updateCost } from './costs.ts';
@@ -38,7 +46,11 @@ const read = (entries: Entry[], iban?: string) => ({
 	name: 'a.xml',
 	statement: readStatement(bytes(camt(entries, { iban })))
 });
-const load = (...entries: Entry[]) => importStatements(db, [read(entries)]);
+const yes = (...ibans: string[]) => new Map(ibans.map((iban) => [iban, { business: true }]));
+const load = (...entries: Entry[]) => importStatements(db, [read(entries)], yes(OWN));
+const ibans = () => listAccounts(db).map((account) => account.iban);
+const setOpening = (database: Database.Database, opening: Balance | null) =>
+	setAccountOpening(database, listAccounts(database)[0]!.id, opening);
 const lines = () => listBankLines(db).reverse();
 const balanceOf = (id: string, to = '9999-12-31') =>
 	readBalances(db, { from: '1000-01-01', to }).find((one) => one.id === id)!.closing;
@@ -79,22 +91,39 @@ describe('reading in', () => {
 		expect(load(coffee)).toMatchObject({ added: 0, known: 1 });
 	});
 
-	it('keeps one account: that of the business', () => {
+	it('asks before reading in an account that is not known, and reads nothing until then', () => {
 		const other = 'NL02RABO0123456789';
-		expect(importStatements(db, [read([coffee]), read([coffee], other)])).toEqual({
+		const both = [read([coffee]), read([coffee], other)];
+		expect(importStatements(db, both)).toEqual({
 			ok: false,
-			reason: 'several-accounts'
+			reason: 'unknown-account',
+			ibans: [OWN, other]
 		});
+		// The IBAN of the business details needs no asking.
 		saveCompany(db, { ...company, iban: OWN });
-		expect(importStatements(db, [read([coffee]), read([coffee], other)])).toMatchObject({
-			added: 1,
-			otherAccount: 1,
-			iban: OWN
-		});
-		expect(importStatements(db, [read([coffee], other)])).toEqual({
+		expect(importStatements(db, both)).toEqual({
 			ok: false,
-			reason: 'other-account'
+			reason: 'unknown-account',
+			ibans: [other]
 		});
+		expect(lines()).toEqual([]);
+		expect(ibans()).toEqual([]);
+		// "No": only what is the business's is read in, and it is asked again the next time.
+		const no = new Map([[other, { business: false }]]);
+		expect(importStatements(db, both, no)).toMatchObject({ added: 1, otherAccount: 1 });
+		expect(ibans()).toEqual([OWN]);
+		expect(importStatements(db, [read([coffee], other)], no)).toEqual({
+			ok: false,
+			reason: 'none-business'
+		});
+		expect(importStatements(db, [read([coffee], other)])).toMatchObject({
+			reason: 'unknown-account'
+		});
+		// "Yes", with a name: an account of its own from then on.
+		const answer = new Map([[other, { business: true, name: ' Sparen ' }]]);
+		expect(importStatements(db, both, answer)).toMatchObject({ added: 1, known: 1 });
+		expect(listAccounts(db)).toMatchObject([{ iban: OWN }, { iban: other, name: 'Sparen' }]);
+		expect(importStatements(db, both)).toMatchObject({ added: 0, known: 2 });
 	});
 
 	it('removes a file only while nothing of it is booked', () => {
@@ -341,9 +370,9 @@ describe('saying what a movement is', () => {
 
 describe('the opening balance', () => {
 	it('makes the bank of the books equal to the bank, without counting anything twice', () => {
-		expect(suggestedOpening(db)).toBeNull();
+		expect(suggestedOpening(db, OWN)).toBeNull();
 		load(spent);
-		expect(suggestedOpening(db)).toEqual({ date: '2026-04-01', amount: 100_000 });
+		expect(suggestedOpening(db, OWN)).toEqual({ date: '2026-04-01', amount: 100_000 });
 		// A cost from before that day is part of the balance already.
 		createCost(db, phone(), null);
 		setOpening(db, { date: '2026-04-01', amount: 100_000 });
@@ -384,6 +413,38 @@ function twoIssued(): [number, number] {
 const transfer: Entry = { amount: '2420.00', way: 'CRDT', name: 'Bakkerij Jansen' };
 const open = (id: number) => openAmount(standingOf(getInvoice(db, id)!));
 const paid = (id: number) => getInvoice(db, id)!.payments.map((payment) => payment.amount);
+
+describe('a payment typed by hand', () => {
+	const pay = (id: number, amount: number, confirmed = '') =>
+		addPayment(db, id, { paidOn: '2026-04-01', amount }, { confirmed });
+
+	it('is more than is open only after a yes to exactly that', () => {
+		const id = issued();
+		const asked = pay(id, 15_000);
+		expect(asked).toEqual({
+			ok: false,
+			reason: 'more-than-open',
+			over: { number: '2026-0001', open: 12_100, amount: 15_000 },
+			confirm: `${id}:2900`
+		});
+		expect(paid(id)).toEqual([]);
+		// Something was paid meanwhile: the earlier yes no longer counts.
+		expect(pay(id, 1000)).toMatchObject({ ok: true });
+		expect(pay(id, 15_000, `${id}:2900`)).toMatchObject({ confirm: `${id}:3900` });
+		expect(pay(id, 15_000, `${id}:3900`)).toMatchObject({ ok: true });
+		expect(paid(id)).toEqual([1000, 15_000]);
+		// Paid too much already: the question names what that comes to.
+		expect(pay(id, 100)).toMatchObject({
+			over: { open: 0, amount: 100, owed: 3900 },
+			confirm: `${id}:100`
+		});
+	});
+
+	it('asks nothing for what is open or less', () => {
+		const id = issued();
+		expect(pay(id, 12_100)).toMatchObject({ ok: true });
+	});
+});
 
 describe('one transfer for several invoices', () => {
 	const both = (a: number, b: number) => ({
@@ -504,38 +565,188 @@ describe('one transfer for several invoices', () => {
 	});
 });
 
-describe('moving to another account', () => {
-	const next = 'NL02RABO0123456789';
-	const salary: Entry = { amount: '10.00', way: 'CRDT', ref: 'N1' };
+const SAVINGS = 'NL02RABO0123456789';
+const PRIVATE = 'NL20INGB0001234567';
 
-	it('takes the new account once it is the business IBAN, and keeps reading the old one', () => {
-		saveCompany(db, { ...company, iban: OWN });
+/** Reads in the movements of the savings account. */
+const loadSavings = (...entries: Entry[]) =>
+	importStatements(db, [read(entries, SAVINGS)], yes(SAVINGS));
+const accountId = (iban: string) => listAccounts(db).find((account) => account.iban === iban)!.id;
+const on = (iban: string, to?: string) => bankBalance(readBookings(db), accountId(iban), to);
+const lineOf = (iban: string) => lines().find((line) => line.iban === iban)!;
+
+/** Neither turnover nor costs: nothing on any revenue or expense account. */
+const earned = () =>
+	readBalances(db, { from: '1000-01-01', to: '9999-12-31' })
+		.filter((one) => one.kind === 'revenue' || one.kind === 'expense')
+		.reduce((sum, one) => sum + Math.abs(one.closing), 0);
+
+const toSavings: Entry = { amount: '500.00', way: 'DBIT', iban: SAVINGS, date: '2026-04-02' };
+const fromPayment: Entry = { amount: '500.00', way: 'CRDT', iban: OWN, date: '2026-04-03' };
+
+describe('transfers between own accounts', () => {
+	beforeEach(() => saveCompany(db, { ...company, iban: OWN }));
+
+	it('books a transfer of which only one side is read in, to both accounts', () => {
+		addAccount(db, SAVINGS, 'Sparen');
+		expect(load(toSavings)).toMatchObject({ added: 1, transfers: 1 });
+		expect(lineOf(OWN)).toMatchObject({ kind: 'transfer', transferAccountId: accountId(SAVINGS) });
+		expect([on(OWN), on(SAVINGS)]).toEqual([-50_000, 50_000]);
+		expect([balanceOf('bank'), balanceOf('transit'), earned()]).toEqual([0, 0, 0]);
+	});
+
+	it('takes both sides as one once the other is read in too', () => {
+		addAccount(db, SAVINGS, '');
+		load(toSavings);
+		expect(loadSavings(fromPayment)).toMatchObject({ added: 1, transfers: 1 });
+		expect([on(OWN), on(SAVINGS)]).toEqual([-50_000, 50_000]);
+		expect([balanceOf('bank'), balanceOf('transit'), earned()]).toEqual([0, 0, 0]);
+		// Between the two days the money is on its way.
+		expect(balanceOf('transit', '2026-04-02')).toBe(50_000);
+		expect(balanceOf('bank', '2026-04-02')).toBe(-50_000);
+	});
+
+	it('sees the transfers read in before when the other account becomes known', () => {
+		load(toSavings, { amount: '10.00', way: 'DBIT', iban: PRIVATE });
+		expect(lineOf(OWN).kind).toBeNull();
+		expect(loadSavings(coffee)).toMatchObject({ transfers: 1 });
+		// The private account was never said to be one of the business.
+		expect(lines().filter((line) => line.kind === 'transfer')).toHaveLength(1);
+		expect(ibans()).toEqual([OWN, SAVINGS]);
+	});
+
+	it('knows the IBAN of the business details, also before it is read in', () => {
+		expect(loadSavings(fromPayment)).toMatchObject({ transfers: 1 });
+		expect(ibans()).toEqual([SAVINGS, OWN]);
+		expect([on(OWN), on(SAVINGS)]).toEqual([-50_000, 50_000]);
+	});
+
+	it('suggests the other side where the bank gives no IBAN, and can be taken back', () => {
+		addAccount(db, SAVINGS, '');
+		load(toSavings);
+		loadSavings({ ...fromPayment, iban: '' });
+		const other = lineOf(SAVINGS);
+		expect(other.kind).toBeNull();
+		expect(suggest(other, candidates(db)).transfer).toMatchObject({ iban: OWN });
+		// It counts once, also while the second side is still open.
+		expect(on(SAVINGS)).toBe(50_000);
+		decide(db, other.id, { kind: 'transfer', accountId: accountId(OWN) });
+		expect([on(OWN), on(SAVINGS), balanceOf('bank')]).toEqual([-50_000, 50_000, 0]);
+		expect(undo(db, other.id, getBankLine(db, other.id)!.decidedAt!)).toBe(true);
+		expect(getBankLine(db, other.id)).toMatchObject({ kind: null, transferAccountId: null });
+	});
+
+	it('refuses a transfer to the account itself or to one that is not there', () => {
+		load(spent);
+		const [own] = listAccounts(db);
+		for (const id of [own!.id, 999]) {
+			expect(decide(db, only().id, { kind: 'transfer', accountId: id })).toMatchObject({
+				ok: false
+			});
+		}
+	});
+
+	it('takes an account away only without movements, and opens its transfers again', () => {
+		addAccount(db, SAVINGS, '');
+		load(toSavings);
+		expect(removeAccount(db, accountId(OWN))).toBe(false);
+		expect(removeAccount(db, accountId(SAVINGS))).toBe(true);
+		expect(only()).toMatchObject({ kind: null, transferAccountId: null });
+		expect(balanceOf('bank')).toBe(0);
+	});
+
+	it('removes a file with its transfers, and the account that only came with it', () => {
 		load(coffee);
-		expect(importStatements(db, [read([salary], next)])).toEqual({
-			ok: false,
-			reason: 'other-account'
-		});
-		saveCompany(db, { ...company, iban: 'nl02 rabo 0123 4567 89' });
-		expect(currentIban(db)).toBe(OWN);
-		expect(importStatements(db, [read([salary], next)])).toMatchObject({ added: 1, iban: next });
-		expect(bankIbans(db)).toEqual([OWN, next]);
-		expect(currentIban(db)).toBe(next);
-		// The last movements of the old account can still be read in, also in one go.
-		const last = { ...coffee, ref: 'R9' };
-		expect(importStatements(db, [read([coffee, last]), read([salary], next)])).toMatchObject({
-			added: 1,
-			known: 2,
-			otherAccount: 0
-		});
-		expect(listImports(db).map((file) => file.iban)).toContain(next);
-		// The balance of the bank is that of the account in use.
-		expect(statementBalance(db)).not.toBeNull();
+		loadSavings(fromPayment);
+		const file = listImports(db).find((one) => one.iban === SAVINGS)!;
+		expect(removeImport(db, file.id)).toBe(true);
+		expect(ibans()).toEqual([OWN]);
+	});
+});
+
+describe('several accounts', () => {
+	beforeEach(() => saveCompany(db, { ...company, iban: OWN }));
+
+	it('gives each its opening balance, its balance and the statement of its own', () => {
+		load(spent);
+		loadSavings({ amount: '1.00', way: 'CRDT' });
+		for (const line of lines()) decide(db, line.id, { kind: 'private' });
+		setAccountOpening(db, accountId(OWN), { date: '2026-04-01', amount: 100_000 });
+		setAccountOpening(db, accountId(SAVINGS), { date: '2026-04-01', amount: 5000 });
+		expect([on(OWN), on(SAVINGS)]).toEqual([98_790, 5100]);
+		expect(balanceOf('bank')).toBe(103_890);
+		expect(balanceOf('opening')).toBe(-105_000);
+		for (const iban of [OWN, SAVINGS]) {
+			expect(statementBalance(db, iban)).toEqual({ date: '2026-04-02', amount: 112_100 });
+		}
+	});
+
+	it('keeps the total the same whichever account the invoices name', () => {
+		load(spent);
+		loadSavings(coffee);
+		setAccountOpening(db, accountId(OWN), { date: '2026-04-01', amount: 100_000 });
+		// Costs that are on no statement: one before the opening day, one after it.
+		createCost(db, phone('2026-03-01'), null);
+		createCost(db, phone('2026-05-01'), null);
+		expect([on(OWN, '2026-04-01'), on(OWN), on(SAVINGS)]).toEqual([100_000, 98_790, 0]);
+		saveCompany(db, { ...company, iban: SAVINGS });
+		expect([on(OWN), on(SAVINGS)]).toEqual([100_000, -1210]);
+		expect(balanceOf('bank')).toBe(98_790);
 	});
 
 	it('keeps equal movements of two accounts apart', () => {
-		saveCompany(db, { ...company, iban: OWN });
 		load(coffee);
-		saveCompany(db, { ...company, iban: next });
-		expect(importStatements(db, [read([coffee], next)])).toMatchObject({ added: 1, known: 0 });
+		expect(loadSavings(coffee)).toMatchObject({ added: 1, known: 0 });
+	});
+
+	it('names the account in the journal only when there is more than one', () => {
+		load(spent);
+		decide(db, only().id, { kind: 'private' });
+		expect(journalCsv(readBookings(db), nl)).not.toContain('Zakelijke rekening (');
+		addAccount(db, SAVINGS, 'Sparen');
+		expect(journalCsv(readBookings(db), nl)).toContain(`Zakelijke rekening (${formatIban(OWN)})`);
+	});
+});
+
+describe('an invoice of a supplier and the bank', () => {
+	const invoice: CostDetails = {
+		date: '2026-03-01',
+		supplier: 'Cafe',
+		description: '',
+		category: 'other',
+		total: 250,
+		vat: 'none',
+		vatAmount: 0,
+		deductibleVat: 0,
+		paidWith: 'business',
+		invoice: { number: 'C-1', dueDate: '2026-03-31', paidDate: null }
+	};
+
+	it('is paid by the movement it is tied to, and owed again when that is taken back', () => {
+		const id = createCost(db, invoice, null);
+		load(coffee);
+		const line = lines()[0]!;
+		expect(suggest(line, candidates(db)).costs.map((one) => one.costId)).toEqual([id]);
+		expect(decide(db, line.id, { kind: 'cost', costId: id })).toEqual({ ok: true });
+		expect(getCost(db, id)!.invoice!.paidDate).toBe(line.date);
+		expect(balanceOf('payable')).toBe(0);
+		// Paid once: the booking of the movement, and none of its own.
+		expect(readBookings(db).map((one) => one.source.type)).toEqual(['cost', 'bank']);
+
+		undo(db, line.id, getBankLine(db, line.id)!.decidedAt!);
+		expect(getCost(db, id)!.invoice!.paidDate).toBeNull();
+		expect(Math.abs(balanceOf('payable'))).toBe(250);
+		expect(balanceOf('bank')).toBe(0);
+	});
+
+	it('can be entered from the movement that paid it, and goes with it', () => {
+		load(coffee);
+		const line = lines()[0]!;
+		expect(decideNewCost(db, line.id, { ...invoice, date: line.date }, null)).toEqual({
+			ok: true
+		});
+		expect(listCosts(db)[0]!.invoice!.paidDate).toBe(line.date);
+		undo(db, line.id, getBankLine(db, line.id)!.decidedAt!);
+		expect(listCosts(db)).toEqual([]);
 	});
 });

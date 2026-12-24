@@ -104,17 +104,14 @@ test('business details: mistakes are marked, good values are tidied and kept', a
 	await signIn(page, firstPassword);
 	await page.getByRole('link', { name: 'Bedrijfsgegevens invullen' }).click();
 	await expect(page.getByRole('heading', { name: 'Bedrijfsgegevens' })).toBeVisible();
-	await expect(page.getByRole('radio', { name: /^Btw-plichtig/ })).toBeChecked();
 
 	await page.getByLabel('Bedrijfsnaam').fill('Voorbeeld Advies');
 	await page.getByLabel('Postcode').fill('12 ab');
 	await page.getByLabel('KvK-nummer').fill('1234');
-	await page.getByLabel('IBAN').fill('NL00 ABNA 0000 0000 00');
 	await page.getByRole('button', { name: 'Opslaan' }).click();
 	await expect(page.getByText('Controleer de gemarkeerde velden.')).toBeVisible();
 	await expect(page.getByText('Ongeldige postcode. Gebruik het formaat 1234 AB.')).toBeVisible();
 	await expect(page.getByText('Een KvK-nummer bestaat uit 8 cijfers.')).toBeVisible();
-	await expect(page.getByText('Ongeldig IBAN.')).toBeVisible();
 	// What was typed is still there to correct.
 	await expect(page.getByLabel('Bedrijfsnaam')).toHaveValue('Voorbeeld Advies');
 	await expect(page.getByLabel('KvK-nummer')).toHaveValue('1234');
@@ -123,30 +120,43 @@ test('business details: mistakes are marked, good values are tidied and kept', a
 	await page.getByLabel('Postcode').fill('1234ab');
 	await page.getByLabel('Plaats').fill('Voorbeeldstad');
 	await page.getByLabel('KvK-nummer').fill('1234 5678');
-	await page.getByLabel('Btw-identificatienummer').fill('nl001234567b01');
-	await page.getByLabel('IBAN').fill('nl91abna0417164300');
-	await page.getByLabel('Tenaamstelling').fill('V. Voorbeeld');
-	await page.getByLabel('Betalingstermijn (dagen)').fill('30');
 	await page.getByRole('button', { name: 'Opslaan' }).click();
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 	await expect(page.getByLabel('Postcode')).toHaveValue('1234 AB');
 	await expect(page.getByLabel('KvK-nummer')).toHaveValue('12345678');
-	await expect(page.getByLabel('Btw-identificatienummer')).toHaveValue('NL001234567B01');
-	await expect(page.getByLabel('IBAN')).toHaveValue('NL91 ABNA 0417 1643 00');
 
 	// Still there after loading the page again.
 	await page.reload();
 	await expect(page.getByLabel('Plaats')).toHaveValue('Voorbeeldstad');
 
+	await page.goto('/settings/vat');
+	await page.getByLabel('Btw-identificatienummer').fill('nl001234567b01');
+	await page.getByRole('button', { name: 'Opslaan' }).click();
+	await expect(page.getByLabel('Btw-identificatienummer')).toHaveValue('NL001234567B01');
+
+	await page.goto('/settings/payment');
+	await page.getByLabel('IBAN').fill('NL00 ABNA 0000 0000 00');
+	await page.getByRole('button', { name: 'Opslaan' }).click();
+	await expect(page.getByText('Ongeldig IBAN.')).toBeVisible();
+	await page.getByLabel('IBAN').fill('nl91abna0417164300');
+	await page.getByLabel('Tenaamstelling').fill('V. Voorbeeld');
+	await page.getByLabel('Betalingstermijn (dagen)').fill('30');
+	await page.getByRole('button', { name: 'Opslaan' }).click();
+	await expect(page.getByLabel('IBAN')).toHaveValue('NL91 ABNA 0417 1643 00');
+	// Saving one form leaves what another asked as it was.
+	await page.goto('/settings/company');
+	await expect(page.getByLabel('Plaats')).toHaveValue('Voorbeeldstad');
+
 	// The details are shown under Settings, not on the overview.
 	await page.goto('/settings');
-	await expect(page.getByText('1234 AB Voorbeeldstad')).toBeVisible();
+	await expect(page.getByRole('link', { name: /Bedrijfsgegevens/ })).toContainText(
+		'Voorbeeld Advies'
+	);
 	await expect(page.getByText('NL91 ABNA 0417 1643 00')).toBeVisible();
 	await expect(
 		page.getByText(/Stuiver \d+\.\d+\.\d+\S*\s+(Commit \S+, gebouwd|Gebouwd) op \d+ \w+ \d{4}/)
 	).toBeVisible();
-	await expect(page.getByText('Btw-plichtig')).toBeVisible();
-	await expect(page.getByText('30 dagen')).toBeVisible();
+	await expect(page.getByText('Btw-plichtig, aangifte per kwartaal')).toBeVisible();
 	await page.goto('/');
 	await expect(overview(page)).toBeVisible();
 	await expect(page.getByText('Uw bedrijfsgegevens zijn nog niet compleet.')).toHaveCount(0);
@@ -154,7 +164,7 @@ test('business details: mistakes are marked, good values are tidied and kept', a
 });
 
 test('VAT scheme: an exempt business needs no VAT identification number', async ({ page }) => {
-	await signIn(page, firstPassword, '/settings/company');
+	await signIn(page, firstPassword, '/settings/vat');
 	await page.getByLabel('Btw-identificatienummer').fill('');
 	await page.getByRole('button', { name: 'Opslaan' }).click();
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
@@ -164,7 +174,7 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 	await expect(page.getByText('Ontbreekt: btw-identificatienummer.')).toBeVisible();
 
 	for (const scheme of ['Kleineondernemersregeling (KOR)', 'Vrijgesteld van btw']) {
-		await page.goto('/settings/company');
+		await page.goto('/settings/vat');
 		await page
 			.getByRole('radio', { name: new RegExp(`^${scheme.replace(/[()]/g, '\\$&')}`) })
 			.check();
@@ -177,14 +187,15 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 		).toBeChecked();
 
 		await page.goto('/settings');
-		await expect(page.getByText(scheme, { exact: true })).toBeVisible();
+		await expect(page.locator('a[href="/settings/vat"]')).toContainText(scheme);
+		await expect(page.locator('a[href="/settings/vat"]')).toBeVisible();
 		await expect(page.getByText('Nog niet compleet.')).toHaveCount(0);
 		await page.goto('/');
 		await expect(page.getByText('Uw bedrijfsgegevens zijn nog niet compleet.')).toHaveCount(0);
 	}
 
 	// A change filled in ahead leaves today as it is, and Settings says when it comes.
-	await page.goto('/settings/company');
+	await page.goto('/settings/vat');
 	await expect(page.getByLabel('Geldt vanaf')).toHaveCount(0);
 	await page.getByRole('radio', { name: /^Btw-plichtig/ }).check();
 	await page.getByLabel('Btw-identificatienummer').fill('NL001234567B01');
@@ -192,7 +203,7 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 	await page.getByRole('button', { name: 'Opslaan' }).click();
 	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 	await page.goto('/settings');
-	await expect(page.getByText('Vrijgesteld van btw', { exact: true })).toBeVisible();
+	await expect(page.locator('a[href="/settings/vat"]')).toContainText('Vrijgesteld van btw');
 	await expect(page.getByText(/^Vanaf .+: Btw-plichtig$/)).toBeVisible();
 });
 
@@ -324,13 +335,17 @@ async function checkScreens(browser: Browser, options: Parameters<Browser['newCo
 		'/settings',
 		'/settings/account',
 		'/settings/company',
+		'/settings/company/logo',
+		'/settings/vat',
+		'/settings/payment',
+		'/settings/appearance',
 		'/settings/password'
 	]) {
 		await page.goto(path, { waitUntil: 'networkidle' });
 		const overflow = await page.evaluate(
 			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 		);
-		expect(overflow, `${path} is wider than the screen`).toBe(0);
+		expect(overflow, `${path} is wider than the screen`).toBeLessThanOrEqual(0);
 	}
 	expect(elsewhere, 'requests to other servers').toEqual([]);
 	expect(errors, 'errors in the browser').toEqual([]);
@@ -405,7 +420,7 @@ test('forgotten password: the reset command sets a new one and keeps everything 
 	await signIn(page, firstPassword);
 	await expect(overview(page, 'Robin')).toBeVisible();
 	await page.goto('/settings');
-	await expect(page.getByText('1234 AB Voorbeeldstad')).toBeVisible();
+	await expect(page.locator('a[href="/settings/company"]')).toContainText('Fysiotherapiepraktijk');
 });
 
 test('five wrong passwords in a row block signing in for a while', async ({ page }) => {

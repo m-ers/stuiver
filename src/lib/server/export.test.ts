@@ -99,7 +99,7 @@ describe('export of a year', () => {
 		expect(rows).toHaveLength(2);
 		expect(rows[1]).toBe(
 			'14-03-2026;Bruna / Centrum;"\'=HYPERLINK(""x"")";Kantoorartikelen;Hoog tarief;' +
-				'12,10;10,00;2,10;2,10;Zakelijke rekening;;;bonnen/2026-03-14 Bruna Centrum (1).png'
+				'12,10;10,00;2,10;2,10;Zakelijke rekening;;;bonnen/2026-03-14 Bruna Centrum (1).png;Bon;;;'
 		);
 	});
 

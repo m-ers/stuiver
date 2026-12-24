@@ -3,22 +3,22 @@ import { readStatement } from '#lib/bank/read.ts';
 import { MAX_FILE_BYTES, StatementError } from '#lib/bank/statement.ts';
 import { texts } from '#lib/i18n/index.ts';
 import {
-	bankIbans,
 	candidates,
-	currentIban,
-	getOpening,
 	importStatements,
 	listBankLines,
 	listImports,
 	removeImport,
 	statementBalance,
 	suggest,
+	type AccountAnswers,
 	type ImportFile
 } from '#lib/server/bank.ts';
-import { getCompany } from '#lib/server/company.ts';
+import { listAccounts } from '#lib/server/bank-accounts.ts';
 import { getDb } from '#lib/server/db.ts';
-import { readBalances } from '#lib/server/ledger.ts';
+import { readBookings } from '#lib/server/ledger.ts';
 import { parseId } from '#lib/server/params.ts';
+import { bankBalance } from '#lib/ledger/bookings.ts';
+import { accountBalances } from '#lib/ledger/balances.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** What one upload may hold in all: under the limit of the server on a whole request. */
@@ -33,51 +33,65 @@ export const load: PageServerLoad = ({ url }) => {
 	const lines = (show === 'open' ? open : all.filter((line) => line.kind !== null)).map((line) => {
 		if (!from) return { ...line, hint: null };
 		const found = suggest(line, from);
-		const hint = found.combination
-			? { invoices: found.combination.map((one) => one.number) }
-			: found.invoices[0]
-				? { invoice: found.invoices[0].number }
-				: found.costs[0]
-					? { cost: found.costs[0].supplier }
-					: null;
+		const hint = found.transfer
+			? { transfer: true }
+			: found.combination
+				? { invoices: found.combination.map((one) => one.number) }
+				: found.invoices[0]
+					? { invoice: found.invoices[0].number }
+					: found.costs[0]
+						? { cost: found.costs[0].supplier }
+						: null;
 		return { ...line, hint };
 	});
 
-	const bankOn = (date: string) =>
-		readBalances(db, { from: '1000-01-01', to: date }).find((one) => one.id === 'bank')!.closing;
-	const statement = statementBalance(db);
+	const bookings = readBookings(db);
+	const accounts = listAccounts(db).map((account) => {
+		const statement = statementBalance(db, account.iban);
+		return {
+			...account,
+			balance: bankBalance(bookings, account.id),
+			// A difference says something once every line up to that day has been looked at.
+			statement: statement && {
+				...statement,
+				stuiver: open.some((line) => line.iban === account.iban && line.date <= statement.date)
+					? null
+					: bankBalance(bookings, account.id, statement.date)
+			}
+		};
+	});
+	const onTheWay = accountBalances(bookings, { from: '1000-01-01', to: '9999-12-31' }).find(
+		(one) => one.id === 'transit'
+	)!.closing;
 	const done = url.searchParams.get('done');
 	const number = (name: string) => Math.max(0, Number(url.searchParams.get(name)) || 0);
-	const accounts = bankIbans(db);
-	const own = getCompany(db).iban.replace(/ /g, '').toUpperCase();
 
 	return {
 		show,
 		lines,
 		openCount: open.length,
 		any: all.length > 0,
-		opening: getOpening(db),
-		balance: bankOn('9999-12-31'),
-		// A difference says something once every line up to that day has been looked at.
-		statement: statement && {
-			...statement,
-			stuiver: open.some((line) => line.date <= statement.date) ? null : bankOn(statement.date)
-		},
+		accounts,
+		onTheWay,
+		total: accounts.reduce((sum, account) => sum + account.balance, onTheWay),
 		imports: listImports(db),
 		done: done === 'saved' || done === 'imported' || done === 'undone' ? done : null,
 		line: parseId(url.searchParams.get('line')),
-		result: { added: number('added'), known: number('known'), other: number('other') },
-		// Which account a file is of only needs saying once there is more than one.
-		severalAccounts: accounts.length > 1,
-		otherIban: own && !accounts.includes(own) ? currentIban(db) : null
+		result: {
+			added: number('added'),
+			known: number('known'),
+			other: number('other'),
+			transfers: number('transfers')
+		}
 	};
 };
 
 export const actions: Actions = {
 	import: async ({ request, locals }) => {
 		const t = texts(locals.language);
-		const refuse = (message: string) => fail(400, { error: message, changeIban: false });
-		const given = (await request.formData())
+		const refuse = (message: string) => fail(400, { error: message, unknown: null });
+		const form = await request.formData();
+		const given = form
 			.getAll('file')
 			.filter((file): file is File => file instanceof File && file.size > 0);
 		if (given.length === 0) return refuse(t.bank.invalid.missing);
@@ -96,16 +110,24 @@ export const actions: Actions = {
 				return refuse(t.bank.inFile(name, t.bank.invalid[error.problem]));
 			}
 		}
-		const result = importStatements(getDb(), files);
-		if (!result.ok) {
-			return fail(400, {
-				error: t.bank.invalid[result.reason],
-				changeIban: result.reason === 'other-account'
-			});
+		// What was answered when asked about an IBAN that was not known.
+		const answers: AccountAnswers = new Map(
+			form.getAll('asked').map((iban) => {
+				const business = form.getAll('business').includes(iban);
+				return [String(iban), { business, name: String(form.get(`name:${iban}`) ?? '') }];
+			})
+		);
+		const result = importStatements(getDb(), files, answers);
+		if (!result.ok && result.reason === 'unknown-account') {
+			// Asked again with all of them, so that the earlier answers are not lost.
+			const unknown = [...new Set([...answers.keys(), ...result.ibans])];
+			return fail(400, { error: null, unknown });
 		}
+		if (!result.ok) return refuse(t.bank.invalid[result.reason]);
+		const { added, known, otherAccount, transfers } = result;
 		redirect(
 			303,
-			`/bank?done=imported&added=${result.added}&known=${result.known}&other=${result.otherAccount}`
+			`/bank?done=imported&added=${added}&known=${known}&other=${otherAccount}&transfers=${transfers}`
 		);
 	},
 

@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { accountLabel } from '../bank/account.ts';
 import type { IsoDate } from '../dates.ts';
 import { accountBalances, type AccountBalance, type Period } from '../ledger/balances.ts';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../ledger/bookings.ts';
 import type { Cents } from '../money.ts';
 import type { SaleVat } from '../tax/vat.ts';
-import { getOpening } from './bank.ts';
+import { listAccounts, mainAccount } from './bank-accounts.ts';
 import { listCosts } from './costs.ts';
 
 type InvoiceRow = {
@@ -17,10 +18,17 @@ type InvoiceRow = {
 	number: string;
 	client_name: string;
 	invoice_date: IsoDate;
+	delivery_date: IsoDate;
 	total: Cents;
 };
 
-type PaymentRow = { invoice_id: number; id: number; paidOn: IsoDate; amount: Cents };
+type PaymentRow = {
+	invoice_id: number;
+	id: number;
+	paidOn: IsoDate;
+	amount: Cents;
+	bank: number | null;
+};
 
 type VatRow = { invoice_id: number; kind: SaleVat; base: Cents; amount: Cents };
 
@@ -28,7 +36,8 @@ type VatRow = { invoice_id: number; kind: SaleVat; base: Cents; amount: Cents };
 function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 	const rows = db
 		.prepare(
-			`SELECT id, number, json_extract(buyer, '$.name') AS client_name, invoice_date, total
+			`SELECT id, number, json_extract(buyer, '$.name') AS client_name, invoice_date, delivery_date,
+				total
 			 FROM invoice WHERE status = 'issued'`
 		)
 		.all() as InvoiceRow[];
@@ -44,10 +53,12 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 	// for example behind the opening balance.
 	for (const row of db
 		.prepare(
-			`SELECT p.invoice_id, p.id, COALESCE(l.booked_on, p.paid_on) AS paidOn, p.amount
+			`SELECT p.invoice_id, p.id, COALESCE(l.booked_on, p.paid_on) AS paidOn, p.amount,
+				a.id AS bank
 			 FROM payment p
 			 LEFT JOIN bank_payment b ON b.payment_id = p.id
 			 LEFT JOIN bank_line l ON l.id = b.line_id
+			 LEFT JOIN bank_account a ON a.iban = l.iban
 			 ORDER BY paidOn, p.id`
 		)
 		.all() as PaymentRow[]) {
@@ -58,12 +69,14 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 		number: row.number,
 		clientName: row.client_name,
 		invoiceDate: row.invoice_date,
+		deliveryDate: row.delivery_date,
 		total: row.total,
 		vat: (vat.get(row.id) ?? []).map(({ kind, base, amount }) => ({ kind, base, amount })),
-		payments: (payments.get(row.id) ?? []).map(({ id, paidOn, amount }) => ({
+		payments: (payments.get(row.id) ?? []).map(({ id, paidOn, amount, bank }) => ({
 			id,
 			paidOn,
-			amount
+			amount,
+			...(bank !== null && { bank })
 		}))
 	}));
 }
@@ -71,10 +84,21 @@ function ledgerInvoices(db: Database.Database): LedgerInvoice[] {
 function ledgerBankLines(db: Database.Database): LedgerBankLine[] {
 	return db
 		.prepare(
-			`SELECT id, booked_on AS date, amount, kind, name AS party, description FROM bank_line
-			 WHERE kind IN ('cost', 'vat', 'private')`
+			`SELECT l.id, l.booked_on AS date, l.amount, l.kind, l.name AS party, l.description,
+				a.id AS bank, l.transfer_account_id AS other
+			 FROM bank_line l JOIN bank_account a ON a.iban = l.iban
+			 WHERE l.kind IN ('cost', 'vat', 'private', 'transfer')`
 		)
 		.all() as LedgerBankLine[];
+}
+
+function ledgerAccounts(db: Database.Database) {
+	const accounts = listAccounts(db);
+	return accounts.map(({ id, iban, name, opening }) => ({
+		id,
+		opening,
+		...(accounts.length > 1 && { label: accountLabel({ name, iban }, '') })
+	}));
 }
 
 /**
@@ -95,7 +119,7 @@ export function readBookings(db: Database.Database, today?: IsoDate): Booking[] 
 			ledgerInvoices(db),
 			listCosts(db).map((cost) => ({ ...cost, byBank: byBank.has(cost.id) })),
 			today,
-			{ lines, opening: getOpening(db) }
+			{ lines, accounts: ledgerAccounts(db), main: mainAccount(db) }
 		);
 	})();
 }

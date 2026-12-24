@@ -1,4 +1,5 @@
-import type { Cost, CostCategory } from './cost.ts';
+import { costState, isOwed, type Cost, type CostCategory } from './cost.ts';
+import { todayInTheNetherlands, type IsoDate } from './dates.ts';
 import { inPeriod, readPeriod, type ListPeriod } from './list-period.ts';
 import { formatMoney } from './money.ts';
 import { periodKey } from './vat-period.ts';
@@ -20,7 +21,12 @@ export type CostListQuery = {
 	/** The column to sort by; null for the usual order: the newest first. */
 	sort: CostSortKey | null;
 	direction: SortDirection;
+	/** Only drafts, costs to pay, late or paid ones; null for all. */
+	show: CostShow | null;
 };
+
+export const COST_SHOWS = ['draft', 'open', 'late', 'paid'] as const;
+export type CostShow = (typeof COST_SHOWS)[number];
 
 /** The direction a column starts in: names go up, dates and amounts start at the top. */
 const FIRST: Record<CostSortKey, SortDirection> = {
@@ -40,7 +46,8 @@ export function readCostListQuery(params: URLSearchParams): CostListQuery {
 		q: (params.get('q') ?? '').trim().slice(0, 100),
 		period: readPeriod(params),
 		sort,
-		direction: sort ? (among(['asc', 'desc'] as const, params.get('dir')) ?? FIRST[sort]) : 'desc'
+		direction: sort ? (among(['asc', 'desc'] as const, params.get('dir')) ?? FIRST[sort]) : 'desc',
+		show: among(COST_SHOWS, params.get('show'))
 	};
 }
 
@@ -54,6 +61,7 @@ export function costListHref(query: CostListQuery, change: Partial<CostListQuery
 		params.set('sort', next.sort);
 		if (next.direction !== FIRST[next.sort]) params.set('dir', next.direction);
 	}
+	if (next.show) params.set('show', next.show);
 	const text = params.toString();
 	return text ? `/costs?${text}` : '/costs';
 }
@@ -80,9 +88,10 @@ export function arrangeCosts(
 	costs: readonly Cost[],
 	query: CostListQuery,
 	categoryNames: Record<CostCategory, string>,
-	locale: string
+	locale: string,
+	today: IsoDate = todayInTheNetherlands()
 ): Cost[] {
-	const { q, period, sort, direction } = query;
+	const { q, period, sort, direction, show } = query;
 	const words = plain(q).split(/\s+/);
 	const matches = (cost: Cost) => {
 		const amount = (cost.total / 100).toFixed(2);
@@ -91,6 +100,7 @@ export function arrangeCosts(
 				cost.supplier,
 				cost.description,
 				categoryNames[cost.category],
+				cost.invoice?.number ?? '',
 				// As it is shown, "€ 1.234,20", and as it is typed: "1234,20" or "1234.20".
 				formatMoney(cost.total, locale),
 				amount.replace('.', ','),
@@ -99,7 +109,12 @@ export function arrangeCosts(
 		);
 		return words.every((word) => text.includes(word));
 	};
-	const kept = costs.filter((cost) => inPeriod(cost.date, period) && (q === '' || matches(cost)));
+	// What is late is still to be paid as well.
+	const shown = (cost: Cost) =>
+		show === null || (show === 'open' ? isOwed(cost) : show === costState(cost, today));
+	const kept = costs.filter(
+		(cost) => shown(cost) && inPeriod(cost.date, period) && (q === '' || matches(cost))
+	);
 	if (!sort) return kept;
 
 	const names = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });

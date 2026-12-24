@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { Trash2, Upload } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
+	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import Question from '#lib/components/Question.svelte';
+	import { accountLabel, MAX_ACCOUNT_NAME } from '#lib/bank/account.ts';
 	import { formatDate, formatDateShort, todayInTheNetherlands } from '#lib/dates.ts';
+	import { formatIban } from '#lib/validation.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
 	import type { PageProps } from './$types';
@@ -17,6 +20,14 @@
 	let busy = $state(false);
 	let chosen = $state(0);
 	let removing = $state<{ id: number; fileName: string } | null>(null);
+	let unknown = $derived(form?.unknown ?? null);
+	/** Which account a line or file is of only needs saying once there is more than one. */
+	const several = $derived(data.accounts.length > 1);
+	const label = (account: { name: string; iban: string }) => accountLabel(account, t.bank.account);
+	const labelOf = (iban: string) => {
+		const account = data.accounts.find((one) => one.iban === iban);
+		return account ? label(account) : iban;
+	};
 
 	type Line = (typeof data.lines)[number];
 	function said(line: Line) {
@@ -30,17 +41,23 @@
 			return line.amount > 0 ? b.payment(number, clientName) : b.refund(number, clientName);
 		}
 		if (line.kind === 'cost') return b.cost(line.cost!.supplier);
+		if (line.kind === 'transfer') {
+			const other = data.accounts.find((one) => one.id === line.transferAccountId)!;
+			return (line.amount > 0 ? t.bank.transferFrom : t.bank.transferTo)(label(other));
+		}
 		if (line.kind === 'vat') return line.amount > 0 ? t.bank.vatReceived : t.bank.vatPaid;
 		if (line.kind === 'private') return line.amount > 0 ? t.bank.deposit : t.bank.withdrawal;
 		return b.ignore;
 	}
 	const listed = (items: string[]) => new Intl.ListFormat(t.locale).format([...new Set(items)]);
 	const hinted = (hint: NonNullable<Line['hint']>) =>
-		'invoices' in hint
-			? t.bank.suggestion.invoices(listed(hint.invoices!))
-			: 'invoice' in hint
-				? t.bank.suggestion.invoice(hint.invoice!)
-				: t.bank.suggestion.cost(hint.cost);
+		'transfer' in hint
+			? t.bank.suggestion.transfer
+			: 'invoices' in hint
+				? t.bank.suggestion.invoices(listed(hint.invoices!))
+				: 'invoice' in hint
+					? t.bank.suggestion.invoice(hint.invoice!)
+					: t.bank.suggestion.cost(hint.cost);
 </script>
 
 <svelte:head>
@@ -50,23 +67,16 @@
 <h1>{t.bank.title}</h1>
 
 {#if form?.error}
-	<Notice kind="serious">
-		<p>
-			{form.error}
-			{#if form.changeIban}<a href="/settings/company">{t.bank.changeIban}</a>{/if}
-		</p>
-	</Notice>
+	<Notice kind="serious"><p>{form.error}</p></Notice>
 {:else if data.done === 'imported'}
 	<Notice kind="good">
 		<p>
 			{t.bank.imported(data.result.added)}
 			{#if data.result.known}{t.bank.alreadyKnown(data.result.known)}{/if}
 			{#if data.result.other}{t.bank.otherSkipped(data.result.other)}{/if}
+			{#if data.result.transfers}{t.bank.transfersFound(data.result.transfers)}{/if}
 		</p>
 	</Notice>
-	{#if data.otherIban}
-		<Notice kind="warn"><p>{t.bank.notYourIban(data.otherIban)}</p></Notice>
-	{/if}
 {:else if data.done === 'saved'}
 	<Notice kind="good">
 		<p>
@@ -79,16 +89,18 @@
 {/if}
 
 <form
+	id="upload"
 	class="card upload"
 	method="POST"
 	action="?/import"
 	enctype="multipart/form-data"
 	{@attach enhance(() => {
 		busy = true;
-		return async ({ update }) => {
+		return async ({ update, result }) => {
 			await update();
 			busy = false;
-			chosen = 0;
+			// After a question the files stay chosen, to be sent again with the answer.
+			if (result.type !== 'failure') chosen = 0;
 		};
 	})}
 >
@@ -109,37 +121,116 @@
 	<p class="muted small" id="bank-formats">{t.bank.formats}</p>
 </form>
 
+{#if unknown}
+	<Question tone="caution" title={t.bank.unknownTitle} onclose={() => (unknown = null)}>
+		<p>
+			{unknown.length > 1 ? t.bank.unknownSeveral : t.bank.unknownQuestion(formatIban(unknown[0]!))}
+		</p>
+		<p class="muted">{t.bank.unknownPrivate}</p>
+		{#each unknown as iban (iban)}
+			<input type="hidden" name="asked" value={iban} form="upload" />
+			{#if unknown.length > 1}
+				<label class="check">
+					<input type="checkbox" name="business" value={iban} form="upload" />
+					{t.bank.isBusiness(formatIban(iban))}
+				</label>
+			{/if}
+			<Field
+				label={t.bank.accountName}
+				note={t.optional}
+				name="name:{iban}"
+				maxlength={MAX_ACCOUNT_NAME}
+				autocomplete="off"
+				form="upload"
+			/>
+		{/each}
+		<div class="answers">
+			<button type="button" class="button quiet instead" onclick={() => (unknown = null)}>
+				{t.cancel}
+			</button>
+			{#if unknown.length > 1}
+				<button class="button" form="upload" disabled={busy}>{t.bank.readChosen}</button>
+			{:else}
+				<button class="button quiet" form="upload" disabled={busy}>{t.bank.noBusiness}</button>
+				<button class="button" form="upload" name="business" value={unknown[0]} disabled={busy}>
+					{t.bank.yesBusiness}
+				</button>
+			{/if}
+		</div>
+	</Question>
+{/if}
+
 {#if !data.any}
 	<p class="muted">{t.bank.none}</p>
 {:else}
-	<dl class="card balances">
-		<div>
-			<dt>{t.bank.balanceStuiver}</dt>
-			<dd class="figures big">{money(data.balance)}</dd>
-		</div>
-		{#if data.statement}
-			<div>
-				<dt>{t.bank.balanceBank(day(data.statement.date))}</dt>
-				<dd class="figures">{money(data.statement.amount)}</dd>
-			</div>
-			{#if data.statement.stuiver !== null && data.statement.stuiver !== data.statement.amount}
+	{#if several}
+		<section>
+			<h2>{t.bank.accounts}</h2>
+			<ul class="card accounts">
+				{#each data.accounts as account (account.id)}
+					<li>
+						<a href="/bank/opening?account={account.id}">
+							<span class="account">{label(account)}</span>
+							<span class="figures sum">{money(account.balance)}</span>
+							{#if account.statement}
+								<span class="muted small wide">
+									{t.bank.bankSays(day(account.statement.date), money(account.statement.amount))}
+								</span>
+								{#if account.statement.stuiver !== null && account.statement.stuiver !== account.statement.amount}
+									<span class="differs small wide">
+										{t.bank.stuiverThen(money(account.statement.stuiver))}
+									</span>
+								{/if}
+							{/if}
+						</a>
+					</li>
+				{/each}
+				{#if data.onTheWay !== 0}
+					<li class="row">
+						<span>{t.bank.onTheWay}</span>
+						<span class="figures sum">{money(data.onTheWay)}</span>
+					</li>
+				{/if}
+				<li class="row total">
+					<span>{t.bank.total}</span>
+					<span class="figures big">{money(data.total)}</span>
+				</li>
+			</ul>
+			<p><a href="/bank/accounts/new">{t.bank.addAccount}</a></p>
+		</section>
+	{:else}
+		{#each data.accounts as account (account.id)}
+			<dl class="card balances">
 				<div>
-					<dt>{t.bank.balanceThen}</dt>
-					<dd class="figures differs">{money(data.statement.stuiver)}</dd>
+					<dt>{t.bank.balanceStuiver}</dt>
+					<dd class="figures big">{money(account.balance)}</dd>
 				</div>
-			{/if}
-		{/if}
-		<div>
-			<dt>{t.bank.opening}</dt>
-			<dd>
-				<a href="/bank/opening">
-					{data.opening
-						? `${money(data.opening.amount)} (${day(data.opening.date)})`
-						: t.bank.setOpening}
-				</a>
-			</dd>
-		</div>
-	</dl>
+				{#if account.statement}
+					<div>
+						<dt>{t.bank.balanceBank(day(account.statement.date))}</dt>
+						<dd class="figures">{money(account.statement.amount)}</dd>
+					</div>
+					{#if account.statement.stuiver !== null && account.statement.stuiver !== account.statement.amount}
+						<div>
+							<dt>{t.bank.balanceThen}</dt>
+							<dd class="figures differs">{money(account.statement.stuiver)}</dd>
+						</div>
+					{/if}
+				{/if}
+				<div>
+					<dt>{t.bank.opening}</dt>
+					<dd>
+						<a href="/bank/opening">
+							{account.opening
+								? `${money(account.opening.amount)} (${day(account.opening.date)})`
+								: t.bank.setOpening}
+						</a>
+					</dd>
+				</div>
+			</dl>
+		{/each}
+		<p class="small"><a href="/bank/accounts/new">{t.bank.addAccount}</a></p>
+	{/if}
 
 	<nav class="tabs" aria-label={t.bank.show}>
 		<a href="/bank" aria-current={data.show === 'open' ? 'page' : undefined}>
@@ -170,6 +261,7 @@
 								{#if line.name && line.description}
 									<span class="text muted">{line.description}</span>
 								{/if}
+								{#if several}<span class="muted small">{labelOf(line.iban)}</span>{/if}
 							</span>
 							<span class="state">
 								{#if line.kind}{said(line)}{:else if line.hint}{hinted(line.hint)}{/if}
@@ -192,7 +284,7 @@
 					<div>
 						<p class="file">{file.fileName}</p>
 						<p class="muted small">
-							{#if data.severalAccounts}{file.iban} ·{/if}
+							{#if several}{labelOf(file.iban)} ·{/if}
 							{t.bank.fileLine(file.lines, day(file.from), day(file.to))} ·
 							{formatDate(todayInTheNetherlands(new Date(file.importedAt)), t.locale)}
 						</p>
@@ -257,6 +349,14 @@
 		font-weight: 650;
 		cursor: pointer;
 	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: var(--tap);
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
 	.upload p {
 		flex-basis: 100%;
 	}
@@ -316,7 +416,7 @@
 	.head {
 		display: none;
 	}
-	li a {
+	.table li a {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		grid-template-areas: 'who amount' 'date amount' 'state state';
@@ -325,7 +425,7 @@
 		color: var(--ink);
 		text-decoration: none;
 	}
-	li a:hover {
+	.table li a:hover {
 		background: var(--paper);
 	}
 	.date {
@@ -369,7 +469,7 @@
 	}
 	@container page (min-width: 48rem) {
 		.head,
-		li a {
+		.table li a {
 			display: grid;
 			grid-template-columns: 7.5rem minmax(0, 1.4fr) minmax(0, 1fr) 8rem;
 			grid-template-areas: 'date who state amount';
@@ -397,7 +497,42 @@
 	}
 	section {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 10px;
+	}
+	.accounts {
+		padding: 0 20px;
+	}
+	.accounts a,
+	.accounts .row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas: none;
+		align-items: baseline;
+		gap: 2px 12px;
+		padding: 12px 0;
+		color: var(--ink);
+		text-decoration: none;
+	}
+	.accounts a:hover {
+		background: none;
+	}
+	.accounts a:hover .account {
+		text-decoration: underline;
+	}
+	.account {
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.sum {
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.wide {
+		grid-column: 1 / -1;
+	}
+	.total {
+		font-weight: 650;
 	}
 	.files {
 		padding: 0 20px;

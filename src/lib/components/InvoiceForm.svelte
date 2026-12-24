@@ -444,16 +444,11 @@
 	select {
 		appearance: none;
 		padding-right: 38px;
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+		background-image: var(--select-arrow);
 		background-repeat: no-repeat;
 		background-position: right 10px center;
 		background-size: 22px;
 		text-overflow: ellipsis;
-	}
-	@media (prefers-color-scheme: dark) {
-		select {
-			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
-		}
 	}
 	input:focus-visible,
 	select:focus-visible,

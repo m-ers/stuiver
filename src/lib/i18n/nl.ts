@@ -63,9 +63,12 @@ export const nl = {
 		/** The accounts of the bookkeeping. Costs are named after their category. */
 		accounts: {
 			bank: 'Zakelijke rekening',
+			transit: 'Overboekingen onderweg',
 			private: 'Privé',
 			opening: 'Beginsaldo',
 			payable: 'Crediteuren',
+			'received-in-advance': 'Vooruit gefactureerd',
+			'to-be-credited': 'Nog te crediteren',
 			'vat-settled': 'Betaalde btw',
 			receivable: 'Debiteuren',
 			'fixed-assets': 'Bedrijfsmiddelen',
@@ -99,7 +102,8 @@ export const nl = {
 		suggestion: {
 			invoice: (number: string) => `Past bij factuur ${number}`,
 			invoices: (numbers: string) => `Past bij facturen ${numbers}`,
-			cost: (supplier: string) => `Past bij kosten van ${supplier}`
+			cost: (supplier: string) => `Past bij kosten van ${supplier}`,
+			transfer: 'Past bij een overboeking tussen uw rekeningen'
 		},
 		imported: (added: number) =>
 			added === 1 ? '1 regel ingelezen.' : `${added} regels ingelezen.`,
@@ -109,8 +113,10 @@ export const nl = {
 			count === 1
 				? '1 regel van een andere rekening is overgeslagen.'
 				: `${count} regels van een andere rekening zijn overgeslagen.`,
-		notYourIban: (iban: string) =>
-			`Let op: dit is rekening ${iban}, niet het IBAN uit uw bedrijfsgegevens.`,
+		transfersFound: (count: number) =>
+			count === 1
+				? '1 overboeking tussen uw eigen rekeningen is herkend.'
+				: `${count} overboekingen tussen uw eigen rekeningen zijn herkend.`,
 		invalid: {
 			missing: 'Kies een bestand.',
 			'unknown-format':
@@ -120,16 +126,42 @@ export const nl = {
 			'too-many-lines': 'Dit bestand heeft te veel regels. Download een kortere periode.',
 			currency: 'Alleen rekeningen in euro worden ondersteund.',
 			broken: 'Dit bestand is beschadigd of onvolledig. Download het opnieuw.',
-			'several-accounts':
-				'Er staan meerdere rekeningen in dit bestand. Vul uw IBAN in bij de bedrijfsgegevens of download alleen de zakelijke rekening.',
-			'other-account':
-				'Dit is een andere rekening dan u eerder hebt ingelezen. Bent u van rekening gewisseld? Vul dan eerst uw nieuwe IBAN in bij de bedrijfsgegevens.',
+			'none-business': 'Er is niets ingelezen.',
 			empty: 'Er staan geen geboekte regels in dit bestand.'
 		},
 		inFile: (file: string, message: string) => `${file}: ${message}`,
-		changeIban: 'IBAN wijzigen',
 		account: 'Uw rekening',
-		ownTransfer: 'Is dit een overboeking tussen uw eigen rekeningen? Kies dan Negeren.',
+		accounts: 'Rekeningen',
+		addAccount: 'Rekening toevoegen',
+		accountName: 'Naam',
+		accountNameHint: 'Bijvoorbeeld Spaarrekening btw.',
+		iban: 'IBAN',
+		unknownTitle: 'Onbekende rekening',
+		unknownQuestion: (iban: string) => `Is ${iban} een zakelijke rekening van u?`,
+		unknownSeveral: 'Welke rekeningen zijn zakelijke rekeningen van u?',
+		unknownPrivate: 'Lees geen privérekening in.',
+		isBusiness: (iban: string) => `${iban} is zakelijk`,
+		yesBusiness: 'Ja, zakelijk',
+		noBusiness: 'Nee, niet inlezen',
+		readChosen: 'Inlezen',
+		accountExists: 'Deze rekening is er al.',
+		total: 'Totaal',
+		onTheWay: 'Onderweg tussen uw rekeningen',
+		bankSays: (date: string, amount: string) => `Volgens de bank op ${date}: ${amount}`,
+		stuiverThen: (amount: string) => `Stuiver op die dag: ${amount}`,
+		removeAccount: 'Rekening verwijderen',
+		removeAccountQuestion: (name: string) =>
+			`Weet u zeker dat u ${name} wilt verwijderen? Overboekingen met deze rekening moet u daarna opnieuw verwerken.`,
+		removeAccountConfirm: 'Ja, verwijderen',
+		ownAccount: 'Eigen rekening',
+		transfer: 'Overboeking tussen uw rekeningen',
+		transferTo: (name: string) => `Overboeking naar ${name}`,
+		transferFrom: (name: string) => `Overboeking van ${name}`,
+		bookTransfer: 'Vastleggen',
+		transferExplained: 'Een overboeking telt niet als omzet of kosten.',
+		otherOwnAccount: 'Andere zakelijke rekening',
+		newAccount: 'Nieuwe zakelijke rekening',
+		addAndBook: 'Toevoegen en vastleggen',
 
 		severalInvoices: 'Betaling van meerdere facturen',
 		severalRefunds: 'Terugbetaling bij meerdere facturen',
@@ -158,10 +190,11 @@ export const nl = {
 		opening: 'Beginsaldo',
 		setOpening: 'Beginsaldo invullen',
 		openingExplained:
-			'Vul het saldo van uw zakelijke rekening in zoals het aan het einde van een dag was. Dan klopt het saldo in Stuiver met dat van uw bank.',
+			'Vul het saldo van deze rekening in zoals het aan het einde van een dag was. Dan klopt het saldo in Stuiver met dat van uw bank.',
 		openingDate: 'Aan het einde van',
 		openingAmount: 'Saldo',
 		openingNegative: 'Een negatief saldo begint met een min-teken.',
+		ibanFirst: 'Vul eerst uw IBAN in',
 		openingSuggested: 'Ingevuld uit uw bankbestand.',
 		removeOpening: 'Beginsaldo weghalen',
 
@@ -314,6 +347,7 @@ export const nl = {
 			invoice: 'Verkoop',
 			payment: 'Betaling',
 			cost: 'Kosten',
+			'cost-payment': 'Betaling',
 			depreciation: 'Afschrijving',
 			bank: 'Bank',
 			opening: 'Beginsaldo'
@@ -384,6 +418,18 @@ export const nl = {
 	settings: {
 		title: 'Instellingen',
 		company: 'Bedrijfsgegevens',
+		perPeriod: {
+			month: 'aangifte per maand',
+			quarter: 'aangifte per kwartaal',
+			year: 'aangifte per jaar'
+		},
+		groups: { business: 'Uw bedrijf', invoices: 'Facturen', data: 'Gegevens', app: 'Stuiver' },
+		notFilledIn: 'Nog niet ingevuld',
+		none: 'Geen',
+		payment: 'Betaalgegevens',
+		bankAccounts: 'Bankrekeningen',
+		accounts: (n: number) => (n === 0 ? 'Geen' : n === 1 ? '1 rekening' : `${n} rekeningen`),
+		password: 'Wachtwoord',
 		change: 'Wijzigen',
 		companyEmpty: 'Nog niet ingevuld.',
 		completeCompany: 'Bedrijfsgegevens invullen',
@@ -422,8 +468,7 @@ export const nl = {
 		everything: 'Alles met pdf’s en bonnen (zip)',
 		backup: 'Back-up',
 		backupExplanation: 'De hele administratie in één bestand, om te bewaren of te verhuizen.',
-		backupWarning:
-			'Het bestand is niet versleuteld. Wie het heeft, kan uw hele administratie lezen.',
+		backupWarning: 'Niet versleuteld: bewaar het veilig.',
 		restoreExplanation: 'Terugzetten gaat op de server en alleen in een lege installatie.',
 		download: 'Back-up downloaden',
 		backupFileName: (moment: string) => `stuiver-back-up-${moment}.db`,
@@ -471,7 +516,11 @@ export const nl = {
 			paidWith: 'Betaald met',
 			usefulYears: 'Afschrijven in jaren',
 			residualValue: 'Restwaarde',
-			receipt: 'Bon'
+			receipt: 'Bon',
+			kind: 'Soort',
+			invoiceNumber: 'Factuurnummer',
+			dueDate: 'Vervaldatum',
+			paidDate: 'Betaald op'
 		},
 		/** The kind of VAT of a cost, without the rate of a particular year. */
 		vatKinds: {
@@ -528,8 +577,7 @@ export const nl = {
 		nameMissing: 'Vul een bedrijfsnaam in.',
 		vatSchemeMissing: 'Kies een btw-regeling.',
 		vatSchemeSince: 'Geldt vanaf',
-		vatSchemeSinceHint:
-			'Meestal de eerste dag van een kwartaal. Voor facturen telt de leverdatum, voor kosten de datum van de bon: wat van vóór deze dag is, houdt de oude regeling. Aangemaakte facturen en opgeslagen kosten veranderen niet: klopt de btw van opgeslagen kosten niet, verwijder ze dan en voer ze opnieuw in. Had u eerder de verkeerde regeling gekozen? Vul dan de dag in waarop u begon.',
+		vatSchemeSinceHint: 'Wat van vóór deze dag is, houdt de oude regeling.',
 		vatSchemeSinceMissing: 'Vul in vanaf welke dag de nieuwe regeling geldt.',
 		vatSchemeSinceInvalid: 'Vul een datum in vanaf 2000, hooguit een jaar vooruit.',
 		/** How a detail is named in the sentence that lists what is still missing. */
@@ -546,6 +594,51 @@ export const nl = {
 		vatPeriods: { month: 'Maand', quarter: 'Kwartaal', year: 'Jaar' },
 		vatPeriodHint: 'Geldt voor jaren waarin u nog niets hebt ingediend.',
 		vatPeriodMissing: 'Kies een aangifteperiode.'
+	},
+
+	appearance: {
+		title: 'Weergave',
+		explained: 'Geldt alleen voor dit apparaat.',
+		themes: {
+			auto: { label: 'Automatisch', description: 'Volgt de instelling van uw apparaat.' },
+			light: { label: 'Licht', description: 'Altijd licht.' },
+			dark: { label: 'Donker', description: 'Altijd donker.' }
+		}
+	},
+
+	logo: {
+		title: 'Factuuropmaak',
+		logo: 'Logo',
+		download: 'Download voorbeeld',
+		fileName: 'Voorbeeldfactuur.pdf',
+		none: 'Nog geen logo.',
+		current: 'Uw logo',
+		add: 'Logo toevoegen',
+		change: 'Logo wijzigen',
+		choose: 'Bestand kiezen',
+		replace: 'Vervangen',
+		remove: 'Logo verwijderen',
+		size: 'Grootte',
+		saved: 'Logo opgeslagen.',
+		example: {
+			mark: 'Voorbeeld',
+			business: 'Uw bedrijfsnaam',
+			client: 'Voorbeeldklant B.V.',
+			address: 'Voorbeeldstraat 1',
+			postcode: '1234 AB',
+			city: 'Voorbeeldstad',
+			lines: ['Voorbeeldwerkzaamheden', 'Voorbeeldmateriaal'] as const
+		},
+		explained: 'PNG, JPG of SVG.',
+		problems: {
+			missing: 'Kies een bestand.',
+			unreadable:
+				'Dit bestand kan niet worden gelezen. Kies een PNG, JPG of SVG, of sla uw logo opnieuw op als PNG.',
+			'wrong-type': 'Kies een gewone PNG of een JPG.',
+			'too-large': 'Dit bestand is te groot. Kies een bestand tot 1 MB.',
+			'too-many-pixels': 'Deze afbeelding is te groot. Kies hoogstens 2000 bij 2000 pixels.',
+			broken: 'Dit bestand is beschadigd. Sla uw logo opnieuw op en probeer het nog eens.'
+		}
 	},
 
 	vatSchemes: {
@@ -566,6 +659,14 @@ export const nl = {
 	},
 
 	clients: {
+		search: 'Zoek op naam, contactpersoon, plaats of e-mail',
+		noneFound: 'Geen klanten gevonden.',
+		open: 'Openstaand',
+		late: 'Te laat',
+		lateAmount: (amount: string) => `waarvan ${amount} te laat`,
+		revenue: (year: number) => `Omzet ${year}`,
+		usuallyPays: 'Betaalt meestal binnen',
+		phone: 'Telefoonnummer',
 		title: 'Klanten',
 		add: 'Nieuwe klant',
 		none: 'Nog geen klanten.',
@@ -792,8 +893,7 @@ export const nl = {
 		dateTooEarly: 'Deze datum ligt meer dan een jaar voor de factuurdatum.',
 		makeCredit: 'Creditfactuur maken',
 		creditedBy: (number: string) => `Gecrediteerd met creditfactuur ${number}.`,
-		creditDraftExplained:
-			'Deze creditfactuur neemt de factuur helemaal terug. Wilt u een deel terugnemen? Kies dan Wijzigen en pas de regels aan. Met Creditfactuur aanmaken krijgt hij zijn nummer.',
+		creditDraftExplained: 'Neemt de hele factuur terug. Voor een deel: kies Wijzigen.',
 		creditDraftWaiting: 'Er staat een creditfactuur in concept klaar.',
 		openCreditDraft: 'Concept bekijken',
 		creditFor: (number: string) => `Creditfactuur bij factuur ${number}.`,
@@ -863,6 +963,52 @@ export const nl = {
 		},
 		amount: 'Bedrag',
 		amountWithVat: 'Bedrag inclusief btw',
+		kind: 'Soort',
+		kinds: { receipt: 'Bon', invoice: 'Inkoopfactuur' },
+		invoiceNumber: 'Factuurnummer',
+		dueDate: 'Vervaldatum',
+		dueDateNote: '(leeg: 30 dagen)',
+		alreadyPaid: 'Al betaald',
+		paidDate: 'Betaald op',
+		numberMissing:
+			'Zonder factuurnummer is de factuur niet volledig. U kunt de kosten wel opslaan.',
+		sameNumber: 'U heeft al een factuur van deze leverancier met dit nummer.',
+		invoiceHint:
+			'Controleer of op de factuur staan: factuurnummer en datum, naam, adres en btw-id van de leverancier, uw naam en adres, wat er is geleverd, het bedrag zonder btw, het btw-tarief en de btw.',
+		receiptNotEnough: (limit: string) =>
+			`Boven ${limit} inclusief btw is een bon meestal niet genoeg om de btw af te trekken. Vraag een factuur op uw naam en kies dan ‘Inkoopfactuur’.`,
+		toPay: 'Te betalen',
+		filter: 'Welke kosten',
+		state: 'Status',
+		states: {
+			draft: 'Concept',
+			open: 'Te betalen',
+			late: 'Te laat',
+			paid: 'Betaald'
+		},
+		saveDraft: 'Als concept bewaren',
+		draftTitle: 'Concept afmaken',
+		draftExplained: 'Dit telt nog nergens mee. Vul de rest in en kies Opslaan.',
+		draftSaved: 'Het concept is bewaard.',
+		draftEmpty: 'Vul iets in of voeg een bon toe.',
+		draftFinish: 'Nog afmaken',
+		discardDraft: 'Concept verwijderen',
+		noSupplier: 'Nog geen leverancier',
+		draftsWaiting: (count: number) =>
+			count === 1 ? '1 concept bij de kosten' : `${count} concepten bij de kosten`,
+		onBank: 'Gekoppeld aan de bank',
+		linkBank: 'Koppelen aan de bank',
+		linkExplained: 'Deze afschrijvingen van hetzelfde bedrag zijn nog niet verwerkt.',
+		link: 'Koppelen',
+		linkFailed: 'Koppelen lukt niet meer. Kijk bij Bank.',
+		late: 'Te laat',
+		showAll: 'Alles',
+		owedLate: (amount: string) => `waarvan ${amount} te laat`,
+		markPaid: 'Betaald vastleggen',
+		markUnpaid: 'Toch niet betaald',
+		paidOn: (date: string) => `Betaald op ${date}`,
+		dueOn: (date: string) => `Te betalen vóór ${date}`,
+		lateSince: (date: string) => `Te laat: vervaldatum was ${date}`,
 		paidWith: 'Betaald met',
 		paidWithChoices: { business: 'Zakelijke rekening', private: 'Privé' },
 		vat: 'Btw',
@@ -891,12 +1037,14 @@ export const nl = {
 		removeReceipt: 'Bon weghalen',
 		viewReceipt: 'Bon bekijken',
 		noReceipt: 'Geen bon toegevoegd.',
+		addReceipt: 'Bon toevoegen',
+		dropReceipt: 'Foto of pdf, ook te slepen.',
 		longUse: 'Langer dan een jaar in gebruik',
 		/** Under that box, which is only there for a purchase of the threshold or more. */
 		possibleDouble:
 			'Er staan nog kosten van deze leverancier met dezelfde datum en hetzelfde bedrag. Is dit dezelfde bon?',
 		longUseNote: (threshold: string, withoutVat: boolean) =>
-			`Iets van ${threshold} of meer${withoutVat ? ' zonder btw' : ''} dat u langer dan een jaar gebruikt, moet u afschrijven: de kosten tellen dan verdeeld over meerdere jaren mee. Vinkt u dit niet aan, dan telt het hele bedrag dit jaar mee.`,
+			`Iets van ${threshold} of meer${withoutVat ? ' zonder btw' : ''} dat langer dan een jaar meegaat, schrijft u over meerdere jaren af. Zonder vinkje telt alles dit jaar mee.`,
 		usefulYears: 'Aantal jaren in gebruik',
 		residualValue: 'Restwaarde',
 		residualValueNote: 'Wat het na die jaren nog waard is.',
@@ -908,10 +1056,9 @@ export const nl = {
 			`Tot en met deze maand is ${amount} afgeschreven. De boekwaarde is nu ${value}.`,
 		yearlyLimit: (percent: number) =>
 			`Per jaar mag u hoogstens ${percent}% afschrijven. Daarom duurt het langer.`,
-		noDisposal: 'Verkopen of wegdoen vóór het einde verwerkt Stuiver nog niet.',
+		noDisposal: 'Verkopen of wegdoen kan nog niet.',
 		/** On the page of a depreciated purchase. */
-		returnedThis:
-			'Brengt u het terug of krijgt u geld terug? Wijzig of verwijder dan deze kosten en voer geen terugbetaling in.',
+		returnedThis: 'Teruggebracht? Wijzig de kosten en voer geen terugbetaling in.',
 		/** In the form, when the amount is below zero. */
 		returnedRefund:
 			'Gaat het om iets waarop u afschrijft? Voer dan geen terugbetaling in, maar wijzig of verwijder de oorspronkelijke kosten.',
@@ -928,6 +1075,7 @@ export const nl = {
 		invalid: {
 			paidWith: 'Kies waarmee is betaald.',
 			date: 'Vul een geldige datum in.',
+			dueBeforeDate: 'De vervaldatum ligt vóór de factuurdatum.',
 			yearUnknown: (year: number) =>
 				`Stuiver kent de btw-tarieven van ${year} nog niet. Werk Stuiver bij naar de nieuwste versie.`,
 			dateInFuture: 'Deze datum ligt in de toekomst.',
@@ -944,6 +1092,7 @@ export const nl = {
 			residualValueTooLarge: (cost: string) => `De restwaarde moet lager zijn dan ${cost}.`,
 			receiptTooLarge: (megabytes: number) =>
 				`Dit bestand is te groot. Kies een bestand tot ${megabytes} MB.`,
+			receiptMissing: 'Kies een bestand.',
 			receiptWrongType: 'Kies een foto (jpg, png of webp) of een pdf.'
 		}
 	},
@@ -1025,8 +1174,7 @@ export const nl = {
 		costs: 'Kosten met btw',
 		nothing: 'Geen in deze periode.',
 		short: 'btw',
-		takeOver:
-			'Neem deze bedragen over in Mijn Belastingdienst Zakelijk en markeer de aangifte daarna als ingediend.',
+		takeOver: 'Neem deze bedragen over bij de Belastingdienst.',
 		markFiled: 'Markeren als ingediend',
 		unmarkFiled: 'Toch niet ingediend',
 		filedOn: (date: string) => `Ingediend op ${date}`,

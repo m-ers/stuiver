@@ -198,8 +198,11 @@ export const actions: Actions = {
 			getDb(),
 			invoice.id,
 			{ paidOn: paidOn!, amount: direction === 'refund' ? -amount! : amount! },
-			{ seen: text('seen') }
+			{ seen: text('seen'), confirmed: text('over') }
 		);
+		if (!result.ok && result.reason === 'more-than-open') {
+			return fail(400, { ...back, question: { over: [result.over], confirm: result.confirm } });
+		}
 		if (!result.ok && result.reason === 'changed-meanwhile') {
 			redirect(303, `/invoices/${invoice.id}?done=payments-changed`);
 		}

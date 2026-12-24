@@ -1,10 +1,13 @@
 import { missingForInvoices } from '#lib/company.ts';
+import { owedTo } from '#lib/cost.ts';
 import { daysBetween, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { partOfDay } from '#lib/greeting.ts';
 import { openAmount, outstandingOf } from '#lib/invoice.ts';
 import { ledgerYears, monthlyAmounts } from '#lib/ledger/year.ts';
 import { monthsOf, neighbour, otherLength, overviewPeriod } from '#lib/overview-period.ts';
 import { getCompany, vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
+import { countDrafts } from '#lib/server/cost-drafts.ts';
+import { listCosts } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { listInvoices } from '#lib/server/invoices.ts';
 import { readBookings } from '#lib/server/ledger.ts';
@@ -34,8 +37,7 @@ export const load: PageServerLoad = ({ url }) => {
 	return {
 		partOfDay: partOfDay(new Date()),
 		name: getName(db),
-		companyComplete:
-			missingForInvoices({ ...getCompany(db), vatScheme: vatSchemeOn(db, today) }).length === 0,
+		companyMissing: missingForInvoices({ ...getCompany(db), vatScheme: vatSchemeOn(db, today) }),
 		/** Whether turnover and costs can be called amounts without VAT. */
 		deductsVat: standardWithin(
 			vatSchemes(db),
@@ -59,6 +61,9 @@ export const load: PageServerLoad = ({ url }) => {
 			.filter((invoice) => openAmount(invoice) > 0)
 			.sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
 		...outstandingOf(invoices, today),
+		// What is still to be paid to suppliers.
+		toPay: owedTo(listCosts(db), today),
+		drafts: countDrafts(db),
 		// Filed returns that were changed since and have to be corrected by hand.
 		toCorrect: returns
 			.filter((one) => one.outstanding && !one.outstanding.carriedTo)

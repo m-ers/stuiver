@@ -1,20 +1,23 @@
 <script lang="ts">
-	import { ArrowDown, ArrowUp, Paperclip, Search } from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, Landmark, Paperclip, Search } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import ListTotals from '#lib/components/ListTotals.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import OutstandingCard from '#lib/components/OutstandingCard.svelte';
 	import PeriodPicker from '#lib/components/PeriodPicker.svelte';
 	import {
+		COST_SHOWS,
 		COST_SORT_KEYS,
 		costListHref,
 		costSortChange,
 		type CostListQuery,
 		type CostSortKey
 	} from '#lib/cost-list.ts';
-	import { formatDateShort } from '#lib/dates.ts';
+	import { costState } from '#lib/cost.ts';
+	import { formatDateShort, isIsoDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
-	import { formatMoney } from '#lib/money.ts';
+	import { formatMoney, parseMoney } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -56,12 +59,34 @@
 </div>
 
 {#if data.done}
-	<Notice kind="good"><p>{data.done === 'added' ? t.costs.added : t.costs.removed}</p></Notice>
+	<Notice kind="good">
+		<p>
+			{data.done === 'added'
+				? t.costs.added
+				: data.done === 'draft'
+					? t.costs.draftSaved
+					: t.costs.removed}
+		</p>
+	</Notice>
 {/if}
 
 {#if data.total === 0}
 	<p class="muted">{t.costs.none}</p>
 {:else}
+	<!-- In the same place as on the invoices, so switching between the two moves nothing. -->
+	<OutstandingCard label={t.costs.toPay} amount={data.owed.owed} late={data.owed.late} />
+	<nav aria-label={t.costs.filter}>
+		{#each [null, ...COST_SHOWS] as show (show)}
+			<a
+				href={costListHref(query, { show })}
+				aria-current={query.show === show ? 'page' : undefined}
+				data-sveltekit-reset="false"
+			>
+				{show === null ? t.costs.showAll : t.costs.states[show]}
+			</a>
+		{/each}
+	</nav>
+
 	<!-- Without scripts Enter in the search field sends the form, with all that was chosen. -->
 	<form
 		class="list-tools"
@@ -73,6 +98,7 @@
 			show({});
 		}}
 	>
+		{#if query.show}<input type="hidden" name="show" value={query.show} />{/if}
 		<label class="search">
 			<span class="sr">{t.costs.search}</span>
 			<Search size={18} aria-hidden="true" />
@@ -109,7 +135,7 @@
 		/>
 	</form>
 
-	{#if data.costs.length === 0}
+	{#if data.costs.length === 0 && data.drafts.length === 0}
 		<p class="muted">{t.costs.noneFound}</p>
 	{:else}
 		<!-- A table with a head where there is room; on a phone each cost is two lines. -->
@@ -141,6 +167,35 @@
 					{@render head('amount')}
 				</div>
 				<ul>
+					{#each data.drafts as draft (draft.id)}
+						<li>
+							<a href="/costs/drafts/{draft.id}">
+								<span class="supplier">{draft.values.supplier || t.costs.noSupplier}</span>
+								<span class="sub">
+									<span class="date">
+										{isIsoDate(draft.values.date)
+											? formatDateShort(draft.values.date, t.locale)
+											: ''}
+									</span><span class="comma">, </span>
+									<span class="category">{t.costs.draftFinish}</span>
+								</span>
+								<span class="description">{draft.values.description}</span>
+								<span class="clip">
+									{#if draft.receipt}
+										<Paperclip size={16} aria-label={t.costs.withReceipt} />
+									{/if}
+								</span>
+								<span class="amount figures">
+									{parseMoney(draft.values.total) === null
+										? ''
+										: formatMoney(parseMoney(draft.values.total)!, t.locale)}
+								</span>
+								<span class="state">
+									<span class="badge draft">{t.costs.states.draft}</span>
+								</span>
+							</a>
+						</li>
+					{/each}
 					{#each data.costs as cost (cost.id)}
 						<li>
 							<a href="/costs/{cost.id}">
@@ -160,6 +215,14 @@
 									{/if}
 								</span>
 								<span class="amount figures">{formatMoney(cost.total, t.locale)}</span>
+								<span class="state">
+									<span class={['badge', costState(cost, data.today)]}>
+										{t.costs.states[costState(cost, data.today)]}
+									</span>
+									{#if cost.bankLineId}
+										<Landmark size={16} aria-label={t.costs.onBank} />
+									{/if}
+								</span>
 							</a>
 						</li>
 					{/each}
@@ -171,6 +234,36 @@
 {/if}
 
 <style>
+	/* The filters are tabs on one line; on a narrow phone the line scrolls sideways. */
+	nav {
+		display: flex;
+		gap: 24px;
+		border-bottom: 1px solid var(--rule);
+		overflow-x: auto;
+	}
+	nav a {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		margin-bottom: -1px;
+		border-bottom: 2px solid transparent;
+		color: var(--muted);
+		font-weight: 500;
+		text-decoration: none;
+	}
+	nav a[aria-current] {
+		border-bottom-color: var(--ink);
+		color: var(--ink);
+		font-weight: 650;
+	}
+	.state {
+		grid-area: state;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--muted);
+	}
 	.list {
 		container: list / inline-size;
 		border: 1px solid var(--rule);
@@ -194,7 +287,8 @@
 		grid-template-columns: minmax(0, 1fr) auto;
 		grid-template-areas:
 			'main amount'
-			'sub clip';
+			'sub clip'
+			'state state';
 		gap: 4px 16px;
 		align-items: center;
 		padding: 12px 20px;
@@ -243,8 +337,8 @@
 			display: grid;
 			grid-template-columns:
 				max-content minmax(0, 1.2fr) minmax(0, 1.6fr) max-content
-				max-content max-content;
-			column-gap: 32px;
+				max-content max-content max-content;
+			column-gap: 24px;
 		}
 		.head,
 		ul,
@@ -285,7 +379,7 @@
 		li a {
 			grid-template-areas: none;
 			/* The same as the table, or the cells would not stand under their heads. */
-			gap: 0 32px;
+			gap: 0 24px;
 			min-height: var(--row);
 		}
 		.sub {
@@ -313,6 +407,11 @@
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
+		}
+		.state {
+			grid-area: auto;
+			grid-column: 7;
+			grid-row: 1;
 		}
 		li .category {
 			grid-column: 4;

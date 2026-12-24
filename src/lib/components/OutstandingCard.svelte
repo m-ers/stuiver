@@ -3,17 +3,19 @@
 	import { formatMoney, type Cents } from '#lib/money.ts';
 
 	type Props = {
-		/** What clients still have to pay. */
+		/** What the amount is; what clients still have to pay when left out. */
+		label?: string;
+		/** What clients still have to pay, or what is still to be paid to suppliers. */
 		amount: Cents;
 		/** The part of it that is past its due date. */
 		late: Cents;
 	};
-	let { amount, late }: Props = $props();
+	let { label, amount, late }: Props = $props();
 	const t = $derived(pageTexts());
 </script>
 
 <p class="standing">
-	<span class="muted">{t.invoices.outstanding}</span>
+	<span class="muted">{label ?? t.invoices.outstanding}</span>
 	<span class="amount figures">{formatMoney(amount, t.locale)}</span>
 	{#if late > 0}
 		<span class="late figures">{t.invoices.lateAmount(formatMoney(late, t.locale))}</span>

@@ -4,5 +4,7 @@
 		"strict": true,
 		"noUncheckedIndexedAccess": true
 	},
+	// TypeScript 7 reads .svelte files through this.
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*"] }],
 	"include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
 }

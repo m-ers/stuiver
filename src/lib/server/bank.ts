@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { CostDetails } from '../cost.ts';
+import { nearEnough, pairedTransfers, type TransferSide } from '../bank/transfer.ts';
 import {
 	matchCombination,
 	matchCosts,
@@ -15,14 +16,23 @@ import type {
 	StatementLine
 } from '../bank/statement.ts';
 import type { IsoDate } from '../dates.ts';
-import { openAmount, owedBack } from '../invoice.ts';
+import { openAmount, owedBack, type Over } from '../invoice.ts';
 import type { Cents } from '../money.ts';
-import { getCompany } from './company.ts';
+import {
+	companyIban,
+	ensureAccount,
+	listAccounts,
+	markTransfers,
+	removeAccount,
+	hasNoLines,
+	type Balance,
+	type BankAccount
+} from './bank-accounts.ts';
 import { createCost, getCost, listCosts, deleteCost, type NewReceipt } from './costs.ts';
 import { getInvoice, listInvoices, standingOf } from './invoices.ts';
 import { addPayment, removePayment } from './payments.ts';
 
-export type BankKind = 'payment' | 'cost' | 'vat' | 'private' | 'ignore';
+export type BankKind = 'payment' | 'cost' | 'vat' | 'private' | 'transfer' | 'ignore';
 
 export type BankPayment = {
 	paymentId: number;
@@ -47,6 +57,8 @@ export type BankLine = {
 	/** The payments of invoices it stands for; several when one transfer paid several. */
 	payments: BankPayment[];
 	costId: number | null;
+	/** The other account of a transfer between accounts of the business. */
+	transferAccountId: number | null;
 	/** Whether a payment or the cost was made from this line. */
 	made: boolean;
 	decidedAt: string | null;
@@ -61,6 +73,7 @@ type LineRow = Omit<BankLine, 'made' | 'payments' | 'cost'> & {
 
 const SELECT = `SELECT l.id, l.iban, l.booked_on AS date, l.amount, l.name,
 		l.counter_iban AS counterIban, l.description, l.kind, l.cost_id AS costId, l.made,
+		l.transfer_account_id AS transferAccountId,
 		l.decided_at AS decidedAt, c.supplier,
 		EXISTS (SELECT 1 FROM cost_receipt r WHERE r.cost_id = l.cost_id) AS hasReceipt
 	FROM bank_line l
@@ -134,28 +147,15 @@ export type ImportResult =
 			known: number;
 			/** Movements of accounts that are not the business's. */
 			otherAccount: number;
-			iban: string;
+			/** Movements seen to be transfers between accounts of the business. */
+			transfers: number;
 	  }
-	| { ok: false; reason: 'several-accounts' | 'other-account' | 'empty' };
+	/** Nothing is read in before the owner says whether these are accounts of the business. */
+	| { ok: false; reason: 'unknown-account'; ibans: string[] }
+	| { ok: false; reason: 'none-business' | 'empty' };
 
-/** The accounts whose movements were read in, the first one first. */
-export const bankIbans = (db: Database.Database): string[] =>
-	db.prepare('SELECT iban FROM bank_line GROUP BY iban ORDER BY MIN(id)').pluck().all() as string[];
-
-const ownIban = (db: Database.Database) => getCompany(db).iban.replace(/ /g, '').toUpperCase();
-
-/**
- * The account in use: the business IBAN once something of it was read in, and until then
- * that of the latest movement.
- */
-export function currentIban(db: Database.Database): string | null {
-	const own = ownIban(db);
-	if (bankIbans(db).includes(own)) return own;
-	return (
-		(db.prepare('SELECT iban FROM bank_line ORDER BY id DESC LIMIT 1').pluck().get() as
-			string | undefined) ?? null
-	);
-}
+/** What the owner said of an IBAN that was not known. */
+export type AccountAnswers = ReadonlyMap<string, { business: boolean; name?: string }>;
 
 type Known = {
 	id: number;
@@ -241,23 +241,26 @@ const latest = (balances: StatementBalance[]) => byDay(balances).at(-1);
 /** Reads in the movements of one or more files, all or nothing. */
 export function importStatements(
 	db: Database.Database,
-	files: readonly ImportFile[]
+	files: readonly ImportFile[],
+	answers: AccountAnswers = new Map()
 ): ImportResult {
 	return db
 		.transaction((): ImportResult => {
-			const ibans = new Set(files.flatMap((file) => file.statement.lines.map((line) => line.iban)));
-			if (ibans.size === 0) return { ok: false, reason: 'empty' };
-			// The accounts read in before stay welcome, and the business IBAN is added to them
-			// when the owner moves to another account.
-			const kept = bankIbans(db);
-			const own = ownIban(db);
-			let accounts = [...ibans].filter((iban) => iban === own || kept.includes(iban));
-			if (kept.length === 0 && accounts.length === 0) {
-				if (ibans.size > 1) return { ok: false, reason: 'several-accounts' };
-				accounts = [...ibans];
-			}
-			if (accounts.length === 0) return { ok: false, reason: 'other-account' };
-			const iban = accounts.includes(own) ? own : accounts[0]!;
+			const ibans = [
+				...new Set(files.flatMap((file) => file.statement.lines.map((line) => line.iban)))
+			];
+			if (ibans.length === 0) return { ok: false, reason: 'empty' };
+			const own = companyIban(db);
+			const kept = new Set(listAccounts(db).map((account) => account.iban));
+			const isKnown = (iban: string) => iban === own || kept.has(iban);
+			const unknown = ibans.filter((iban) => !isKnown(iban) && !answers.has(iban));
+			if (unknown.length > 0) return { ok: false, reason: 'unknown-account', ibans: unknown };
+			const accounts = ibans.filter((iban) => isKnown(iban) || answers.get(iban)!.business);
+			if (accounts.length === 0) return { ok: false, reason: 'none-business' };
+			// That of the business details first: it is the first account of a new installation.
+			accounts.sort((a, b) => Number(b === own) - Number(a === own));
+			const newAccounts = accounts.filter((iban) => !kept.has(iban));
+			for (const iban of newAccounts) ensureAccount(db, iban, answers.get(iban)?.name);
 
 			const addImport = db.prepare(
 				`INSERT INTO bank_import (file_name, format, imported_at, opening_date, opening_amount,
@@ -269,7 +272,7 @@ export function importStatements(
 				 VALUES (@format, @iban, @date, @amount, @name, @counterIban, @description, @ref)`
 			);
 			const hold = db.prepare('INSERT INTO bank_import_line (import_id, line_id) VALUES (?, ?)');
-			let added = 0;
+			const addedIds: number[] = [];
 			let known = 0;
 			let otherAccount = 0;
 			for (const { name, statement } of files) {
@@ -297,12 +300,13 @@ export function importStatements(
 					for (const line of [...fresh].sort((a, b) => a.date.localeCompare(b.date))) {
 						const { lastInsertRowid } = addLine.run({ ...line, format: statement.format });
 						hold.run(importId, lastInsertRowid);
+						addedIds.push(Number(lastInsertRowid));
 					}
 					for (const lineId of seen) hold.run(importId, lineId);
-					added += fresh.length;
 				}
 			}
-			return { ok: true, added, known, otherAccount, iban };
+			const transfers = markTransfers(db, { lineIds: addedIds, ibans: newAccounts });
+			return { ok: true, added: addedIds.length, known, otherAccount, transfers };
 		})
 		.immediate();
 }
@@ -322,8 +326,11 @@ export type BankImport = {
 	booked: number;
 };
 
-/** Whether a movement is booked and held by no other file than `importId`. */
-const KEEPS = (importId: string) => `l.kind <> 'ignore' AND NOT EXISTS (
+/**
+ * Whether a movement is booked and held by no other file than `importId`. A transfer makes
+ * nothing elsewhere, so it can go with its file.
+ */
+const KEEPS = (importId: string) => `l.kind NOT IN ('ignore', 'transfer') AND NOT EXISTS (
 	SELECT 1 FROM bank_import_line o WHERE o.line_id = l.id AND o.import_id <> ${importId})`;
 
 export function listImports(db: Database.Database): BankImport[] {
@@ -353,60 +360,51 @@ export function removeImport(db: Database.Database, id: number): boolean {
 					 WHERE h.import_id = @id AND ${KEEPS('@id')}`
 				)
 				.get({ id });
+			const ibans = db
+				.prepare(
+					`SELECT DISTINCT l.iban FROM bank_import_line h JOIN bank_line l ON l.id = h.line_id
+					 WHERE h.import_id = ?`
+				)
+				.pluck()
+				.all(id) as string[];
 			if (booked || db.prepare('DELETE FROM bank_import WHERE id = ?').run(id).changes === 0) {
 				return false;
 			}
 			db.prepare(
 				'DELETE FROM bank_line WHERE id NOT IN (SELECT line_id FROM bank_import_line)'
 			).run();
+			// An account that only came with this file, such as one read in by mistake.
+			const pointedAt = db.prepare('SELECT 1 FROM bank_line WHERE transfer_account_id = ?');
+			for (const account of listAccounts(db)) {
+				if (!ibans.includes(account.iban) || account.name || account.opening) continue;
+				if (hasNoLines(db, account.id) && !pointedAt.get(account.id)) removeAccount(db, account.id);
+			}
 			return true;
 		})
 		.immediate();
 }
 
 // ---------------------------------------------------------------------------
-// Balances
-
-export type Balance = { date: IsoDate; amount: Cents };
-
-export function getOpening(db: Database.Database): Balance | null {
-	return (
-		(db.prepare('SELECT balance_on AS date, amount FROM bank_opening').get() as
-			Balance | undefined) ?? null
-	);
-}
-
-export function setOpening(db: Database.Database, opening: Balance | null): void {
-	if (!opening) db.prepare('DELETE FROM bank_opening').run();
-	else {
-		db.prepare(
-			`INSERT INTO bank_opening (id, balance_on, amount) VALUES (1, @date, @amount)
-			 ON CONFLICT (id) DO UPDATE SET balance_on = excluded.balance_on, amount = excluded.amount`
-		).run(opening);
-	}
-}
+// Balances according to the bank
 
 /** The balances of the files of one account. */
 const OF_ACCOUNT = `EXISTS (SELECT 1 FROM bank_import_line h JOIN bank_line l ON l.id = h.line_id
 	WHERE h.import_id = bank_import.id AND l.iban = ?)`;
 
-/**
- * How the account stood before the first movement that was read in, according to the file.
- * Of the account that was read in first: a later one took over its money.
- */
-export function suggestedOpening(db: Database.Database): Balance | null {
+/** How an account stood before the first movement that was read in, according to the file. */
+export function suggestedOpening(db: Database.Database, iban: string): Balance | null {
 	return (
 		(db
 			.prepare(
 				`SELECT opening_date AS date, opening_amount AS amount FROM bank_import
 				 WHERE opening_date IS NOT NULL AND ${OF_ACCOUNT} ORDER BY opening_date LIMIT 1`
 			)
-			.get(bankIbans(db)[0] ?? '') as Balance | undefined) ?? null
+			.get(iban) as Balance | undefined) ?? null
 	);
 }
 
-/** The latest balance the bank gave in a file of the account in use. */
-export function statementBalance(db: Database.Database): Balance | null {
+/** The latest balance the bank gave in a file of an account. */
+export function statementBalance(db: Database.Database, iban: string): Balance | null {
 	return (
 		(db
 			.prepare(
@@ -414,7 +412,7 @@ export function statementBalance(db: Database.Database): Balance | null {
 				 WHERE closing_date IS NOT NULL AND ${OF_ACCOUNT}
 				 ORDER BY closing_date DESC, id DESC LIMIT 1`
 			)
-			.get(currentIban(db) ?? '') as Balance | undefined) ?? null
+			.get(iban) as Balance | undefined) ?? null
 	);
 }
 
@@ -431,7 +429,45 @@ export type Suggestions = {
 	/** The payments entered by hand that this movement can be, alone or with others. */
 	recorded: InvoiceCandidate[];
 	costs: CostCandidate[];
+	/** The account of the business this movement went to or came from, when that shows. */
+	transfer: BankAccount | null;
 };
+
+/**
+ * The other account of the business that a movement is a transfer with: the one on the
+ * other side, or the one that shows the same amount going the other way and waits for this.
+ */
+function transferOf(
+	line: BankLine,
+	accounts: readonly BankAccount[],
+	waiting: readonly TransferSide[]
+): BankAccount | null {
+	const mine = accounts.find((account) => account.iban === line.iban);
+	const others = accounts.filter((account) => account !== mine);
+	const named = others.find((account) => account.iban === line.counterIban && account.iban !== '');
+	if (named) return named;
+	// A named other side that is not the business's is no transfer.
+	if (line.counterIban) return null;
+	const side = waiting.find(
+		(one) =>
+			one.other === mine?.id && one.amount === -line.amount && nearEnough(one.date, line.date)
+	);
+	return others.find((account) => account.id === side?.account) ?? null;
+}
+
+/** The sides of transfers whose other side is not there yet. */
+function waitingTransfers(db: Database.Database): TransferSide[] {
+	const sides = db
+		.prepare(
+			`SELECT l.id, l.booked_on AS date, l.amount, a.id AS account,
+				l.transfer_account_id AS other
+			 FROM bank_line l JOIN bank_account a ON a.iban = l.iban
+			 WHERE l.kind = 'transfer'`
+		)
+		.all() as TransferSide[];
+	const paired = pairedTransfers(sides);
+	return sides.filter((one) => !paired.has(one.id));
+}
 
 /** Everything movements can be matched with, read once. */
 export function candidates(db: Database.Database) {
@@ -470,7 +506,8 @@ export function candidates(db: Database.Database) {
 			total: cost.total,
 			date: cost.date
 		}));
-	return { standing, recorded, costs };
+	const accounts = listAccounts(db);
+	return { standing, recorded, costs, accounts, waiting: waitingTransfers(db) };
 }
 
 export function suggest(line: BankLine, from: ReturnType<typeof candidates>): Suggestions {
@@ -488,15 +525,13 @@ export function suggest(line: BankLine, from: ReturnType<typeof candidates>): Su
 		otherInvoices: possible,
 		combination: matchCombination(line, [...possible, ...recorded]),
 		recorded: recorded.filter((payment) => Math.abs(payment.amount) <= Math.abs(line.amount)),
-		costs: matchCosts(line, from.costs)
+		costs: matchCosts(line, from.costs),
+		transfer: transferOf(line, from.accounts, from.waiting)
 	};
 }
 
 // ---------------------------------------------------------------------------
 // Saying what a movement is, and taking that back
-
-/** An invoice that would get more than is open on it. */
-export type Over = { number: string; open: Cents; amount: Cents };
 
 export type DecideResult =
 	| { ok: true }
@@ -522,21 +557,25 @@ export type Choice =
 	| { kind: 'split'; parts: Part[]; over?: string }
 	/** A cost that was entered before. */
 	| { kind: 'cost'; costId: number }
+	/** Money to or from another account of the business. */
+	| { kind: 'transfer'; accountId: number }
 	| { kind: 'vat' | 'private' | 'ignore' };
 
 const settle = (
 	db: Database.Database,
 	lineId: number,
 	kind: BankKind,
-	links: { costId?: number; made?: boolean } = {}
+	links: { costId?: number; transferAccountId?: number; made?: boolean } = {}
 ) => {
 	db.prepare(
-		`UPDATE bank_line SET kind = @kind, cost_id = @costId, made = @made, decided_at = @now
+		`UPDATE bank_line SET kind = @kind, cost_id = @costId,
+			transfer_account_id = @transferAccountId, made = @made, decided_at = @now
 		 WHERE id = @lineId`
 	).run({
 		lineId,
 		kind,
 		costId: links.costId ?? null,
+		transferAccountId: links.transferAccountId ?? null,
 		made: links.made ? 1 : 0,
 		now: new Date().toISOString()
 	});
@@ -585,7 +624,14 @@ function book(
 			const open = openAmount(standingOf(invoice));
 			// Money back is never more than is owed: addPayment refuses that.
 			if (amount > 0 && amount > open) {
-				over.push({ invoiceId: part.invoiceId, number: invoice.number!, open, amount });
+				const owed = owedBack(standingOf(invoice));
+				over.push({
+					invoiceId: part.invoiceId,
+					number: invoice.number!,
+					open,
+					amount,
+					...(owed > 0 && { owed })
+				});
 			}
 		}
 		if (!Number.isSafeInteger(amount) || Math.sign(amount) !== Math.sign(line.amount)) return no;
@@ -602,7 +648,7 @@ function book(
 		return {
 			ok: false,
 			reason: 'more-than-open',
-			over: over.map(({ number, open, amount }) => ({ number, open, amount })),
+			over: over.map(({ invoiceId: _, ...one }) => one),
 			confirm
 		};
 	}
@@ -639,6 +685,12 @@ export function decide(db: Database.Database, lineId: number, choice: Choice): D
 				const tied = db.prepare('SELECT 1 FROM bank_line WHERE cost_id = ?').get(choice.costId);
 				if (!cost || tied || cost.paidWith !== 'business' || cost.total !== -line.amount) return no;
 				settle(db, lineId, 'cost', { costId: cost.id });
+				break;
+			}
+			case 'transfer': {
+				const account = listAccounts(db).find((one) => one.id === choice.accountId);
+				if (!account || account.iban === line.iban) return no;
+				settle(db, lineId, 'transfer', { transferAccountId: account.id });
 				break;
 			}
 			default:
@@ -685,7 +737,8 @@ export function undo(db: Database.Database, lineId: number, seen: string): boole
 			const line = getBankLine(db, lineId);
 			if (!line || line.kind === null || line.decidedAt !== seen) return false;
 			db.prepare(
-				`UPDATE bank_line SET kind = NULL, cost_id = NULL, made = 0, decided_at = NULL
+				`UPDATE bank_line SET kind = NULL, cost_id = NULL, transfer_account_id = NULL, made = 0,
+					decided_at = NULL
 				 WHERE id = ?`
 			).run(lineId);
 			// Untied first, so that removing a payment says nothing about the line any more.

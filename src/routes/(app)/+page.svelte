@@ -4,6 +4,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import PeriodBadge from '#lib/components/PeriodBadge.svelte';
 	import YearChart from '#lib/components/YearChart.svelte';
+	import { settingsFor } from '#lib/company.ts';
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
@@ -41,10 +42,10 @@
 	</div>
 </div>
 
-{#if !data.companyComplete}
+{#if data.companyMissing.length > 0}
 	<Notice kind="warn">
 		<p>{o.companyIncomplete}</p>
-		<p><a href="/settings/company">{o.completeCompany}</a></p>
+		<p><a href={settingsFor(data.companyMissing)}>{o.completeCompany}</a></p>
 	</Notice>
 {/if}
 
@@ -67,6 +68,23 @@
 			<span class="muted">{amountLabel(data.vat.total, data.vat.state === 'running')}</span>
 			<span class="figures">{euros(data.vat.total)}</span>
 		</span>
+	</a>
+{/if}
+
+{#if data.drafts > 0}
+	<a class="card vat" href="/costs?show=draft">
+		<span class="period">{t.costs.draftsWaiting(data.drafts)}</span>
+		<span class="sum muted">{t.costs.draftFinish}</span>
+	</a>
+{/if}
+
+{#if data.toPay.owed !== 0}
+	<a class="card vat" href="/costs?show=open">
+		<span class="period">{t.costs.toPay}</span>
+		{#if data.toPay.late > 0}
+			<span class="late">{t.costs.owedLate(formatMoney(data.toPay.late, t.locale))}</span>
+		{/if}
+		<span class="sum"><span class="figures">{formatMoney(data.toPay.owed, t.locale)}</span></span>
 	</a>
 {/if}
 
