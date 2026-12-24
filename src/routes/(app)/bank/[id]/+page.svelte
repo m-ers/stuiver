@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Undo2 } from '@lucide/svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import OverQuestion from '#lib/components/OverQuestion.svelte';
 	import Question from '#lib/components/Question.svelte';
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
@@ -22,7 +23,12 @@
 		) ?? []
 	);
 
+	/** The rows that can be divided over: invoices and payments entered by hand. */
+	const divisible = $derived(found ? found.otherInvoices.length + found.recorded.length : 0);
+	const listed = (items: string[]) => new Intl.ListFormat(t.locale).format([...new Set(items)]);
+	let question = $derived(form?.question ?? null);
 	let asking = $state(false);
+	const made = $derived(line.payments.filter((payment) => payment.made).length);
 	/** Whether undoing removes something: then the question comes first. */
 	const removes = $derived(line.made);
 </script>
@@ -46,6 +52,9 @@
 	{#if line.description}
 		<p><span class="muted">{t.bank.description}</span><br />{line.description}</p>
 	{/if}
+	{#if data.severalAccounts}
+		<p><span class="muted">{t.bank.account}</span><br />{line.iban}</p>
+	{/if}
 	{#if line.counterIban}
 		<p><span class="muted">{t.bank.counterIban}</span><br />{line.counterIban}</p>
 	{/if}
@@ -53,14 +62,21 @@
 
 {#if line.kind}
 	<div class="card done">
-		<p class="what">
+		<div class="what">
 			{#if line.kind === 'payment'}
-				<a href="/invoices/{line.invoice!.id}">
-					{(incoming ? t.bank.booked.payment : t.bank.booked.refund)(
-						line.invoice!.number,
-						line.invoice!.clientName
-					)}
-				</a>
+				{#each line.payments as payment (payment.paymentId)}
+					<span class="part">
+						<a href="/invoices/{payment.invoiceId}">
+							{(incoming ? t.bank.booked.payment : t.bank.booked.refund)(
+								payment.number,
+								payment.clientName
+							)}
+						</a>
+						{#if line.payments.length > 1}
+							<span class="figures">{money(Math.abs(payment.amount))}</span>
+						{/if}
+					</span>
+				{/each}
 			{:else if line.kind === 'cost'}
 				<a href="/costs/{line.cost!.id}">{t.bank.booked.cost(line.cost!.supplier)}</a>
 			{:else if line.kind === 'vat'}
@@ -70,7 +86,7 @@
 			{:else}
 				{t.bank.booked.ignore}
 			{/if}
-		</p>
+		</div>
 		{#if removes}
 			<button
 				type="button"
@@ -94,7 +110,12 @@
 	{#if asking}
 		<Question tone="serious" title={t.bank.undo} onclose={() => (asking = false)}>
 			<p>{t.bank.undoQuestion}</p>
-			<p>{line.kind === 'cost' ? t.bank.undoRemovesCost : t.bank.undoRemovesPayment}</p>
+			{#if line.kind === 'cost'}
+				<p>{t.bank.undoRemovesCost}</p>
+			{:else}
+				<p>{made > 1 ? t.bank.undoRemovesPayments : t.bank.undoRemovesPayment}</p>
+				{#if made < line.payments.length}<p>{t.bank.undoKeepsEarlier}</p>{/if}
+			{/if}
 			{#if line.cost?.hasReceipt}<p>{t.costs.deleteWithReceipt}</p>{/if}
 			<form class="answers" method="POST" action="?/undo">
 				<input type="hidden" name="seen" value={line.decidedAt} />
@@ -107,7 +128,34 @@
 	{/if}
 {:else if found}
 	<h2>{t.bank.whatIsIt}</h2>
-	<form class="choices" method="POST" action="?/decide">
+	{#if data.ownTransfer}<p class="hint">{t.bank.ownTransfer}</p>{/if}
+	<form class="choices" id="decide" method="POST" action="?/decide">
+		{#if found.combination}
+			<section class="card">
+				<h3>{incoming ? t.bank.severalInvoices : t.bank.severalRefunds}</h3>
+				<ul class="sums">
+					{#each found.combination as one (`${one.invoiceId}-${one.paymentId}`)}
+						<li>
+							<div>
+								<p class="strong">{one.number} · {one.clientName}</p>
+								{#if one.paymentId}
+									<p class="muted small">{t.bank.recordedPayment(day(one.date))}</p>
+								{/if}
+							</div>
+							<span class="figures">{money(Math.abs(one.amount))}</span>
+						</li>
+					{/each}
+				</ul>
+				<p class="muted small">{t.bank.together(money(Math.abs(line.amount)))}</p>
+				<div class="row">
+					<button class="button" name="choice" value={data.combinationValue}>
+						{t.bank.bookParts}
+					</button>
+					<a class="button quiet" href="/bank/{line.id}/split">{t.bank.splitDifferently}</a>
+				</div>
+			</section>
+		{/if}
+
 		{#if found.invoices.length > 0}
 			<section class="card">
 				<h3>{incoming ? t.bank.invoicePayment : t.bank.clientRefund}</h3>
@@ -173,6 +221,12 @@
 			</section>
 		{/if}
 
+		{#if !found.combination && divisible > 1}
+			<div class="buttons">
+				<a class="button quiet" href="/bank/{line.id}/split">{t.bank.split}</a>
+			</div>
+		{/if}
+
 		<div class="buttons">
 			<a class="button quiet" href="/bank/{line.id}/cost">
 				{incoming ? t.bank.supplierRefund : t.bank.newCost}
@@ -206,6 +260,23 @@
 			</div>
 		{/if}
 	</form>
+	{#if question}
+		<OverQuestion over={question.over} onclose={() => (question = null)}>
+			<input type="hidden" name="over" value={question.confirm} form="decide" />
+			{#if question.invoice}
+				<input type="hidden" name="invoice" value={question.invoice} form="decide" />
+			{/if}
+			{#if divisible > 1}
+				<a class="button quiet instead" href="/bank/{line.id}/split">{t.bank.splitDifferently}</a>
+			{/if}
+			<button type="button" class="button quiet" onclick={() => (question = null)}>
+				{t.cancel}
+			</button>
+			<button class="button caution" form="decide" name="choice" value={question.choice}>
+				{t.bank.bookAnyway}
+			</button>
+		</OverQuestion>
+	{/if}
 {/if}
 
 <style>
@@ -239,7 +310,23 @@
 		gap: 12px;
 	}
 	.what {
+		display: grid;
+		gap: 4px;
+		min-width: 0;
 		font-weight: 600;
+	}
+	.part {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 12px;
+	}
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+	.hint {
+		max-width: 44rem;
 	}
 	.choices {
 		display: grid;
@@ -268,6 +355,13 @@
 		justify-content: space-between;
 		gap: 8px 16px;
 		padding: 10px 0;
+	}
+	/* The amount stays beside the invoice, also on a phone. */
+	.sums li {
+		flex-wrap: nowrap;
+	}
+	.sums li > div {
+		flex-basis: 0;
 	}
 	li + li {
 		border-top: 1px solid var(--rule);

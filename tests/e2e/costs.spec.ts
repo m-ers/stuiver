@@ -57,6 +57,15 @@ async function fill(
 	}
 }
 
+/** A day as it is typed, "23-12-2026", `days` from today in the Netherlands. */
+const day = (days = 0) =>
+	new Intl.DateTimeFormat('nl-NL', {
+		timeZone: 'Europe/Amsterdam',
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric'
+	}).format(Date.now() + days * 86_400_000);
+
 test('a new installation: account', async ({ page }) => {
 	await page.goto('/');
 	await page.getByLabel('Naam', { exact: true }).fill('Sam');
@@ -279,6 +288,7 @@ test('in the small-business scheme VAT from abroad is still owed, also after a c
 	// Back to normal VAT: changing the old cost does not start deducting.
 	await page.goto('/settings/company');
 	await page.getByRole('radio', { name: /^Btw/ }).check();
+	await page.getByLabel('Geldt vanaf').fill(day());
 	await page.getByLabel(/Btw-id/).fill('NL000099998B57');
 	await page.getByRole('button', { name: 'Opslaan' }).click();
 	await expect(page.getByText(/opgeslagen/)).toBeVisible();
@@ -289,4 +299,10 @@ test('in the small-business scheme VAT from abroad is still owed, also after a c
 	await page.goto('/costs');
 	await row(page, 'Figma').click();
 	await expect(page.getByText('Btw, zelf aangeven')).toBeVisible();
+
+	// The receipt decides by its date: VAT is asked from today on, not on one of yesterday.
+	await page.goto('/costs/new');
+	await expect(page.getByLabel('Bedrag inclusief btw')).toBeVisible();
+	await page.getByLabel('Datum').fill(day(-1));
+	await expect(page.getByLabel('Bedrag', { exact: true })).toBeVisible();
 });

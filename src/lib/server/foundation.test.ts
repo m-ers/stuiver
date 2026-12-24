@@ -10,6 +10,7 @@ import { getCompany, saveCompany } from './company.ts';
 import { openDatabase } from './db.ts';
 import { createLoginThrottle, waitMessage } from './login-throttle.ts';
 import { migrate, parseMigrationFilename } from './migrate.ts';
+import { migrations } from './migrations/index.ts';
 import { hashPassword, passwordProblem, verifyPassword } from './password.ts';
 import { getName, saveName } from './profile.ts';
 import {
@@ -37,6 +38,7 @@ describe('migrations', () => {
 			'bank_import_line',
 			'bank_line',
 			'bank_opening',
+			'bank_payment',
 			'client',
 			'company',
 			'cost',
@@ -52,7 +54,8 @@ describe('migrations', () => {
 			'session',
 			// SQLite keeps the last id of the payments here.
 			'sqlite_sequence',
-			'vat_return'
+			'vat_return',
+			'vat_scheme'
 		]);
 	});
 
@@ -358,6 +361,35 @@ describe('copy for the backup', () => {
 		expect(copy.prepare('SELECT name FROM profile').pluck().get()).toBe('Robin');
 		copy.close();
 		db.close();
+	});
+});
+
+describe('copy from before an upgrade', () => {
+	it('keeps the database as it was, and never writes over that', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'stuiver-upgrade-'));
+		const file = join(dir, 'stuiver.db');
+		const old = new Database(file);
+		migrate(
+			old,
+			migrations.filter((migration) => migration.version <= 3)
+		);
+		old.close();
+
+		openDatabase(file).close();
+		const path = join(dir, 'backup', 'stuiver-before-upgrade-3.db');
+		const copy = new Database(path, { readonly: true });
+		expect(copy.prepare('SELECT MAX(version) FROM schema_migrations').pluck().get()).toBe(3);
+		copy.close();
+
+		// Up to date now: opening again copies nothing more.
+		openDatabase(file).close();
+		expect(readdirSync(join(dir, 'backup'))).toEqual(['stuiver-before-upgrade-3.db']);
+	});
+
+	it('is not made for a new installation', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'stuiver-new-'));
+		openDatabase(join(dir, 'stuiver.db')).close();
+		expect(readdirSync(dir)).not.toContain('backup');
 	});
 });
 

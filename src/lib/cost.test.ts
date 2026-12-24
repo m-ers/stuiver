@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	baseOf,
 	copyCostForm,
+	hasDouble,
+	type Cost,
 	burdenOf,
 	readCostForm,
 	receiptTypeOf,
@@ -34,7 +36,7 @@ const form = (fields: Record<string, string>) => {
 const read = (
 	fields: Record<string, string> = {},
 	scheme: 'standard' | 'kor' | 'exempt' = 'standard'
-) => readCostForm(form(fields), scheme, nl, today);
+) => readCostForm(form(fields), () => scheme, nl, today);
 
 describe('the VAT on a cost', () => {
 	const of = (vat: CostDetails['vat'], total: number, extra = {}) =>
@@ -327,7 +329,7 @@ describe('the question about depreciation', () => {
 			...fields
 		};
 		for (const [name, value] of Object.entries(all)) form.set(name, value);
-		return readCostForm(form, scheme, nl, '2026-12-23');
+		return readCostForm(form, () => scheme, nl, '2026-12-23');
 	};
 
 	it('is kept from € 450 without the VAT that is deducted', () => {
@@ -398,5 +400,16 @@ describe('copying a cost', () => {
 			vatAmount: ''
 		});
 		expect(copyCostForm({ ...cost, vat: 'eu' }, 'kor', 'nl-NL', '2026-12-23').vat).toBe('eu');
+	});
+});
+
+describe('a cost that may be entered twice', () => {
+	const cost = (id: number, fields: Partial<Cost> = {}) =>
+		({ id, supplier: 'Bruna', date: '2026-03-02', total: 1210, ...fields }) as Cost;
+
+	it('has the same supplier, date and amount as another', () => {
+		expect(hasDouble(cost(1), [cost(1), cost(2, { supplier: ' bruna' })])).toBe(true);
+		expect(hasDouble(cost(1), [cost(1), cost(2, { total: 1211 })])).toBe(false);
+		expect(hasDouble(cost(1), [cost(1), cost(2, { date: '2026-03-03' })])).toBe(false);
 	});
 });

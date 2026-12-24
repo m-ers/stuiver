@@ -1,10 +1,13 @@
 import type Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bytes, camt, OWN, type Entry } from '../bank/samples.ts';
+import { openAmount } from '../invoice.ts';
 import { readStatement } from '../bank/read.ts';
 import { vatOf, type CostDetails } from '../cost.ts';
 import {
+	bankIbans,
 	candidates,
+	currentIban,
 	decide,
 	decideNewCost,
 	getBankLine,
@@ -13,6 +16,7 @@ import {
 	listImports,
 	removeImport,
 	setOpening,
+	statementBalance,
 	suggest,
 	suggestedOpening,
 	undo
@@ -21,7 +25,7 @@ import { createClient } from './clients.ts';
 import { saveCompany } from './company.ts';
 import { createCost, deleteCost, getCost, listCosts, updateCost } from './costs.ts';
 import { openDatabase } from './db.ts';
-import { createDraft, deleteInvoice, getInvoice, issueInvoice } from './invoices.ts';
+import { createDraft, deleteInvoice, getInvoice, issueInvoice, standingOf } from './invoices.ts';
 import { readBalances, readBookings } from './ledger.ts';
 import { addPayment, removePayment } from './payments.ts';
 
@@ -256,8 +260,8 @@ describe('saying what a movement is', () => {
 		const id = issued();
 		load(income);
 		decide(db, only().id, { kind: 'invoice', invoiceId: id });
-		removePayment(db, id, only().paymentId!);
-		expect(only()).toMatchObject({ kind: null, paymentId: null, decidedAt: null });
+		removePayment(db, id, only().payments[0]!.paymentId);
+		expect(only()).toMatchObject({ kind: null, payments: [], decidedAt: null });
 		decide(db, only().id, { kind: 'invoice', invoiceId: id });
 		expect(deleteInvoice(db, id)).toEqual({ ok: true });
 		expect(only().kind).toBeNull();
@@ -349,5 +353,189 @@ describe('the opening balance', () => {
 		expect(balanceOf('bank')).toBe(98_790);
 		setOpening(db, null);
 		expect(balanceOf('opening')).toBe(0);
+	});
+});
+
+/** Two invoices of € 1.210,00 of one client. */
+function twoIssued(): [number, number] {
+	const first = issued();
+	const { clientId } = getInvoice(db, first)!;
+	const second = createDraft(db, {
+		clientId,
+		invoiceDate: '2026-03-25',
+		deliveryDate: '2026-03-25',
+		reference: '',
+		note: '',
+		lines: [{ description: 'Meer werk', quantity: 100, unitPrice: 100_000, vat: 'high' }]
+	});
+	issueInvoice(db, second);
+	const third = createDraft(db, {
+		clientId,
+		invoiceDate: '2026-03-26',
+		deliveryDate: '2026-03-26',
+		reference: '',
+		note: '',
+		lines: [{ description: 'Nog werk', quantity: 100, unitPrice: 100_000, vat: 'high' }]
+	});
+	issueInvoice(db, third);
+	return [second, third];
+}
+
+const transfer: Entry = { amount: '2420.00', way: 'CRDT', name: 'Bakkerij Jansen' };
+const open = (id: number) => openAmount(standingOf(getInvoice(db, id)!));
+const paid = (id: number) => getInvoice(db, id)!.payments.map((payment) => payment.amount);
+
+describe('one transfer for several invoices', () => {
+	const both = (a: number, b: number) => ({
+		kind: 'split' as const,
+		parts: [
+			{ invoiceId: a, amount: 121_000 },
+			{ invoiceId: b, amount: 121_000 }
+		]
+	});
+
+	it('suggests the invoices that add up, books them and takes all of it back', () => {
+		const [a, b] = twoIssued();
+		load(transfer);
+		const { combination } = suggest(only(), candidates(db));
+		expect(combination!.map((one) => [one.invoiceId, one.amount])).toEqual([
+			[a, 121_000],
+			[b, 121_000]
+		]);
+		expect(decide(db, only().id, both(a, b))).toEqual({ ok: true });
+		expect([paid(a), paid(b)]).toEqual([[121_000], [121_000]]);
+		expect(only().payments).toMatchObject([{ made: true }, { made: true }]);
+		expect(balanceOf('bank')).toBe(242_000);
+		expect(back()).toBe(true);
+		expect([paid(a), paid(b)]).toEqual([[], []]);
+		expect(only()).toMatchObject({ kind: null, payments: [] });
+		expect(balanceOf('bank')).toBe(0);
+	});
+
+	it('prefers the invoices the description names', () => {
+		const [, b] = twoIssued();
+		load({ ...transfer, amount: '1331.00', name: 'Holding', text: '2026-0001 en 2026-0003' });
+		const { combination } = suggest(only(), candidates(db));
+		expect(combination!.map((one) => one.number)).toEqual(['2026-0001', '2026-0003']);
+		expect(combination![1]!.invoiceId).toBe(b);
+	});
+
+	it('books no more than is open without a yes to exactly that', () => {
+		const [a] = twoIssued();
+		load(transfer);
+		const choice = { kind: 'invoice' as const, invoiceId: a };
+		const asked = decide(db, only().id, choice);
+		expect(asked).toEqual({
+			ok: false,
+			reason: 'more-than-open',
+			over: [{ number: '2026-0002', open: 121_000, amount: 242_000 }],
+			confirm: `${a}:121000`
+		});
+		expect(paid(a)).toEqual([]);
+		expect(only().kind).toBeNull();
+		// Something was paid meanwhile: the earlier yes no longer counts.
+		addPayment(db, a, { paidOn: '2026-04-01', amount: 1000 });
+		expect(decide(db, only().id, { ...choice, over: `${a}:121000` })).toMatchObject({
+			confirm: `${a}:122000`
+		});
+		expect(decide(db, only().id, { ...choice, over: `${a}:122000` })).toEqual({ ok: true });
+		expect(paid(a)).toEqual([1000, 242_000]);
+	});
+
+	it('refuses parts that do not add up, and books nothing when one part cannot be', () => {
+		const [a, b] = twoIssued();
+		load(transfer);
+		expect(
+			decide(db, only().id, { kind: 'split', parts: [{ invoiceId: a, amount: 121_000 }] })
+		).toEqual({ ok: false, reason: 'does-not-add-up' });
+		expect(decide(db, only().id, both(a, a))).toMatchObject({ reason: 'not-possible' });
+		expect(decide(db, only().id, both(a, 999))).toMatchObject({ reason: 'not-possible' });
+		expect([paid(a), paid(b)]).toEqual([[], []]);
+	});
+
+	it('books nothing when paying back more than is owed to one of them', () => {
+		const [a, b] = twoIssued();
+		addPayment(db, a, { paidOn: '2026-04-01', amount: 171_000 });
+		load({ ...spent, amount: '600.00' });
+		const parts = [
+			{ invoiceId: a, amount: -50_000 },
+			{ invoiceId: b, amount: -10_000 }
+		];
+		expect(decide(db, only().id, { kind: 'split', parts })).toMatchObject({
+			reason: 'more-than-owed'
+		});
+		expect(paid(a)).toEqual([171_000]);
+		expect(only().kind).toBeNull();
+	});
+
+	it('ties payments entered by hand together with a new one, and keeps them when undone', () => {
+		const [a, b] = twoIssued();
+		addPayment(db, a, { paidOn: '2026-04-01', amount: 121_000 });
+		load(transfer);
+		const found = suggest(only(), candidates(db));
+		const byHand = found.combination!.find((one) => one.paymentId !== null)!;
+		expect(byHand.invoiceId).toBe(a);
+		expect(found.combination!.map((one) => one.invoiceId).sort()).toEqual([a, b].sort());
+		const parts = [{ paymentId: byHand.paymentId! }, { invoiceId: b, amount: 121_000 }];
+		expect(decide(db, only().id, { kind: 'split', parts })).toEqual({ ok: true });
+		expect(balanceOf('bank')).toBe(242_000);
+		back();
+		expect([paid(a), paid(b)]).toEqual([[121_000], []]);
+	});
+
+	it('opens the line again when one payment or invoice goes, with the books still right', () => {
+		const [a, b] = twoIssued();
+		load(transfer);
+		decide(db, only().id, both(a, b));
+		removePayment(db, a, only().payments[0]!.paymentId);
+		expect(only()).toMatchObject({ kind: null, payments: [], decidedAt: null });
+		// The other payment stays on its invoice, and counts once.
+		expect(paid(b)).toEqual([121_000]);
+		expect(balanceOf('bank')).toBe(121_000);
+		// It can be tied again, next to a new one.
+		const kept = getInvoice(db, b)!.payments[0]!.id;
+		const parts = [{ paymentId: kept }, { invoiceId: a, amount: 121_000 }];
+		expect(decide(db, only().id, { kind: 'split', parts })).toEqual({ ok: true });
+		expect(balanceOf('bank')).toBe(242_000);
+		expect(deleteInvoice(db, a)).toEqual({ ok: true });
+		expect(only().kind).toBeNull();
+		expect(balanceOf('bank')).toBe(121_000);
+		expect(open(b)).toBe(0);
+	});
+});
+
+describe('moving to another account', () => {
+	const next = 'NL02RABO0123456789';
+	const salary: Entry = { amount: '10.00', way: 'CRDT', ref: 'N1' };
+
+	it('takes the new account once it is the business IBAN, and keeps reading the old one', () => {
+		saveCompany(db, { ...company, iban: OWN });
+		load(coffee);
+		expect(importStatements(db, [read([salary], next)])).toEqual({
+			ok: false,
+			reason: 'other-account'
+		});
+		saveCompany(db, { ...company, iban: 'nl02 rabo 0123 4567 89' });
+		expect(currentIban(db)).toBe(OWN);
+		expect(importStatements(db, [read([salary], next)])).toMatchObject({ added: 1, iban: next });
+		expect(bankIbans(db)).toEqual([OWN, next]);
+		expect(currentIban(db)).toBe(next);
+		// The last movements of the old account can still be read in, also in one go.
+		const last = { ...coffee, ref: 'R9' };
+		expect(importStatements(db, [read([coffee, last]), read([salary], next)])).toMatchObject({
+			added: 1,
+			known: 2,
+			otherAccount: 0
+		});
+		expect(listImports(db).map((file) => file.iban)).toContain(next);
+		// The balance of the bank is that of the account in use.
+		expect(statementBalance(db)).not.toBeNull();
+	});
+
+	it('keeps equal movements of two accounts apart', () => {
+		saveCompany(db, { ...company, iban: OWN });
+		load(coffee);
+		saveCompany(db, { ...company, iban: next });
+		expect(importStatements(db, [read([coffee], next)])).toMatchObject({ added: 1, known: 0 });
 	});
 });

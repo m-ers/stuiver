@@ -22,7 +22,11 @@
 	function said(line: Line) {
 		const b = t.bank.booked;
 		if (line.kind === 'payment') {
-			const { number, clientName } = line.invoice!;
+			if (line.payments.length > 1) {
+				const numbers = listed(line.payments.map((payment) => payment.number));
+				return line.amount > 0 ? b.payments(numbers) : b.refunds(numbers);
+			}
+			const { number, clientName } = line.payments[0]!;
 			return line.amount > 0 ? b.payment(number, clientName) : b.refund(number, clientName);
 		}
 		if (line.kind === 'cost') return b.cost(line.cost!.supplier);
@@ -30,10 +34,13 @@
 		if (line.kind === 'private') return line.amount > 0 ? t.bank.deposit : t.bank.withdrawal;
 		return b.ignore;
 	}
+	const listed = (items: string[]) => new Intl.ListFormat(t.locale).format([...new Set(items)]);
 	const hinted = (hint: NonNullable<Line['hint']>) =>
-		'invoice' in hint
-			? t.bank.suggestion.invoice(hint.invoice!)
-			: t.bank.suggestion.cost(hint.cost);
+		'invoices' in hint
+			? t.bank.suggestion.invoices(listed(hint.invoices!))
+			: 'invoice' in hint
+				? t.bank.suggestion.invoice(hint.invoice!)
+				: t.bank.suggestion.cost(hint.cost);
 </script>
 
 <svelte:head>
@@ -43,7 +50,12 @@
 <h1>{t.bank.title}</h1>
 
 {#if form?.error}
-	<Notice kind="serious"><p>{form.error}</p></Notice>
+	<Notice kind="serious">
+		<p>
+			{form.error}
+			{#if form.changeIban}<a href="/settings/company">{t.bank.changeIban}</a>{/if}
+		</p>
+	</Notice>
 {:else if data.done === 'imported'}
 	<Notice kind="good">
 		<p>
@@ -180,6 +192,7 @@
 					<div>
 						<p class="file">{file.fileName}</p>
 						<p class="muted small">
+							{#if data.severalAccounts}{file.iban} ·{/if}
 							{t.bank.fileLine(file.lines, day(file.from), day(file.to))} ·
 							{formatDate(todayInTheNetherlands(new Date(file.importedAt)), t.locale)}
 						</p>

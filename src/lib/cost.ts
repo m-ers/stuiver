@@ -254,12 +254,12 @@ const among = <T extends string>(values: readonly T[], value: string): T | null 
 	values.includes(value as T) ? (value as T) : null;
 
 /**
- * Reads the form of a cost and checks it. `scheme` is how the business stands towards VAT
- * now: it decides whether the VAT is asked and deducted.
+ * Reads the form of a cost and checks it. `schemeAt` says how the business stands towards VAT
+ * on the date of the cost: that decides whether the VAT is asked and deducted.
  */
 export function readCostForm(
 	form: FormData,
-	scheme: VatScheme,
+	schemeAt: (date: IsoDate) => VatScheme,
 	t: Texts,
 	today: IsoDate = todayInTheNetherlands()
 ): { values: CostFormValues; errors: CostFormErrors; cost?: CostDetails } {
@@ -267,8 +267,10 @@ export function readCostForm(
 		const raw = form.get(name);
 		return typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
 	};
+	const date = parseDateInput(text('date'), today) ?? text('date');
+	const scheme = schemeAt(isIsoDate(date) ? date : today);
 	const values: CostFormValues = {
-		date: parseDateInput(text('date'), today) ?? text('date'),
+		date,
 		supplier: text('supplier'),
 		description: text('description'),
 		category: text('category'),
@@ -390,4 +392,16 @@ export function receiptTypeOf(bytes: Uint8Array): ReceiptType | null {
 	if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
 	if (ascii(0, '%PDF-')) return 'application/pdf';
 	return null;
+}
+
+/** Whether another cost has the same supplier, date and amount: perhaps entered twice. */
+export function hasDouble(cost: Cost, all: readonly Cost[]): boolean {
+	const supplier = (one: Cost) => one.supplier.trim().toLowerCase();
+	return all.some(
+		(one) =>
+			one.id !== cost.id &&
+			one.date === cost.date &&
+			one.total === cost.total &&
+			supplier(one) === supplier(cost)
+	);
 }

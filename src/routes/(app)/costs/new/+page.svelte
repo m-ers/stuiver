@@ -26,7 +26,7 @@
 <CostForm
 	{values}
 	{errors}
-	scheme={data.scheme}
+	schemes={data.schemes}
 	suppliers={data.suppliers}
 	today={data.today}
 	back={data.back}

@@ -23,6 +23,7 @@
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney, parseMoney } from '#lib/money.ts';
 	import { showOutcome } from '#lib/show-outcome.ts';
+	import { costScheme, type SchemeChange } from '#lib/vat-scheme.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
 	import DateField from './DateField.svelte';
@@ -32,8 +33,13 @@
 	type Props = {
 		values: CostFormValues;
 		errors: CostFormErrors;
-		/** Whether the business deducts VAT: only then the VAT on a cost is asked. */
-		scheme: VatScheme;
+		/**
+		 * Since when each VAT scheme applies. Whether the business deducts VAT on the date of
+		 * the cost decides whether the VAT on it is asked.
+		 */
+		schemes: SchemeChange[];
+		/** The date of the saved cost and the scheme it is changed under. */
+		saved?: { date: IsoDate; scheme: VatScheme };
 		/** Names that were used before, to pick from while typing. */
 		suppliers: string[];
 		today: IsoDate;
@@ -47,7 +53,8 @@
 	let {
 		values,
 		errors,
-		scheme,
+		schemes,
+		saved,
 		suppliers,
 		today,
 		receipt = null,
@@ -61,6 +68,7 @@
 	// What is in the fields the calculation under the amount depends on. They follow what
 	// is typed, and what the server sends back after saving with a mistake.
 	let date = $derived(values.date);
+	const scheme = $derived(costScheme(schemes, isIsoDate(date) ? date : today, saved));
 	let total = $derived(values.total);
 	// Without deduction only owed VAT is a choice; a rate counts as "not reversed".
 	let vat = $derived(

@@ -98,6 +98,7 @@ export const nl = {
 		noName: 'Onbekend',
 		suggestion: {
 			invoice: (number: string) => `Past bij factuur ${number}`,
+			invoices: (numbers: string) => `Past bij facturen ${numbers}`,
 			cost: (supplier: string) => `Past bij kosten van ${supplier}`
 		},
 		imported: (added: number) =>
@@ -121,10 +122,35 @@ export const nl = {
 			broken: 'Dit bestand is beschadigd of onvolledig. Download het opnieuw.',
 			'several-accounts':
 				'Er staan meerdere rekeningen in dit bestand. Vul uw IBAN in bij de bedrijfsgegevens of download alleen de zakelijke rekening.',
-			'other-account': 'Dit is een andere rekening dan u eerder hebt ingelezen.',
+			'other-account':
+				'Dit is een andere rekening dan u eerder hebt ingelezen. Bent u van rekening gewisseld? Vul dan eerst uw nieuwe IBAN in bij de bedrijfsgegevens.',
 			empty: 'Er staan geen geboekte regels in dit bestand.'
 		},
 		inFile: (file: string, message: string) => `${file}: ${message}`,
+		changeIban: 'IBAN wijzigen',
+		account: 'Uw rekening',
+		ownTransfer: 'Is dit een overboeking tussen uw eigen rekeningen? Kies dan Negeren.',
+
+		severalInvoices: 'Betaling van meerdere facturen',
+		severalRefunds: 'Terugbetaling bij meerdere facturen',
+		together: (amount: string) => `Samen ${amount}.`,
+		bookParts: 'Zo vastleggen',
+		splitDifferently: 'Anders verdelen',
+		split: 'Over meerdere facturen verdelen',
+		splitTitle: 'Verdelen over facturen',
+		splitExplained: 'Vink de facturen aan en controleer de bedragen.',
+		partAmount: 'Bedrag',
+		partAmountLabel: (number: string) => `Bedrag voor factuur ${number}`,
+		left: (amount: string) => `Nog te verdelen: ${amount}`,
+		tooMuch: (amount: string) => `Te veel verdeeld: ${amount}`,
+		book: 'Vastleggen',
+		partsMissing: 'Vink een factuur aan en vul bij elke aangevinkte factuur een bedrag in.',
+		doesNotAddUp: (amount: string) => `De bedragen moeten samen ${amount} zijn, zoals op de bank.`,
+		moreThanOpenTitle: 'Meer dan er open staat',
+		moreThanOpen: (number: string, open: string, amount: string) =>
+			`Op factuur ${number} staat ${open} open. U wilt ${amount} vastleggen.`,
+		moreThanOpenAfter: (amount: string) => `Dan moet u ${amount} terugbetalen aan uw klant.`,
+		bookAnyway: 'Toch vastleggen',
 
 		balanceStuiver: 'Saldo volgens Stuiver',
 		balanceBank: (date: string) => `Saldo volgens de bank op ${date}`,
@@ -181,11 +207,15 @@ export const nl = {
 		undo: 'Ongedaan maken',
 		undoQuestion: 'Weet u zeker dat u dit ongedaan wilt maken?',
 		undoRemovesPayment: 'De betaling bij de factuur wordt ook verwijderd.',
+		undoRemovesPayments: 'De betalingen bij de facturen worden ook verwijderd.',
+		undoKeepsEarlier: 'Betalingen die u al eerder had vastgelegd, blijven staan.',
 		undoRemovesCost: 'De kosten die met deze regel zijn aangemaakt, worden ook verwijderd.',
 		undoConfirm: 'Ja, ongedaan maken',
 		booked: {
 			payment: (number: string, client: string) => `Betaling van factuur ${number}, ${client}`,
 			refund: (number: string, client: string) => `Terugbetaling bij factuur ${number}, ${client}`,
+			payments: (numbers: string) => `Betaling van facturen ${numbers}`,
+			refunds: (numbers: string) => `Terugbetaling bij facturen ${numbers}`,
 			cost: (supplier: string) => `Kosten van ${supplier}`,
 			ignore: 'Genegeerd'
 		},
@@ -259,7 +289,7 @@ export const nl = {
 		equityAndLiabilities: 'Eigen vermogen en schulden',
 		bankBooked: 'Geboekt op zakelijke rekening',
 		privatePutIn: 'Privé gestort min opgenomen',
-		openingBalance: 'Beginsaldo',
+		openingBalance: 'Correctie tot beginsaldo',
 		vatToPay: 'Btw te betalen',
 		vatToReceive: 'Btw te ontvangen',
 		earlierResult: 'Resultaat eerdere jaren',
@@ -362,6 +392,7 @@ export const nl = {
 		address: 'Adres',
 		kvk: 'KvK-nummer',
 		vatScheme: 'Btw-regeling',
+		vatSchemeFrom: (date: string, scheme: string) => `Vanaf ${date}: ${scheme}`,
 		vatId: 'Btw-id',
 		iban: 'IBAN',
 		accountHolder: (name: string) => `t.n.v. ${name}`,
@@ -496,6 +527,11 @@ export const nl = {
 		phone: 'Telefoonnummer',
 		nameMissing: 'Vul een bedrijfsnaam in.',
 		vatSchemeMissing: 'Kies een btw-regeling.',
+		vatSchemeSince: 'Geldt vanaf',
+		vatSchemeSinceHint:
+			'Meestal de eerste dag van een kwartaal. Voor facturen telt de leverdatum, voor kosten de datum van de bon: wat van vóór deze dag is, houdt de oude regeling. Aangemaakte facturen en opgeslagen kosten veranderen niet: klopt de btw van opgeslagen kosten niet, verwijder ze dan en voer ze opnieuw in. Had u eerder de verkeerde regeling gekozen? Vul dan de dag in waarop u begon.',
+		vatSchemeSinceMissing: 'Vul in vanaf welke dag de nieuwe regeling geldt.',
+		vatSchemeSinceInvalid: 'Vul een datum in vanaf 2000, hooguit een jaar vooruit.',
 		/** How a detail is named in the sentence that lists what is still missing. */
 		missing: {
 			name: 'bedrijfsnaam',
@@ -857,8 +893,10 @@ export const nl = {
 		noReceipt: 'Geen bon toegevoegd.',
 		longUse: 'Langer dan een jaar in gebruik',
 		/** Under that box, which is only there for a purchase of the threshold or more. */
+		possibleDouble:
+			'Er staan nog kosten van deze leverancier met dezelfde datum en hetzelfde bedrag. Is dit dezelfde bon?',
 		longUseNote: (threshold: string, withoutVat: boolean) =>
-			`Iets van ${threshold} of meer${withoutVat ? ' zonder btw' : ''} dat u langer dan een jaar gebruikt, moet u afschrijven: de kosten tellen dan verdeeld over meerdere jaren mee.`,
+			`Iets van ${threshold} of meer${withoutVat ? ' zonder btw' : ''} dat u langer dan een jaar gebruikt, moet u afschrijven: de kosten tellen dan verdeeld over meerdere jaren mee. Vinkt u dit niet aan, dan telt het hele bedrag dit jaar mee.`,
 		usefulYears: 'Aantal jaren in gebruik',
 		residualValue: 'Restwaarde',
 		residualValueNote: 'Wat het na die jaren nog waard is.',

@@ -1,5 +1,12 @@
 import type { Texts } from './i18n/index.ts';
 import {
+	addDays,
+	isIsoDate,
+	parseDateInput,
+	todayInTheNetherlands,
+	type IsoDate
+} from './dates.ts';
+import {
 	checkDays,
 	checkEmail,
 	checkIban,
@@ -8,6 +15,7 @@ import {
 	checkVatId,
 	type Checked
 } from './validation.ts';
+import { nearestQuarterStart } from './vat-scheme.ts';
 
 /**
  * How the business stands towards VAT.
@@ -69,11 +77,18 @@ export const emptyCompany: Company = {
 const MAX_TEXT_LENGTH = 200;
 
 /** What the form holds while it is being edited: everything is still text. */
-export type CompanyFormValues = Record<CompanyField, string>;
-export type CompanyFormErrors = Partial<Record<CompanyField, string>>;
+export type CompanyFormValues = Record<CompanyField | 'vatSchemeSince', string>;
+export type CompanyFormErrors = Partial<CompanyFormValues>;
 
-export function toFormValues(company: Company): CompanyFormValues {
-	return { ...company, paymentTermDays: String(company.paymentTermDays) };
+export function toFormValues(
+	company: Company,
+	today: IsoDate = todayInTheNetherlands()
+): CompanyFormValues {
+	return {
+		...company,
+		paymentTermDays: String(company.paymentTermDays),
+		vatSchemeSince: nearestQuarterStart(today)
+	};
 }
 
 const isVatScheme = (value: string): value is VatScheme =>
@@ -81,17 +96,22 @@ const isVatScheme = (value: string): value is VatScheme =>
 
 /**
  * Reads the business details form. Only the business name is required to save:
- * the rest may follow later, but whatever is filled in has to be valid.
+ * the rest may follow later, but whatever is filled in has to be valid. `savedScheme` is the
+ * scheme chosen before, when there is one: with another one comes the day it applies from,
+ * given as `since`.
  */
 export function readCompanyForm(
 	form: FormData,
-	t: Texts
+	t: Texts,
+	savedScheme?: VatScheme,
+	today: IsoDate = todayInTheNetherlands()
 ): {
 	values: CompanyFormValues;
 	errors: CompanyFormErrors;
 	company?: Company;
+	since?: IsoDate;
 } {
-	const text = (field: CompanyField) => {
+	const text = (field: keyof CompanyFormValues) => {
 		const raw = form.get(field);
 		return typeof raw === 'string' ? raw.trim() : '';
 	};
@@ -102,6 +122,9 @@ export function readCompanyForm(
 		city: text('city'),
 		kvk: text('kvk'),
 		vatScheme: text('vatScheme'),
+		vatSchemeSince:
+			parseDateInput(text('vatSchemeSince'), today) ??
+			(text('vatSchemeSince') || nearestQuarterStart(today)),
 		vatPeriod: text('vatPeriod') || 'quarter',
 		vatId: text('vatId'),
 		iban: text('iban'),
@@ -118,6 +141,16 @@ export function readCompanyForm(
 	}
 	const vatScheme = values.vatScheme;
 	if (!isVatScheme(vatScheme)) errors.vatScheme = t.company.vatSchemeMissing;
+
+	let since: IsoDate | undefined;
+	if (savedScheme && isVatScheme(vatScheme) && vatScheme !== savedScheme) {
+		const day = values.vatSchemeSince;
+		// A change is made ahead by a year at most; long ago is how a wrong choice is put right.
+		if (text('vatSchemeSince') === '') errors.vatSchemeSince = t.company.vatSchemeSinceMissing;
+		else if (!isIsoDate(day) || day < '2000-01-01' || day > addDays(today, 366)) {
+			errors.vatSchemeSince = t.company.vatSchemeSinceInvalid;
+		} else since = day;
+	}
 
 	const vatPeriod = VAT_PERIODS.find((period) => period === values.vatPeriod);
 	if (!vatPeriod) errors.vatPeriod = t.company.vatPeriodMissing;
@@ -138,10 +171,12 @@ export function readCompanyForm(
 	if (Object.keys(errors).length > 0 || !isVatScheme(vatScheme) || !vatPeriod) {
 		return { values, errors };
 	}
+	const { vatSchemeSince: _since, ...details } = values;
 	return {
 		values,
 		errors,
-		company: { ...values, vatScheme, vatPeriod, paymentTermDays: Number(values.paymentTermDays) }
+		company: { ...details, vatScheme, vatPeriod, paymentTermDays: Number(values.paymentTermDays) },
+		since
 	};
 }
 

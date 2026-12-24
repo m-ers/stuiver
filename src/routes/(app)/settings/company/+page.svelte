@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Choice from '#lib/components/Choice.svelte';
+	import DateField from '#lib/components/DateField.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { VAT_PERIODS, VAT_SCHEMES } from '#lib/company.ts';
@@ -19,6 +20,8 @@
 	const hasErrors = $derived(Object.keys(errors).length > 0);
 
 	let vatScheme = $derived(values.vatScheme);
+	// Asked only for another scheme than the one that was saved.
+	const changed = $derived(data.savedScheme !== null && vatScheme !== data.savedScheme);
 
 	const vatSchemes = $derived(
 		VAT_SCHEMES.map((scheme) => ({ value: scheme, ...t.vatSchemes[scheme] }))
@@ -106,6 +109,19 @@
 			bind:value={vatScheme}
 			error={errors.vatScheme}
 		/>
+		{#if changed}
+			<div class="since">
+				<DateField
+					label={t.company.vatSchemeSince}
+					name="vatSchemeSince"
+					value={values.vatSchemeSince}
+					error={errors.vatSchemeSince}
+					width="short"
+					required
+				/>
+				<p class="muted">{t.company.vatSchemeSinceHint}</p>
+			</div>
+		{/if}
 		<!-- Hidden and not left out: the choice is kept for when VAT is charged again. -->
 		<div class={['period', { off: vatScheme !== 'standard' }]}>
 			<label for="vat-period">{t.company.vatPeriod}</label>
@@ -187,6 +203,10 @@
 </form>
 
 <style>
+	.since {
+		display: grid;
+		gap: 6px;
+	}
 	.period {
 		display: grid;
 		gap: 6px;

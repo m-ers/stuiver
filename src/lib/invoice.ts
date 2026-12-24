@@ -1,3 +1,4 @@
+import type { SchemeChange } from './vat-scheme.ts';
 import { missingForInvoice, type ClientDetails, type ClientInvoiceDetail } from './client.ts';
 import { missingForInvoices, type Company, type InvoiceDetail, type VatScheme } from './company.ts';
 import {
@@ -296,8 +297,10 @@ export type InvoiceFormErrors = {
 /** What the invoice form needs next to the values themselves. */
 export type InvoiceFormContext = {
 	clients: { id: number; name: string }[];
-	/** The kinds of VAT a line may have. */
+	/** The kinds of VAT a line may have, for the day of supply the form starts with. */
 	allowedVat: SaleVat[];
+	/** Where the day of supply still decides those kinds: since when each scheme applies. */
+	schemes: SchemeChange[] | null;
 	/** The year whose VAT rates name the choices while the date is not in a known year. */
 	rulesYear: number;
 	/** A credit note stays with the client of its invoice, and with its VAT rates. */
@@ -337,14 +340,15 @@ const isUntouched = (line: LineValues) =>
 	(line.quantity === '' || line.quantity === '1');
 
 /**
- * Reads the invoice form. `allowedVat` holds the kinds of VAT a line may have.
+ * Reads the invoice form. `allowedVat` holds the kinds of VAT a line may have, or gives them
+ * for the day of supply that was filled in.
  * `originalDate` is the date of the invoice a credit note takes back: such a note keeps
  * the day of supply of that invoice, however long ago that was.
  * Whether the client exists is for the caller to check.
  */
 export function readInvoiceForm(
 	form: FormData,
-	allowedVat: readonly SaleVat[],
+	allowedVat: readonly SaleVat[] | ((supplyDate: IsoDate) => readonly SaleVat[]),
 	t: Texts,
 	originalDate?: string,
 	today: IsoDate = todayInTheNetherlands()
@@ -368,7 +372,7 @@ export function readInvoiceForm(
 			description: description.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' '),
 			quantity: quantities[index] ?? '',
 			unitPrice: prices[index] ?? '',
-			vat: vats[index] ?? allowedVat[0]!
+			vat: vats[index] ?? ''
 		}))
 		.filter((line) => !isUntouched(line));
 
@@ -434,6 +438,8 @@ export function readInvoiceForm(
 		fail();
 	}
 
+	const supplied = [values.deliveryDate, values.invoiceDate].find(isIsoDate) ?? today;
+	const allowed = typeof allowedVat === 'function' ? allowedVat(supplied) : allowedVat;
 	const lines: LineItem[] = [];
 	typed.forEach((line, index) => {
 		const problems = errors.line[index]!;
@@ -449,7 +455,7 @@ export function readInvoiceForm(
 		if (unitPrice === null) problems.unitPrice = t.invoices.invalid.price;
 		// A kind that is not on offer (any more) becomes the first one that is, as happens
 		// to a draft when the VAT scheme of the business changes.
-		const vat = allowedVat.find((kind) => kind === line.vat) ?? allowedVat[0]!;
+		const vat = allowed.find((kind) => kind === line.vat) ?? allowed[0]!;
 		line.vat = vat;
 		if (
 			quantity !== null &&

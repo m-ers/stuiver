@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { migrate } from './migrate.ts';
 import { migrations } from './migrations/index.ts';
@@ -16,6 +16,26 @@ export function getDb(): Database.Database {
 	return db;
 }
 
+/**
+ * A new version of Stuiver may change the tables. Before it does, the database is copied
+ * as it is, so there is something to go back to when an update goes wrong. The copy is
+ * never written over.
+ */
+function keepBeforeUpgrade(database: Database.Database, dir: string): void {
+	const known = database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'schema_migrations'");
+	if (!known.get()) return;
+	const applied = database.prepare('SELECT version FROM schema_migrations').pluck();
+	const done = new Set(applied.all() as number[]);
+	if (done.size === 0 || migrations.every((migration) => done.has(migration.version))) return;
+	const copy = join(dir, 'backup', `stuiver-before-upgrade-${Math.max(...done)}.db`);
+	if (existsSync(copy)) return;
+	mkdirSync(dirname(copy), { recursive: true });
+	// Written under another name first: a copy that was broken off must not pass for one.
+	rmSync(`${copy}.new`, { force: true });
+	database.prepare('VACUUM INTO ?').run(`${copy}.new`);
+	renameSync(`${copy}.new`, copy);
+}
+
 export function openDatabase(file: string): Database.Database {
 	if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
 	const database = new Database(file);
@@ -26,6 +46,7 @@ export function openDatabase(file: string): Database.Database {
 	// from being deleted, so there is no way around them.
 	database.pragma('recursive_triggers = ON');
 	database.pragma('busy_timeout = 5000');
+	if (file !== ':memory:') keepBeforeUpgrade(database, dirname(file));
 	migrate(database, migrations);
 	return database;
 }

@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { VatPeriod, VatScheme } from '../company.ts';
+import type { VatPeriod } from '../company.ts';
 import type { IsoDate } from '../dates.ts';
 import { toPurchase } from '../cost.ts';
 import type { Cents } from '../money.ts';
@@ -20,7 +20,8 @@ import {
 	type Period,
 	type PeriodState
 } from '../vat-period.ts';
-import { getCompany } from './company.ts';
+import { standardWithin, type SchemeChange } from '../vat-scheme.ts';
+import { getCompany, vatSchemes } from './company.ts';
 import { listCosts } from './costs.ts';
 
 /*
@@ -143,8 +144,11 @@ function read(db: Database.Database) {
 		supplements: string;
 	}[];
 	const company = getCompany(db);
-	// The choice of period is for whoever files periodically. Otherwise quarters are used.
-	const chosen = company.vatScheme === 'standard' ? company.vatPeriod : 'quarter';
+	const schemes = vatSchemes(db);
+	// The choice of period is for whoever files periodically in that year. Otherwise
+	// quarters are used.
+	const chosen = (year: number) =>
+		standardWithin(schemes, `${year}-01-01`, `${year}-12-31`) ? company.vatPeriod : 'quarter';
 	const units = new Map(
 		returns.map(({ period }) => {
 			const { year, unit } = parsePeriod(period)!;
@@ -152,9 +156,9 @@ function read(db: Database.Database) {
 		})
 	);
 	return {
-		scheme: company.vatScheme,
+		schemes,
 		/** A year in which something was filed stays divided as it was filed. */
-		unitOf: (year: number): VatPeriod => units.get(year) ?? chosen,
+		unitOf: (year: number): VatPeriod => units.get(year) ?? chosen(year),
 		invoices,
 		costs: listCosts(db).reverse(),
 		drafts,
@@ -172,12 +176,18 @@ function read(db: Database.Database) {
 	};
 }
 
+/** Whether VAT was charged in the period, so that a return is filed also with nothing on it. */
+function chargesVat(schemes: readonly SchemeChange[], period: Period): boolean {
+	const { from, to } = periodDates(period);
+	return standardWithin(schemes, from, to);
+}
+
 /**
- * A business that charges VAT files every quarter, also with nothing on it. Under the
- * small-business scheme or with exempt work only a period with VAT to report counts.
+ * A period in which the business charged VAT, if only for a day, has a return. One that was
+ * wholly under the small-business scheme or exempt only with VAT to report.
  */
-const isNeeded = (scheme: VatScheme, figures: VatReturn) =>
-	scheme === 'standard' || figures['5a'].vat !== 0 || figures['5b'].vat !== 0;
+const isNeeded = (schemes: readonly SchemeChange[], period: Period, figures: VatReturn) =>
+	chargesVat(schemes, period) || figures['5a'].vat !== 0 || figures['5b'].vat !== 0;
 
 /** A period with what its own invoices and costs come to. */
 function own(data: ReturnType<typeof read>, period: Period) {
@@ -251,8 +261,9 @@ function build(data: ReturnType<typeof read>, today: IsoDate, also?: Period): Pe
 			);
 		};
 		// Only who files every period has a next return for certain.
-		const candidate =
-			data.scheme === 'standard' ? all.find((_, i) => i > Math.max(index, lastFiled)) : undefined;
+		const candidate = all.find(
+			(other, i) => i > Math.max(index, lastFiled) && chargesVat(data.schemes, other.period)
+		);
 		const next = candidate && fits(candidate) ? candidate : undefined;
 		if (!next) corrected.set(key, now);
 		if (next) {
@@ -298,7 +309,7 @@ function build(data: ReturnType<typeof read>, today: IsoDate, also?: Period): Pe
 					? 'changed'
 					: 'filed'
 				: periodState(period, today, {
-						needed: isNeeded(data.scheme, onReturn) || Object.keys(parts).length > 0,
+						needed: isNeeded(data.schemes, period, onReturn) || Object.keys(parts).length > 0,
 						figures: onReturn,
 						filed: null
 					}),

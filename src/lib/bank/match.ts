@@ -108,3 +108,83 @@ export function matchCosts(movement: Movement, costs: readonly CostCandidate[]):
 		.filter((cost) => cost.total === -movement.amount)
 		.sort((a, b) => score(a) - score(b));
 }
+
+/** More steps than this and no combination is suggested: the owner then picks. */
+const MOST_STEPS = 100_000;
+
+/**
+ * The smallest set of two or more candidates that adds up to the movement and holds all of
+ * `needed`. Of sets of one size the oldest invoices come first.
+ */
+function addingUp<C extends InvoiceCandidate>(
+	amount: Cents,
+	candidates: readonly C[],
+	needed: readonly string[]
+): C[] | null {
+	const sorted = [...candidates].sort(
+		(a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number)
+	);
+	const target = Math.abs(amount);
+	const chosen: C[] = [];
+	let steps = 0;
+	const search = (from: number, left: number, size: number): boolean => {
+		if (chosen.length === size) {
+			return left === 0 && needed.every((number) => chosen.some((one) => one.number === number));
+		}
+		for (let i = from; i < sorted.length && steps < MOST_STEPS; i++) {
+			steps++;
+			const next = sorted[i]!;
+			if (Math.abs(next.amount) > left) continue;
+			chosen.push(next);
+			if (search(i + 1, left - Math.abs(next.amount), size)) return true;
+			chosen.pop();
+		}
+		return false;
+	};
+	for (let size = 2; size <= sorted.length; size++) {
+		if (search(0, target, size)) return chosen;
+	}
+	return null;
+}
+
+/**
+ * The invoices a movement may pay together. All candidates have the sign of the movement.
+ * Invoices the description names count first; otherwise those of one client with a name
+ * like that of the movement. None when one invoice alone fits.
+ */
+export function matchCombination<C extends InvoiceCandidate>(
+	movement: Movement,
+	candidates: readonly C[]
+): C[] | null {
+	const possible = candidates.filter(
+		(one) =>
+			Math.sign(one.amount) === Math.sign(movement.amount) &&
+			(one.paymentId === null || daysApart(one.date, movement.date) <= NEAR)
+	);
+	const text = `${movement.description} ${movement.name}`;
+	const named = possible.filter((one) => mentions(text, one.number));
+	const needed = [...new Set(named.map((one) => one.number))];
+	if (needed.length > 1) {
+		const found = addingUp(movement.amount, named, needed);
+		if (found) return found;
+	}
+	const alone = possible.some(
+		(one) =>
+			one.amount === movement.amount &&
+			(needed.includes(one.number) || namesAlike(movement.name, one.clientName))
+	);
+	if (alone) return null;
+	const alike = possible.filter(
+		(one) => needed.includes(one.number) || namesAlike(movement.name, one.clientName)
+	);
+	const clients = [...new Set(alike.map((one) => one.clientName))];
+	const found = clients.flatMap((client) => {
+		const set = addingUp(
+			movement.amount,
+			alike.filter((one) => one.clientName === client),
+			needed
+		);
+		return set ? [set] : [];
+	});
+	return found.sort((a, b) => a.length - b.length)[0] ?? null;
+}

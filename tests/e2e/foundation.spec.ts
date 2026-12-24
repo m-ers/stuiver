@@ -31,6 +31,15 @@ const overview = (page: Page, name = '\\S+') =>
 
 const pathOf = (page: Page) => new URL(page.url()).pathname;
 
+/** A day as it is typed, "23-12-2026", `days` from today in the Netherlands. */
+const day = (days = 0) =>
+	new Intl.DateTimeFormat('nl-NL', {
+		timeZone: 'Europe/Amsterdam',
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric'
+	}).format(Date.now() + days * 86_400_000);
+
 test('a fresh installation asks you to create your account before anything else', async ({
 	page
 }) => {
@@ -159,6 +168,7 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 		await page
 			.getByRole('radio', { name: new RegExp(`^${scheme.replace(/[()]/g, '\\$&')}`) })
 			.check();
+		await page.getByLabel('Geldt vanaf').fill(day());
 		await page.getByRole('button', { name: 'Opslaan' }).click();
 		await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
 		await page.reload();
@@ -172,6 +182,18 @@ test('VAT scheme: an exempt business needs no VAT identification number', async 
 		await page.goto('/');
 		await expect(page.getByText('Uw bedrijfsgegevens zijn nog niet compleet.')).toHaveCount(0);
 	}
+
+	// A change filled in ahead leaves today as it is, and Settings says when it comes.
+	await page.goto('/settings/company');
+	await expect(page.getByLabel('Geldt vanaf')).toHaveCount(0);
+	await page.getByRole('radio', { name: /^Btw-plichtig/ }).check();
+	await page.getByLabel('Btw-identificatienummer').fill('NL001234567B01');
+	await page.getByLabel('Geldt vanaf').fill(day(60));
+	await page.getByRole('button', { name: 'Opslaan' }).click();
+	await expect(page.getByText('Bedrijfsgegevens opgeslagen.')).toBeVisible();
+	await page.goto('/settings');
+	await expect(page.getByText('Vrijgesteld van btw', { exact: true })).toBeVisible();
+	await expect(page.getByText(/^Vanaf .+: Btw-plichtig$/)).toBeVisible();
 });
 
 test('signed out, every page leads to the login screen and then back', async ({ page }) => {

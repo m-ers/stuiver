@@ -4,13 +4,14 @@ import { partOfDay } from '#lib/greeting.ts';
 import { openAmount, outstandingOf } from '#lib/invoice.ts';
 import { ledgerYears, monthlyAmounts } from '#lib/ledger/year.ts';
 import { monthsOf, neighbour, otherLength, overviewPeriod } from '#lib/overview-period.ts';
-import { getCompany } from '#lib/server/company.ts';
+import { getCompany, vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { getDb } from '#lib/server/db.ts';
 import { listInvoices } from '#lib/server/invoices.ts';
 import { readBookings } from '#lib/server/ledger.ts';
 import { getName } from '#lib/server/profile.ts';
 import { listReturns } from '#lib/server/vat-returns.ts';
-import { nextToFile, periodDueDate, periodKey, type Period } from '#lib/vat-period.ts';
+import { nextToFile, periodDates, periodDueDate, periodKey, type Period } from '#lib/vat-period.ts';
+import { standardWithin } from '#lib/vat-scheme.ts';
 import type { PageServerLoad } from './$types';
 
 const UNITS = ['year', 'quarter', 'month'] as const;
@@ -33,9 +34,14 @@ export const load: PageServerLoad = ({ url }) => {
 	return {
 		partOfDay: partOfDay(new Date()),
 		name: getName(db),
-		companyComplete: missingForInvoices(getCompany(db)).length === 0,
+		companyComplete:
+			missingForInvoices({ ...getCompany(db), vatScheme: vatSchemeOn(db, today) }).length === 0,
 		/** Whether turnover and costs can be called amounts without VAT. */
-		deductsVat: getCompany(db).vatScheme === 'standard',
+		deductsVat: standardWithin(
+			vatSchemes(db),
+			periodDates({ year: period.year, unit: 'month', n: first + 1 }).from,
+			periodDates({ year: period.year, unit: 'month', n: end }).to
+		),
 		today,
 		empty: invoices.length === 0 && bookings.length === 0,
 		period,
