@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  # The pull request description becomes the commit message, so it stays as written.
+  high_level_summary: false
+  high_level_summary_in_walkthrough: true
+  request_changes_workflow: true
+  sequence_diagrams: false
+  poem: false
+  path_instructions:
+    - path: 'src/**'
+      instructions: |
+        This is bookkeeping software for a Dutch sole proprietorship. Check that amounts are
+        whole cents and that rounded parts add up to their total; that a filed VAT return and
+        an issued invoice's stored PDF never change by themselves; that balance sheets balance
+        in every year. Text for users is Dutch, addresses the user with "u" and lives only in
+        src/lib/i18n/nl.ts; code and comments are English. The app makes no outside
+        connections, apart from signing in with Pocket ID when that is set up.
+    - path: 'src/lib/server/migrations/**'
+      instructions: |
+        A released migration is never edited. A new one keeps all existing data.
