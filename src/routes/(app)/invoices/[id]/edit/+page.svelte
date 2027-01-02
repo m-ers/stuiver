@@ -36,29 +36,28 @@
 </svelte:head>
 
 <a class="back" href={backHref}>{backTitle}</a>
-<h1>{title}</h1>
-
-{#if errors.blocked}
-	<Notice kind="serious">
-		<div class="blocked">
-			<p>{t.invoices.notSaved}</p>
-			<ul>
-				{#each errors.blocked as blocker, index (index)}
-					<li>
-						{blocker.text}
-						{#if blocker.link}<a href={blocker.link.href}>{blocker.link.label}</a>{/if}
-					</li>
-				{/each}
-			</ul>
-		</div>
-	</Notice>
-{:else if hasFormErrors(errors)}
-	<Notice kind="serious"><p>{t.invoices.checkFields}</p></Notice>
-{/if}
 
 <!-- A new form after each answer of the server, so that it shows what was sent. -->
 {#key form}
-	<InvoiceForm {values} {errors} context={data.context} {backHref} />
+	<InvoiceForm {title} {values} {errors} context={data.context} {backHref}>
+		{#if errors.blocked}
+			<Notice kind="serious">
+				<div class="blocked">
+					<p>{t.invoices.notSaved}</p>
+					<ul>
+						{#each errors.blocked as blocker, index (index)}
+							<li>
+								{blocker.text}
+								{#if blocker.link}<a href={blocker.link.href}>{blocker.link.label}</a>{/if}
+							</li>
+						{/each}
+					</ul>
+				</div>
+			</Notice>
+		{:else if hasFormErrors(errors)}
+			<Notice kind="serious"><p>{t.invoices.checkFields}</p></Notice>
+		{/if}
+	</InvoiceForm>
 {/key}
 
 <style>

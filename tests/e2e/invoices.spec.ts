@@ -220,6 +220,32 @@ test('the form adds up while typing and says what is wrong on the right line', a
 	await expect(paper(page)).toContainText('€ 2.327,46');
 });
 
+test('the lines are typed in as in a table', async ({ page }) => {
+	await signIn(page);
+	await newInvoice(page);
+	// The day to pay by follows from the invoice date and the payment term.
+	const due = new Date(Date.parse(today) + 14 * 86_400_000).toISOString().slice(0, 10);
+	await expect(page.getByRole('main')).toContainText(due.split('-').reverse().join('-'));
+
+	// What is typed after a click replaces the 1 that stood there.
+	await line(page, 1).getByLabel('Aantal').click();
+	await page.keyboard.type('8');
+	await expect(line(page, 1).getByLabel('Aantal')).toHaveValue('8');
+	// A second click puts the cursor in the number, to change a part of it.
+	await line(page, 1).getByLabel('Aantal').click();
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.type(',5');
+	await expect(line(page, 1).getByLabel('Aantal')).toHaveValue('8,5');
+
+	// Enter makes the next line, or goes to it when it is there.
+	await price(line(page, 1)).fill('75');
+	await page.keyboard.press('Enter');
+	await expect(line(page, 2).getByLabel('Omschrijving')).toBeFocused();
+	await line(page, 1).getByLabel('Aantal').press('Enter');
+	await expect(line(page, 2).getByLabel('Omschrijving')).toBeFocused();
+	await expect(page.getByRole('listitem', { name: /^Regel/ })).toHaveCount(2);
+});
+
 test('a draft cannot be issued while details of the client are missing', async ({ page }) => {
 	await signIn(page, '/invoices');
 	await open(page, draftRow(page));

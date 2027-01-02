@@ -17,13 +17,8 @@
 </svelte:head>
 
 <a class="back" href="/bank/{data.id}">{t.bank.line}</a>
-<h1>{t.bank.newCost}</h1>
-
-{#if hasErrors}
-	<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
-{/if}
-
 <CostForm
+	title={t.bank.newCost}
 	{values}
 	{errors}
 	schemes={data.schemes}
@@ -32,4 +27,8 @@
 	invoices={data.invoices}
 	back="/bank/{data.id}"
 	fromBank
-/>
+>
+	{#if hasErrors}
+		<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
+	{/if}
+</CostForm>

@@ -33,7 +33,7 @@
 	ondragleave={() => (over = false)}
 	ondrop={dropped}
 >
-	<Upload size={28} aria-hidden="true" />
+	<Upload size={22} aria-hidden="true" />
 	<strong>{t.costs.addReceipt}</strong>
 	<span class="muted">{t.costs.dropReceipt}</span>
 </button>
@@ -43,13 +43,13 @@
 		display: grid;
 		place-content: center;
 		justify-items: center;
-		gap: 6px;
+		gap: 4px;
 		width: 100%;
 		min-height: 9rem;
 		padding: 20px;
-		border: 2px dashed var(--field-edge);
-		border-radius: var(--radius-card);
-		background: var(--surface);
+		border: 1px dashed var(--field-edge);
+		border-radius: var(--radius);
+		background: none;
 		color: var(--ink);
 		font: inherit;
 		text-align: center;

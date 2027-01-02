@@ -50,16 +50,7 @@
 
 {#if file}
 	<button type="button" class="button quiet" onclick={() => share(file!)}>
-		<Share2 size={20} aria-hidden="true" />
+		<Share2 size={18} aria-hidden="true" />
 		{t.invoices.share}
 	</button>
 {/if}
-
-<style>
-	/* As tight as the other buttons above an invoice on a phone. */
-	@media (max-width: 599px) {
-		.button {
-			padding: 0 14px;
-		}
-	}
-</style>

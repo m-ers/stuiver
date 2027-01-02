@@ -7,6 +7,7 @@ import {
 	readInvoiceForm,
 	vatChoices,
 	type Blocker,
+	type FormClient,
 	type Invoice,
 	type InvoiceFormContext,
 	type InvoiceFormErrors,
@@ -18,7 +19,7 @@ import { hasRules, RULE_YEARS } from '../tax/rules/index.ts';
 import { SALE_VAT_KINDS, type SaleVat } from '../tax/vat.ts';
 import { schemeOn } from '../vat-scheme.ts';
 import { getClient, listClients } from './clients.ts';
-import { vatSchemes } from './company.ts';
+import { getCompany, vatSchemes } from './company.ts';
 import { invoicePdf } from './invoice-files.ts';
 import { createDraft, getInvoice, mixesSchemes, updateInvoice } from './invoices.ts';
 import { parseId } from './params.ts';
@@ -42,6 +43,24 @@ export function allowedVatFor(
 	return [...vatChoices(scheme)];
 }
 
+/**
+ * What the form shows of a client: their address, and the days they have to pay. Saving takes
+ * these as they are known today, for an invoice that was issued before as well.
+ */
+function formClients(db: Database.Database): FormClient[] {
+	const usual = getCompany(db).paymentTermDays;
+	return listClients(db).map((client) => ({
+		id: client.id,
+		name: client.name,
+		address: [
+			client.contact,
+			client.address,
+			[client.postcode, client.city].filter(Boolean).join(' ')
+		].filter(Boolean),
+		termDays: client.paymentTermDays ?? usual
+	}));
+}
+
 export function invoiceFormContext(
 	db: Database.Database,
 	today: IsoDate,
@@ -50,7 +69,7 @@ export function invoiceFormContext(
 	// A credit note is added up with the VAT rates of the invoice it corrects.
 	const year = yearOf(invoice?.creditFor?.invoiceDate ?? today);
 	return {
-		clients: listClients(db).map(({ id, name }) => ({ id, name })),
+		clients: formClients(db),
 		allowedVat: allowedVatFor(db, invoice, invoice?.deliveryDate ?? today),
 		schemes: invoice?.creditFor || invoice?.status === 'issued' ? null : vatSchemes(db),
 		rulesYear: hasRules(year) ? year : RULE_YEARS.at(-1)!,

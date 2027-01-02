@@ -71,8 +71,20 @@
 <a class="back" href="/invoices">{t.invoices.title}</a>
 <header>
 	<div class="page-head">
-		<h1>{title}</h1>
-		<StateBadge state={data.state} />
+		<div class="beside">
+			<h1>{title}</h1>
+			<!-- A draft is called one already. -->
+			{#if !data.draft}<StateBadge state={data.state} />{/if}
+		</div>
+		{#if ready}
+			<form class="issue" method="POST" action="?/issue" {@attach enhance(submitting)}>
+				<input type="hidden" name="revision" value={data.revision} />
+				<button class="button" disabled={busy}>
+					<FileCheck size={20} aria-hidden="true" />
+					{data.isCreditNote ? t.invoices.issueCredit : t.invoices.issue}
+				</button>
+			</form>
+		{/if}
 	</div>
 	<p><a href="/contacts/{data.client.id}">{data.client.name}</a></p>
 </header>
@@ -153,7 +165,7 @@
 
 <!-- On a wide screen the invoice is on the left and what goes with it on the right: where
      it stands, the payment and its earlier versions. On a phone that comes first. -->
-<div class="sheet">
+<div class="parts">
 	{#if hasAside}
 		<aside>
 			{#if data.creditFor}
@@ -285,15 +297,6 @@
 
 		<!-- Everything that can be done with the invoice, above the invoice itself. -->
 		<div class="tools">
-			{#if ready}
-				<form class="issue" method="POST" action="?/issue" {@attach enhance(submitting)}>
-					<input type="hidden" name="revision" value={data.revision} />
-					<button class="button" disabled={busy}>
-						<FileCheck size={20} aria-hidden="true" />
-						{data.isCreditNote ? t.invoices.issueCredit : t.invoices.issue}
-					</button>
-				</form>
-			{/if}
 			{#if !data.creditedBy}
 				<!-- Without scripts the link just leads to the form. -->
 				<a
@@ -306,14 +309,14 @@
 						asking = 'change';
 					}}
 				>
-					<Pencil size={20} aria-hidden="true" />
+					<Pencil size={18} aria-hidden="true" />
 					{t.invoices.change}
 				</a>
 			{/if}
 			<!-- In a new window: opened from the home screen of a phone, the app has no way back
 			     out of a PDF. -->
 			<a class="button quiet" href={pdfHref} target="_blank" rel="noopener">
-				<FileText size={20} aria-hidden="true" />
+				<FileText size={18} aria-hidden="true" />
 				{t.invoices.viewPdf}
 			</a>
 			{#if data.number}
@@ -322,7 +325,7 @@
 			{#if !data.isCreditNote}
 				<form method="POST" action="?/copy" {@attach enhance(submitting)}>
 					<button class="button quiet" disabled={busy}>
-						<Copy size={20} aria-hidden="true" />
+						<Copy size={18} aria-hidden="true" />
 						{t.invoices.copy}
 					</button>
 				</form>
@@ -330,7 +333,7 @@
 			{#if !data.draft && !data.isCreditNote && !data.creditedBy}
 				<form method="POST" action="?/credit" {@attach enhance(submitting)}>
 					<button class="button quiet" disabled={busy}>
-						<Undo2 size={20} aria-hidden="true" />
+						<Undo2 size={18} aria-hidden="true" />
 						{t.invoices.makeCredit}
 					</button>
 				</form>
@@ -338,13 +341,13 @@
 			{#if !data.creditedBy}
 				<button
 					type="button"
-					class="button danger bin"
+					class="button bin"
 					aria-label={removeLabel}
 					title={removeLabel}
 					aria-haspopup="dialog"
 					onclick={() => (asking = 'remove')}
 				>
-					<Trash2 size={20} aria-hidden="true" />
+					<Trash2 size={18} aria-hidden="true" />
 				</button>
 			{/if}
 		</div>
@@ -455,7 +458,7 @@
 	header p {
 		overflow-wrap: anywhere;
 	}
-	.sheet,
+	.parts,
 	.doc,
 	aside {
 		display: grid;
@@ -465,11 +468,11 @@
 	}
 	@container page (min-width: 62rem) {
 		/* A column for the payments only when there is something to put in it. */
-		.sheet:has(> aside) {
-			grid-template-columns: minmax(0, 52rem) minmax(16rem, 1fr);
+		.parts:has(> aside) {
+			grid-template-columns: minmax(0, 52rem) minmax(18rem, 1fr);
 		}
-		.sheet {
-			gap: 20px 32px;
+		.parts {
+			gap: 20px 24px;
 			align-items: start;
 		}
 		.doc {
@@ -496,15 +499,22 @@
 		white-space: nowrap;
 	}
 	.lead {
-		font-size: 1.1875rem;
+		font-size: 1.3125rem;
 		font-weight: 650;
+		line-height: 1.25;
 	}
+	/* The card is narrow, so here the names stand above the fields, which fill it. */
 	.pay {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: end;
+		display: grid;
 		gap: 12px;
 		width: 100%;
+		max-width: 24rem;
+	}
+	.pay :global(:is(.box, input)) {
+		max-width: none;
+	}
+	.pay > .button {
+		margin-top: 4px;
 	}
 	.paid-so-far {
 		width: 100%;
@@ -553,30 +563,11 @@
 	details {
 		width: 100%;
 	}
-	.tools {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px;
-	}
-	/* Removing stands apart from the rest, at the far end. */
-	.bin {
-		margin-left: auto;
-		width: var(--tap);
-		padding: 0;
-	}
 	.explained {
 		max-width: 46rem;
 	}
-	/* On a phone the button that issues the invoice spans the width, with the rest under it
-	   on one row. */
+	/* On a phone the button that issues the invoice spans the width. */
 	@media (max-width: 599px) {
-		.tools .button {
-			padding: 0 14px;
-		}
-		.tools .bin {
-			padding: 0;
-		}
 		.issue {
 			width: 100%;
 		}

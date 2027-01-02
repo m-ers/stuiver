@@ -17,19 +17,25 @@
 </svelte:head>
 
 <a class="back" href={data.backHref}>{t.invoices.title}</a>
-<h1>{t.invoices.add}</h1>
 
 {#if data.context.clients.length === 0}
+	<h1>{t.invoices.add}</h1>
 	<p>{t.invoices.needsClient}</p>
 	<a class="button" href="/contacts/new?for=invoice">{t.clients.add}</a>
 {:else}
-	{#if hasFormErrors(errors)}
-		<Notice kind="serious"><p>{t.invoices.checkFields}</p></Notice>
-	{/if}
-
 	<!-- A new form after each answer of the server, so that it shows what was sent. -->
 	{#key form}
-		<InvoiceForm {values} {errors} context={data.context} backHref={data.backHref} />
+		<InvoiceForm
+			title={t.invoices.add}
+			{values}
+			{errors}
+			context={data.context}
+			backHref={data.backHref}
+		>
+			{#if hasFormErrors(errors)}
+				<Notice kind="serious"><p>{t.invoices.checkFields}</p></Notice>
+			{/if}
+		</InvoiceForm>
 	{/key}
 {/if}
 

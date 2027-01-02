@@ -381,25 +381,6 @@
 		color: var(--warn);
 		font-weight: 650;
 	}
-	.tabs {
-		display: flex;
-		gap: 4px;
-		border-bottom: 1px solid var(--rule);
-	}
-	.tabs a {
-		display: flex;
-		align-items: center;
-		min-height: var(--tap);
-		padding: 0 14px;
-		color: var(--muted);
-		font-weight: 600;
-		text-decoration: none;
-		border-bottom: 3px solid transparent;
-	}
-	.tabs a[aria-current] {
-		color: var(--ink);
-		border-bottom-color: var(--action);
-	}
 	.table {
 		background: var(--surface);
 		border: 1px solid var(--rule);

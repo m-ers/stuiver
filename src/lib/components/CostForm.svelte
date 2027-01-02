@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Camera, Trash2 } from '@lucide/svelte';
-	import { untrack } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { VatScheme } from '#lib/company.ts';
 	import {
@@ -39,6 +39,10 @@
 	import SuggestField from './SuggestField.svelte';
 
 	type Props = {
+		/** What is being entered or changed, as the title of the screen. */
+		title: string;
+		/** What went wrong or needs to be known, between the title and the sheet. */
+		children?: Snippet;
 		values: CostFormValues;
 		errors: CostFormErrors;
 		/**
@@ -71,6 +75,8 @@
 		discardable?: boolean;
 	};
 	let {
+		title,
+		children,
 		values,
 		errors,
 		schemes,
@@ -304,27 +310,88 @@
 	);
 </script>
 
-<!-- On a wide screen the receipt stands next to the form, to type it over from. -->
-<div class="entry">
-	<form
-		class="form"
-		method="POST"
-		enctype="multipart/form-data"
-		novalidate
-		{@attach enhance(({ formData }) => {
-			busy = true;
-			if (smaller) formData.set('receipt', smaller, smaller.name);
-			return async ({ result, update }) => {
-				await update({ reset: false });
-				if (result.type === 'failure') await showOutcome();
-				busy = false;
-			};
-		})}
-	>
-		{#if supplierWas !== undefined}
-			<input type="hidden" name="supplierWas" value={supplierWas} />
-		{/if}
-		<div class="group">
+<form
+	class="work"
+	method="POST"
+	enctype="multipart/form-data"
+	novalidate
+	{@attach enhance(({ formData }) => {
+		busy = true;
+		if (smaller) formData.set('receipt', smaller, smaller.name);
+		return async ({ result, update }) => {
+			await update({ reset: false });
+			if (result.type === 'failure') await showOutcome();
+			busy = false;
+		};
+	})}
+>
+	{#if supplierWas !== undefined}
+		<input type="hidden" name="supplierWas" value={supplierWas} />
+	{/if}
+	<h1>{title}</h1>
+	{@render children?.()}
+
+	<!-- The receipt beside what is typed over from it; on a phone it comes first. -->
+	<div class="sheet">
+		<section
+			class={['tray', { over, empty: !shown && !receiptError }]}
+			aria-label={t.costs.receipt}
+			ondragover={dragged}
+			ondragleave={left}
+			ondrop={dropped}
+		>
+			<div class={['pick', { spare: live && !shown && !receiptError }]}>
+				{#if picked}
+					<p class="file">{picked.name}</p>
+				{:else if kept}
+					<p class="file">
+						<a href={kept.href} target="_blank" rel="noopener">{kept.name}</a>
+					</p>
+				{/if}
+				<label class="button quiet">
+					<Camera size={18} aria-hidden="true" />
+					{picked || kept ? t.costs.otherReceipt : t.costs.chooseReceipt}
+					<input
+						bind:this={input}
+						class="sr"
+						type="file"
+						name="receipt"
+						accept={RECEIPT_TYPES.join(',')}
+						aria-invalid={receiptError ? 'true' : undefined}
+						aria-describedby={receiptError ? `${id}-receipt-error` : undefined}
+						onchange={choose}
+					/>
+				</label>
+				{#if picked || kept}
+					<button
+						type="button"
+						class="away"
+						aria-label={t.costs.removeReceipt}
+						title={t.costs.removeReceipt}
+						onclick={takeAway}
+					>
+						<Trash2 size={18} aria-hidden="true" />
+					</button>
+				{/if}
+			</div>
+			{#if removed}<input type="hidden" name="removeReceipt" value="1" />{/if}
+			{#if receiptError}
+				<p class="error" id="{id}-receipt-error">{receiptError}</p>
+			{/if}
+			{#if shown}
+				<div class="view">
+					{#key shown.src}
+						<ReceiptView src={shown.src} type={shown.type} label={t.costs.receipt} />
+					{/key}
+				</div>
+			{:else}
+				<div class="place">
+					<ReceiptDrop pick={() => input?.click()} drop={take} />
+				</div>
+			{/if}
+		</section>
+
+		<div class="facts-form">
 			<fieldset class="kinds">
 				<legend class="sr">{t.costs.kind}</legend>
 				{#each ['receipt', 'invoice'] as const as one (one)}
@@ -335,16 +402,6 @@
 				{/each}
 			</fieldset>
 
-			<DateField
-				label={t.costs.date}
-				name="date"
-				value={values.date}
-				error={errors.date}
-				width="short"
-				max={today}
-				required
-				onchange={(value) => (date = value)}
-			/>
 			<SuggestField
 				label={t.costs.supplier}
 				name="supplier"
@@ -363,6 +420,16 @@
 					prefill(option.name);
 				}}
 				onleave={() => prefill(supplier)}
+			/>
+			<DateField
+				label={t.costs.date}
+				name="date"
+				value={values.date}
+				error={errors.date}
+				width="short"
+				max={today}
+				required
+				onchange={(value) => (date = value)}
 			/>
 
 			{#if isInvoice}
@@ -390,33 +457,31 @@
 				/>
 			{/if}
 
-			<div class="amounts">
-				<Field
-					label={vatInAmount ? t.costs.amountWithVat : t.costs.amount}
-					name="total"
-					value={values.total}
-					error={errors.total}
-					oninput={(event) => (total = event.currentTarget.value)}
-					inputmode="decimal"
-					autocomplete="off"
-					width="short"
-					required
-				/>
-				<div class="field">
-					<label for="{id}-vat">{t.costs.vat}</label>
-					<select
-						id="{id}-vat"
-						name="vat"
-						bind:value={vat}
-						onchange={() => (vatByHand = true)}
-						aria-invalid={errors.vat ? 'true' : undefined}
-					>
-						{#each costVatChoices(scheme) as kind (kind)}
-							<option value={kind}>{vatLabel(kind)}</option>
-						{/each}
-					</select>
-					{#if errors.vat}<p class="error">{errors.vat}</p>{/if}
-				</div>
+			<Field
+				label={vatInAmount ? t.costs.amountWithVat : t.costs.amount}
+				name="total"
+				value={values.total}
+				error={errors.total}
+				oninput={(event) => (total = event.currentTarget.value)}
+				inputmode="decimal"
+				autocomplete="off"
+				width="short"
+				required
+			/>
+			<div class="field">
+				<label for="{id}-vat">{t.costs.vat}</label>
+				<select
+					id="{id}-vat"
+					name="vat"
+					bind:value={vat}
+					onchange={() => (vatByHand = true)}
+					aria-invalid={errors.vat ? 'true' : undefined}
+				>
+					{#each costVatChoices(scheme) as kind (kind)}
+						<option value={kind}>{vatLabel(kind)}</option>
+					{/each}
+				</select>
+				{#if errors.vat}<p class="error">{errors.vat}</p>{/if}
 			</div>
 			{#if withVat && vat === 'mixed'}
 				<Field
@@ -545,155 +610,163 @@
 				autocomplete="off"
 			/>
 		</div>
-
-		<!-- A file can be dropped here as well as chosen. -->
-		<div
-			class={['group', { over, spare: live && !shown && !receiptError }]}
-			role="group"
-			aria-label={t.costs.receipt}
-			ondragover={dragged}
-			ondragleave={left}
-			ondrop={dropped}
-		>
-			<div class="field">
-				<span class="label">{t.costs.receipt} <span class="note">{t.optional}</span></span>
-				{#if picked}
-					{#if picked.type !== 'application/pdf'}
-						<img class="thumb" src={picked.url} alt="" />
-					{/if}
-					<p class="file">{picked.name}</p>
-				{:else if kept}
-					<p class="file">
-						<a href={kept.href} target="_blank" rel="noopener">{kept.name}</a>
-					</p>
-				{/if}
-				<div class="pick">
-					<label class="button quiet">
-						<Camera size={20} aria-hidden="true" />
-						{picked || kept ? t.costs.otherReceipt : t.costs.chooseReceipt}
-						<input
-							bind:this={input}
-							class="sr"
-							type="file"
-							name="receipt"
-							accept={RECEIPT_TYPES.join(',')}
-							aria-invalid={receiptError ? 'true' : undefined}
-							aria-describedby={receiptError ? `${id}-receipt-error` : undefined}
-							onchange={choose}
-						/>
-					</label>
-					{#if picked || kept}
-						<button type="button" class="button quiet" onclick={takeAway}>
-							<Trash2 size={20} aria-hidden="true" />
-							{t.costs.removeReceipt}
-						</button>
-					{/if}
-				</div>
-				{#if removed}<input type="hidden" name="removeReceipt" value="1" />{/if}
-				{#if receiptError}
-					<p class="error" id="{id}-receipt-error">{receiptError}</p>
-				{/if}
-			</div>
-		</div>
-
-		<div class="end">
-			<button class="button" disabled={busy}>{t.save}</button>
-			{#if draftable}
-				<button class="button quiet" name="draft" value="1" disabled={busy}>
-					{t.costs.saveDraft}
-				</button>
-			{/if}
-			<a class="button quiet" href={back}>{t.cancel}</a>
-			{#if discardable}
-				<button
-					class="button danger bin"
-					name="discard"
-					value="1"
-					disabled={busy}
-					aria-label={t.costs.discardDraft}
-					title={t.costs.discardDraft}
-				>
-					<Trash2 size={20} aria-hidden="true" />
-				</button>
-			{/if}
-		</div>
-	</form>
-
-	<aside ondragover={dragged} ondragleave={left} ondrop={dropped}>
-		{#if shown}
-			{#key shown.src}
-				<ReceiptView src={shown.src} type={shown.type} label={t.costs.receipt} />
-			{/key}
-		{:else}
-			<ReceiptDrop pick={() => input?.click()} drop={take} />
+	</div>
+	<div class="ends">
+		<button class="button" disabled={busy}>{t.save}</button>
+		{#if draftable}
+			<button class="button quiet" name="draft" value="1" disabled={busy}>
+				{t.costs.saveDraft}
+			</button>
 		{/if}
-	</aside>
-</div>
+		<a class="button quiet" href={back}>{t.cancel}</a>
+		{#if discardable}
+			<button
+				class="button danger bin"
+				name="discard"
+				value="1"
+				disabled={busy}
+				aria-label={t.costs.discardDraft}
+				title={t.costs.discardDraft}
+			>
+				<Trash2 size={20} aria-hidden="true" />
+			</button>
+		{/if}
+	</div>
+</form>
 
 <style>
-	.entry {
+	.facts-form {
+		padding: 20px;
+	}
+	.tray {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		gap: 32px;
-		align-items: start;
+		align-content: start;
+		gap: 12px;
+		padding: 20px 20px 0;
 	}
-	aside {
+	.place {
 		display: none;
 	}
-	@container page (min-width: 62rem) {
-		.entry {
-			grid-template-columns: minmax(20rem, 30rem) minmax(0, 1fr);
-		}
-		aside {
-			display: grid;
-			position: sticky;
-			top: calc(53px + 20px);
-		}
-		/* The empty place beside the form takes the file: no second place for it here. */
-		.group.spare {
-			display: none;
-		}
-		/* The receipt is shown large next to the form, so not small inside it as well. */
-		.field .thumb {
-			display: none;
-		}
+	.pick {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
 	}
-	.group.over {
-		border-color: var(--link);
+	.pick label {
+		cursor: pointer;
+	}
+	/* On a phone the receipt is the first thing to do, with the whole width under the thumb. */
+	.empty .pick label {
+		width: 100%;
+	}
+	/* The field for the file is not shown; its button shows where the keyboard is. */
+	.pick label:focus-within {
+		outline: 2px solid var(--link);
+		outline-offset: 2px;
+	}
+	.file {
+		flex: 1 1 10rem;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.away {
+		display: grid;
+		place-items: center;
+		width: var(--tap);
+		height: var(--tap);
+		border: 0;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.away:hover {
+		color: var(--serious);
+	}
+	.view {
+		display: grid;
+	}
+	.view :global(a) {
+		justify-self: center;
+	}
+	.view :global(img) {
+		max-height: 14rem;
+	}
+	.tray.over {
 		background: var(--good-wash);
 	}
-	.group.over {
-		outline: 2px dashed var(--link);
+	/* With room to spare: what is typed on the left, the receipt on a tray beside it. */
+	@container page (min-width: 51rem) {
+		.sheet {
+			display: grid;
+			grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+			overflow: clip;
+		}
+		.facts-form {
+			grid-column: 1;
+			grid-row: 1;
+			padding: 24px 32px 28px;
+		}
+		.tray {
+			grid-column: 2;
+			grid-row: 1;
+			padding: 16px;
+			border-left: 1px solid var(--rule);
+			background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+		}
+		.view,
+		.place {
+			display: grid;
+			position: sticky;
+			top: calc(52px + var(--tap) + 36px);
+		}
+		.view :global(img) {
+			max-height: calc(100vh - 220px);
+		}
+		.empty {
+			align-content: stretch;
+		}
+		/* The empty tray takes the file: no second place for it here. */
+		.spare {
+			display: none;
+		}
 	}
+
 	/* Two choices in one control. The radios lie over their half, unseen. */
 	.kinds {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		justify-self: start;
-		gap: 2px;
-		margin: 0;
-		padding: 2px;
-		border: 1px solid var(--field-edge);
+		margin: 0 0 6px;
+		padding: 3px;
+		border: 0;
 		border-radius: var(--radius);
-		background: var(--surface);
+		background: color-mix(in srgb, var(--ink) 8%, var(--surface));
 	}
 	.kinds label {
 		position: relative;
 		display: grid;
 		place-items: center;
-		/* With the edge around it, as high as a field. */
 		min-height: calc(var(--tap) - 6px);
 		padding: 0 18px;
-		border-radius: calc(var(--radius) - 3px);
+		border-radius: calc(var(--radius) - 2px);
+		color: var(--muted);
+		font-weight: 500;
 		cursor: pointer;
 	}
 	.kinds label:has(:checked) {
-		background: var(--action);
-		color: var(--action-ink);
+		background: var(--surface);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
+		color: var(--ink);
+		font-weight: 600;
 	}
 	.kinds label:has(:focus-visible) {
 		outline: 2px solid var(--link);
-		outline-offset: 3px;
+		outline-offset: 1px;
 	}
 	.kinds input {
 		position: absolute;
@@ -711,67 +784,54 @@
 	.field {
 		display: grid;
 		gap: 6px;
-		justify-items: start;
-	}
-	label,
-	.label {
-		font-weight: 600;
 	}
 	.check {
 		display: flex;
 		align-items: center;
-		gap: 12px;
+		gap: 10px;
 		min-height: var(--tap);
 		cursor: pointer;
 	}
 	.check input {
 		flex: none;
-		width: 20px;
-		height: 20px;
+		width: 18px;
+		height: 18px;
 		margin: 0;
 		accent-color: var(--action);
 	}
-	.note {
-		color: var(--muted);
-		font-weight: 400;
-	}
-	/* The amount and its VAT belong together and stand side by side. */
-	.amounts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px 16px;
-		align-items: start;
-	}
-	.amounts > :global(.field) {
-		flex: 0 1 11rem;
-	}
-	.amounts > .field:last-child {
-		flex: 1 1 12rem;
-		max-width: 20rem;
-		justify-items: stretch;
-	}
+	/* What belongs to the field above it stands right under it. */
 	.worked {
-		margin-top: -8px;
+		margin-top: -10px;
+	}
+	@container page (min-width: 40rem) {
+		.worked,
+		.warning,
+		.facts-form > .check,
+		.facts-form > .muted {
+			margin-left: calc(var(--names) + 6px);
+		}
+		.worked {
+			margin-top: -4px;
+		}
 	}
 	select {
 		appearance: none;
 		width: 100%;
-		max-width: 18rem;
 		min-height: var(--tap);
-		padding: 0 38px 0 14px;
+		padding: 0 34px 0 12px;
 		border: 1px solid var(--field-edge);
 		border-radius: var(--radius);
 		background-color: var(--surface);
 		background-image: var(--select-arrow);
 		background-repeat: no-repeat;
-		background-position: right 10px center;
-		background-size: 22px;
+		background-position: right 8px center;
+		background-size: 20px;
 		color: var(--ink);
 		font: inherit;
 	}
 	select:focus-visible {
 		outline: 2px solid var(--link);
-		outline-offset: 1px;
+		outline-offset: -1px;
 	}
 	select[aria-invalid='true'] {
 		border-color: var(--serious);
@@ -781,32 +841,14 @@
 		color: var(--serious);
 		font-size: 0.9375rem;
 	}
-	.pick,
-	.end {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px;
-	}
-	.pick label {
-		cursor: pointer;
-	}
-	/* The field for the file is not shown; its button shows where the keyboard is. */
-	.pick label:focus-within {
-		outline: 2px solid var(--link);
-		outline-offset: 2px;
-	}
-	.end .bin {
+	.ends .bin {
 		width: var(--tap);
-		margin-left: auto;
 		padding: 0;
 	}
-	.thumb {
-		max-width: min(100%, 12rem);
-		max-height: 12rem;
-		border: 1px solid var(--rule);
-		border-radius: var(--radius);
-	}
-	.file {
-		overflow-wrap: anywhere;
+	@media (max-width: 599px) {
+		.ends .bin {
+			width: var(--tap);
+			margin-left: auto;
+		}
 	}
 </style>

@@ -112,86 +112,88 @@
 
 <div class="picker">
 	<label for={id}>{label}</label>
-	<input
-		{id}
-		{name}
-		type="text"
-		role={live ? 'combobox' : undefined}
-		autocomplete="off"
-		autocapitalize={free ? undefined : 'off'}
-		spellcheck="false"
-		{placeholder}
-		{required}
-		value={text}
-		aria-expanded={live ? shown : undefined}
-		aria-controls={live ? `${id}-list` : undefined}
-		aria-autocomplete={live ? 'list' : undefined}
-		aria-activedescendant={current ? `${id}-option-${active}` : undefined}
-		aria-invalid={error ? 'true' : undefined}
-		aria-describedby={error ? `${id}-error` : undefined}
-		oninput={(event) => {
-			active = free ? -1 : 0;
-			open = true;
-			oninput(event.currentTarget.value);
-		}}
-		onfocus={(event) => {
-			if (!free) event.currentTarget.select();
-			// After a failed save the field gets the focus: the list would cover what is wrong.
-			if (!error) show();
-		}}
-		onclick={() => {
-			if (!open) show();
-		}}
-		onblur={() => {
-			open = false;
-			onleave(matches);
-		}}
-		onkeydown={key}
-	/>
-	{#if shown}
-		<!-- The field keeps the keyboard, so the list stays while it is scrolled or tapped. -->
-		<ul
-			id="{id}-list"
-			role="listbox"
-			aria-label={label}
-			onpointerdown={(event) => event.preventDefault()}
-		>
-			{#each matches as option, index (option.key)}
-				<!-- The keyboard works through the field: the arrows and Enter are handled there. -->
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<li
-					id="{id}-option-{index}"
-					role="option"
-					aria-selected={option.key === selected}
-					class={{ active: index === active }}
-					onclick={() => choose(option)}
-					onpointermove={() => (active = index)}
-					{@attach inSight(index === active)}
-				>
-					{option.name}
-				</li>
-			{:else}
-				<li class="none" role="presentation">{none}</li>
-			{/each}
-		</ul>
-	{/if}
+	<div class="box">
+		<input
+			{id}
+			{name}
+			type="text"
+			role={live ? 'combobox' : undefined}
+			autocomplete="off"
+			autocapitalize={free ? undefined : 'off'}
+			spellcheck="false"
+			{placeholder}
+			{required}
+			value={text}
+			aria-expanded={live ? shown : undefined}
+			aria-controls={live ? `${id}-list` : undefined}
+			aria-autocomplete={live ? 'list' : undefined}
+			aria-activedescendant={current ? `${id}-option-${active}` : undefined}
+			aria-invalid={error ? 'true' : undefined}
+			aria-describedby={error ? `${id}-error` : undefined}
+			oninput={(event) => {
+				active = free ? -1 : 0;
+				open = true;
+				oninput(event.currentTarget.value);
+			}}
+			onfocus={(event) => {
+				if (!free) event.currentTarget.select();
+				// After a failed save the field gets the focus: the list would cover what is wrong.
+				if (!error) show();
+			}}
+			onclick={() => {
+				if (!open) show();
+			}}
+			onblur={() => {
+				open = false;
+				onleave(matches);
+			}}
+			onkeydown={key}
+		/>
+		{#if shown}
+			<!-- The field keeps the keyboard, so the list stays while it is scrolled or tapped. -->
+			<ul
+				id="{id}-list"
+				role="listbox"
+				aria-label={label}
+				onpointerdown={(event) => event.preventDefault()}
+			>
+				{#each matches as option, index (option.key)}
+					<!-- The keyboard works through the field: the arrows and Enter are handled there. -->
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
+					<li
+						id="{id}-option-{index}"
+						role="option"
+						aria-selected={option.key === selected}
+						class={{ active: index === active }}
+						onclick={() => choose(option)}
+						onpointermove={() => (active = index)}
+						{@attach inSight(index === active)}
+					>
+						{option.name}
+					</li>
+				{:else}
+					<li class="none" role="presentation">{none}</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
 	{#if error}<p class="error" id="{id}-error">{error}</p>{/if}
 </div>
 
 <style>
 	.picker {
-		position: relative;
 		display: grid;
 		gap: 6px;
 		min-width: 0;
 	}
-	label {
-		font-weight: 600;
+	.box {
+		position: relative;
+		min-width: 0;
 	}
 	input[type='text'] {
 		width: 100%;
 		min-height: var(--tap);
-		padding: 0 14px;
+		padding: 0 12px;
 		border: 1px solid var(--field-edge);
 		border-radius: var(--radius);
 		background: var(--surface);
@@ -201,7 +203,7 @@
 	}
 	input:focus-visible {
 		outline: 2px solid var(--link);
-		outline-offset: 1px;
+		outline-offset: -1px;
 	}
 	[aria-invalid='true'] {
 		border-color: var(--serious);
