@@ -1,5 +1,6 @@
-import type { Cookies } from '@sveltejs/kit';
+import { redirect, type Cookies } from '@sveltejs/kit';
 import { getDb } from './db.ts';
+import { diskProblem } from './disk.ts';
 import {
 	createSession,
 	deleteSession,
@@ -7,9 +8,18 @@ import {
 	SESSION_LIFETIME_SECONDS
 } from './sessions.ts';
 
-/** Signs this browser in. */
+/** Signs this browser in. When the disk takes no session, the login screen says why. */
 export function startSession(cookies: Cookies, url: URL): void {
-	setSessionCookie(cookies, url, createSession(getDb(), Math.floor(Date.now() / 1000)));
+	let token: string;
+	try {
+		token = createSession(getDb(), Math.floor(Date.now() / 1000));
+	} catch (error) {
+		const problem = diskProblem(error);
+		if (!problem) throw error;
+		console.error('Stuiver could not store that someone signed in.', error);
+		redirect(303, `/login?disk=${problem}`);
+	}
+	setSessionCookie(cookies, url, token);
 }
 
 /** Hands the browser the cookie, to keep for as long as the session lasts. */

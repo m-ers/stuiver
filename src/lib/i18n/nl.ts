@@ -27,6 +27,14 @@ export const nl = {
 		toOverview: 'Terug naar overzicht'
 	},
 
+	/** Why the server cannot store something, as the end of a sentence. */
+	disk: {
+		full: 'de schijf van de server is vol',
+		readonly: 'Stuiver kan niet schrijven in de map data',
+		broken: 'de schijf van de server geeft fouten',
+		unknown: 'zie het logboek van de server'
+	},
+
 	menu: {
 		skipToContent: 'Ga naar inhoud',
 		home: 'Stuiver, naar het overzicht',
@@ -394,6 +402,7 @@ export const nl = {
 		resetHelp: 'Voer dit commando uit op de server en kies een nieuw wachtwoord.',
 		wrongPassword: 'Onjuist wachtwoord.',
 		tooManyAttempts: (wait: string) => `Te veel inlogpogingen. ${wait}`,
+		notStored: (reason: string) => `Inloggen lukt niet: ${reason}.`,
 		withPocketId: 'Inloggen met Pocket ID',
 		pocketIdProblems: {
 			refused: 'Dit Pocket ID-account heeft geen toegang. Meer informatie staat in het logboek.',
@@ -479,6 +488,10 @@ export const nl = {
 			'Niet versleuteld. Goede back-ups, ook buitenshuis, zijn uw eigen verantwoordelijkheid.',
 		restoreExplanation: 'Terugzetten gaat op de server en alleen in een lege installatie.',
 		download: 'Back-up downloaden',
+		downloadFailed: (reason: string) => `Downloaden van de back-up lukt niet: ${reason}.`,
+		/** The copy that Stuiver itself keeps ready in the data folder. */
+		lastCopy: (moment: string) => `Laatste kopie voor de back-up van uw server: ${moment}.`,
+		copyFailed: (reason: string) => `De kopie voor de back-up lukt niet: ${reason}.`,
 		backupFileName: (moment: string) => `stuiver-back-up-${moment}.db`,
 		zipFileName: (year: number) => `stuiver-${year}.zip`,
 		fileNames: {

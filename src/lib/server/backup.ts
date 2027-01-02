@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { createReadStream, fstatSync, mkdtempSync, openSync, readdirSync, rmSync } from 'node:fs';
 import type { ReadStream } from 'node:fs';
 import { join } from 'node:path';
+import { copyTo } from './snapshot.ts';
 
 const PREFIX = 'download-';
 
@@ -21,7 +22,7 @@ export function backupFile(
 	const folder = mkdtempSync(join(dataDir, PREFIX));
 	try {
 		const file = join(folder, 'stuiver.db');
-		db.prepare('VACUUM INTO ?').run(file);
+		copyTo(db, file);
 		const copy = new Database(file);
 		try {
 			// Overwrites what is deleted, so nothing of the sessions stays behind in the file.

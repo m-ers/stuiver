@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { diskProblem } from './disk.ts';
 
 export const SESSION_COOKIE = 'stuiver_session';
 
@@ -10,6 +11,18 @@ export const SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
 const REFRESH_AFTER_SECONDS = 60 * 60;
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+// Reading has to go on when the disk is full or cannot be written. What is only kept up to
+// date here is then left as it was. Returns whether it was stored.
+function storeIfPossible(write: () => void): boolean {
+	try {
+		write();
+		return true;
+	} catch (error) {
+		if (!diskProblem(error)) throw error;
+		return false;
+	}
+}
 
 /** Starts a session and returns the secret value for the browser's cookie. */
 export function createSession(db: Database.Database, now: number): string {
@@ -33,16 +46,16 @@ export function validateSession(db: Database.Database, token: string, now: numbe
 		.get(tokenHash) as { last_seen_at: number; expires_at: number } | undefined;
 	if (!row) return 'none';
 	if (row.expires_at <= now) {
-		db.prepare('DELETE FROM session WHERE token_hash = ?').run(tokenHash);
+		storeIfPossible(() => db.prepare('DELETE FROM session WHERE token_hash = ?').run(tokenHash));
 		return 'none';
 	}
 	if (now - row.last_seen_at >= REFRESH_AFTER_SECONDS) {
-		db.prepare('UPDATE session SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?').run(
-			now,
-			now + SESSION_LIFETIME_SECONDS,
-			tokenHash
+		const renewed = storeIfPossible(() =>
+			db
+				.prepare('UPDATE session SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?')
+				.run(now, now + SESSION_LIFETIME_SECONDS, tokenHash)
 		);
-		return 'renewed';
+		return renewed ? 'renewed' : 'valid';
 	}
 	return 'valid';
 }
@@ -61,5 +74,5 @@ export function deleteOtherSessions(db: Database.Database, keepToken?: string): 
 }
 
 export function deleteExpiredSessions(db: Database.Database, now: number): void {
-	db.prepare('DELETE FROM session WHERE expires_at <= ?').run(now);
+	storeIfPossible(() => db.prepare('DELETE FROM session WHERE expires_at <= ?').run(now));
 }

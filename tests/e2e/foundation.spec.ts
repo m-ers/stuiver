@@ -239,6 +239,16 @@ test('the login screen says so when it is opened on another address than the con
 	).toBeVisible();
 });
 
+test('the login screen says why signing in cannot be stored', async ({ page }) => {
+	await page.goto('/login?disk=full');
+	await expect(page.getByRole('alert')).toHaveText(
+		'Inloggen lukt niet: de schijf van de server is vol.'
+	);
+	await page.goto('/login?disk=iets');
+	await expect(page.getByRole('heading', { name: 'Inloggen' })).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('without Pocket ID there is no button and no way in through it', async ({ page }) => {
 	await page.goto('/login');
 	await expect(page.getByText('Pocket ID')).toHaveCount(0);

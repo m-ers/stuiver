@@ -70,6 +70,10 @@
 	</div>
 </div>
 
+{#if data.copyProblem}
+	<Notice kind="serious"><p>{t.dataExport.copyFailed(t.disk[data.copyProblem])}</p></Notice>
+{/if}
+
 {#if data.companyMissing.length > 0}
 	<Notice kind="warn">
 		<p>{o.companyIncomplete}</p>

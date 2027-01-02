@@ -19,6 +19,10 @@
 
 <OriginCheck configuredOrigin={data.configuredOrigin} />
 
+{#if data.diskProblem}
+	<Notice kind="serious"><p>{t.login.notStored(t.disk[data.diskProblem])}</p></Notice>
+{/if}
+
 {#if data.pocketId && data.pocketIdProblem}
 	<Notice kind="serious"><p>{t.login.pocketIdProblems[data.pocketIdProblem]}</p></Notice>
 {/if}
