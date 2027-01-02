@@ -355,9 +355,19 @@ export type InvoiceFormErrors = {
 	line: LineErrors[];
 };
 
+/** A client to choose, with what the form says about them once they are chosen. */
+export type FormClient = {
+	id: number;
+	name: string;
+	/** What stands under the name on the invoice. */
+	address: string[];
+	/** How many days they have to pay. */
+	termDays: number;
+};
+
 /** What the invoice form needs next to the values themselves. */
 export type InvoiceFormContext = {
-	clients: { id: number; name: string }[];
+	clients: FormClient[];
 	/** The kinds of VAT a line may have, for the day of supply the form starts with. */
 	allowedVat: SaleVat[];
 	/** Where the day of supply still decides those kinds: since when each scheme applies. */

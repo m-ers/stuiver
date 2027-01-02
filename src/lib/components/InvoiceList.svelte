@@ -70,8 +70,12 @@
 		</div>
 		<ul>
 			{#each invoices as invoice (invoice.id)}
+				{const state = $derived(invoiceState(invoice, today))}
 				<li>
-					<a href="/invoices/{invoice.id}">
+					<a
+						href="/invoices/{invoice.id}"
+						class={{ settled: !['draft', 'open', 'late', 'refund'].includes(state) }}
+					>
 						<!-- The number is what an invoice goes by, so it comes first. -->
 						<span class="number figures">{invoice.number ?? t.invoices.states.draft}</span>
 						<span class="sub">
@@ -85,7 +89,7 @@
 								{formatDateShort(invoice.dueDate, t.locale)}
 							{/if}
 						</span>
-						<span class="state"><StateBadge state={invoiceState(invoice, today)} /></span>
+						<span class="state"><StateBadge {state} /></span>
 						<span class="amount figures">{formatMoney(invoice.total, t.locale)}</span>
 					</a>
 				</li>
@@ -159,6 +163,10 @@
 		font-weight: 600;
 		white-space: nowrap;
 	}
+	/* What is settled steps back: the eye goes to what still has to come in. */
+	.settled .amount {
+		font-weight: 400;
+	}
 
 	@container list (min-width: 44rem) {
 		.table {
@@ -186,7 +194,7 @@
 			border-bottom: 1px solid var(--rule);
 			color: var(--muted);
 			font-size: 0.875rem;
-			font-weight: 600;
+			font-weight: 500;
 		}
 		li a {
 			grid-template-areas: none;
@@ -214,13 +222,13 @@
 		.date {
 			grid-column: 3;
 			grid-row: 1;
-			color: var(--ink);
 			font-size: 1.0625rem;
 		}
 		.due {
 			display: block;
 			grid-column: 4;
 			grid-row: 1;
+			color: var(--muted);
 		}
 		.state {
 			grid-area: auto;
@@ -235,6 +243,8 @@
 		}
 		.head .number,
 		.head .client,
+		.head .due,
+		.head .amount,
 		.head .date {
 			color: inherit;
 			font-size: inherit;

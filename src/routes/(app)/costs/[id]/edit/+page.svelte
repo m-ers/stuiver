@@ -17,16 +17,8 @@
 </svelte:head>
 
 <a class="back" href="/costs/{data.id}">{data.supplier}</a>
-<h1>{t.costs.edit}</h1>
-
-{#if hasErrors}
-	<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
-{/if}
-{#if data.paidByBank}
-	<Notice kind="warn"><p>{t.bank.costChangeUnlinks}</p></Notice>
-{/if}
-
 <CostForm
+	title={t.costs.edit}
 	{values}
 	{errors}
 	schemes={data.schemes}
@@ -39,4 +31,11 @@
 	receipt={data.receipt}
 	supplierWas={form?.supplierWas ?? data.values.supplier}
 	back="/costs/{data.id}"
-/>
+>
+	{#if hasErrors}
+		<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
+	{/if}
+	{#if data.paidByBank}
+		<Notice kind="warn"><p>{t.bank.costChangeUnlinks}</p></Notice>
+	{/if}
+</CostForm>

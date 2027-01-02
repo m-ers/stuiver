@@ -123,7 +123,9 @@
 		min-width: 0;
 		padding: 20px;
 		border: 1px solid var(--rule);
-		border-radius: var(--radius-card);
+		/* A sheet of paper has corners. */
+		border-radius: 3px;
+		box-shadow: 0 1px 3px rgb(21 38 43 / 0.08);
 		background: var(--background);
 		color: var(--ink);
 		font-size: 1rem;

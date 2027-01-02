@@ -8,9 +8,11 @@
 		/** The id of the chosen client as text, or empty while none is chosen. */
 		value: string;
 		error?: string;
+		/** Told who was chosen, by id as text; empty while nobody is. */
+		onchange?: (clientId: string) => void;
 	};
 
-	let { clients, value, error }: Props = $props();
+	let { clients, value, error, onchange }: Props = $props();
 	const t = $derived(pageTexts());
 
 	const options = $derived(clients.map(({ id, name }) => ({ key: String(id), name })));
@@ -26,6 +28,7 @@
 	function choose(option: { key: string; name: string }) {
 		chosen = option.key;
 		typed = option.name;
+		onchange?.(chosen);
 	}
 
 	/** Leaving the field with exactly one client that fits is the same as choosing it. */
@@ -49,6 +52,7 @@
 	oninput={(text) => {
 		typed = text;
 		chosen = '';
+		onchange?.('');
 	}}
 	onchoose={choose}
 	onleave={leave}

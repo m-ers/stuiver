@@ -2,8 +2,15 @@
 	import DateField from '#lib/components/DateField.svelte';
 	import ClientPicker from '#lib/components/ClientPicker.svelte';
 	import { CalendarRange, GripVertical, Plus, Trash2 } from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { formatDateInput, isIsoDate, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
+	import {
+		addDays,
+		formatDateInput,
+		isIsoDate,
+		todayInTheNetherlands,
+		yearOf
+	} from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { periodText, totalLines } from '#lib/invoice-document.ts';
 	import {
@@ -31,13 +38,17 @@
 	import Notice from './Notice.svelte';
 
 	type Props = {
+		/** What is being made or changed, as the title of the screen. */
+		title: string;
+		/** What went wrong, between the title and the sheet. */
+		children?: Snippet;
 		values: InvoiceFormValues;
 		errors: InvoiceFormErrors;
 		context: InvoiceFormContext;
 		/** Where "back" leads: the screen this form was opened from. */
 		backHref: string;
 	};
-	let { values, errors, context, backHref }: Props = $props();
+	let { title, children, values, errors, context, backHref }: Props = $props();
 	const t = $derived(pageTexts());
 	const id = $props.id();
 
@@ -77,6 +88,17 @@
 	/** The form was sent but no answer came back. */
 	let notSent = $state(false);
 	let listElement: HTMLOListElement | undefined = $state();
+
+	/** The client the invoice is for, by id as text. */
+	// svelte-ignore state_referenced_locally
+	let clientId = $state(values.clientId);
+	const client = $derived(context.clients.find(({ id }) => String(id) === clientId));
+	/** The day to pay by, as it will stand on the invoice. */
+	const dueDate = $derived(
+		client && !context.isCreditNote && isIsoDate(invoiceDate)
+			? formatDateInput(addDays(invoiceDate, client.termDays))
+			: null
+	);
 
 	/** With a period on every line the delivery date follows from them: the latest end. */
 	const followed = $derived(
@@ -186,6 +208,32 @@
 	const vatLabel = (kind: string) =>
 		isSaleVat(kind) ? t.invoices.vatChoice[kind](vatRateOf(kind, rulesFor(rulesYear)) ?? 0) : kind;
 
+	/** Enter in a figure goes on with the next line, and makes one after the last. */
+	function onwards(event: KeyboardEvent, index: number) {
+		if (event.key !== 'Enter') return;
+		event.preventDefault();
+		if (index === lines.length - 1) {
+			if (lines.length < MAX_LINES) addLine();
+		} else {
+			listElement?.children[index + 1]?.querySelector<HTMLElement>('textarea')?.focus();
+		}
+	}
+
+	/**
+	 * The number that stands there is replaced by what is typed, not added to. A click puts the
+	 * cursor in it after the field got the keyboard, so the first click selects it once more.
+	 */
+	let entered: HTMLInputElement | null = null;
+	function enter({ currentTarget }: { currentTarget: HTMLInputElement }) {
+		currentTarget.select();
+		entered = currentTarget;
+	}
+	function click({ currentTarget }: { currentTarget: HTMLInputElement }) {
+		const { selectionStart, selectionEnd } = currentTarget;
+		if (entered === currentTarget && selectionStart === selectionEnd) currentTarget.select();
+		entered = null;
+	}
+
 	/** A line as numbers, or null while it cannot be read as such yet. */
 	function itemOf(line: LineValues): LineItem | null {
 		const quantity = parseQuantity(line.quantity);
@@ -273,6 +321,9 @@
 		}
 	}
 
+	const periodOpen = (line: Line) =>
+		line.open ?? Boolean(line.errors.periodFrom || line.errors.periodTo);
+
 	/** What the closed control of a line says: its period, once it can be read as one. */
 	function periodLabel(line: LineValues) {
 		const from = line.periodFrom || line.periodTo;
@@ -290,7 +341,7 @@
 </script>
 
 <form
-	class="form wide"
+	class="work"
 	method="POST"
 	novalidate
 	{@attach enhance(() => {
@@ -311,266 +362,304 @@
 	{#if context.revision !== null}
 		<input type="hidden" name="revision" value={context.revision} />
 	{/if}
-	<div class="group head">
-		{#if context.isCreditNote}
-			{const client = $derived(context.clients.find(({ id }) => String(id) === values.clientId))}
-			<input type="hidden" name="clientId" value={values.clientId} />
-			<div class="field">
-				<span class="label">{t.invoices.client}</span>
-				<p>{client?.name}</p>
+	<h1>{title}</h1>
+	{@render children?.()}
+
+	<!-- Laid out as the invoice itself: the client and the facts, the lines, the totals. -->
+	<div class="sheet">
+		<div class="parties">
+			<div class="client">
+				{#if context.isCreditNote}
+					<input type="hidden" name="clientId" value={values.clientId} />
+					<div class="field">
+						<span class="label">{t.invoices.client}</span>
+						<p class="name">{client?.name}</p>
+					</div>
+				{:else}
+					<ClientPicker
+						clients={context.clients}
+						value={values.clientId}
+						error={errors.clientId}
+						onchange={(chosen) => (clientId = chosen)}
+					/>
+				{/if}
+				{#if client && client.address.length > 0}
+					<div class="address">
+						{#each client.address as line, index (index)}<p>{line}</p>{/each}
+					</div>
+				{/if}
 			</div>
-		{:else}
-			<ClientPicker clients={context.clients} value={values.clientId} error={errors.clientId} />
-		{/if}
 
-		<div class="dates">
-			<DateField
-				label={t.invoices.invoiceDate}
-				name="invoiceDate"
-				value={invoiceDate}
-				onchange={(value) => (invoiceDate = value)}
-				error={errors.invoiceDate}
-				required
-			/>
-			{#if followed}
-				<div class="field">
-					<span class="label">{t.invoices.deliveryDate}</span>
-					<p class="followed figures">{formatDateInput(followed)}</p>
-					<!-- What was typed stays, for when a line loses its period. -->
-					<input type="hidden" name="deliveryDate" value={deliveryDate} />
-				</div>
-			{:else}
+			<div class="facts-form">
 				<DateField
-					label={t.invoices.deliveryDate}
-					name="deliveryDate"
-					value={deliveryDate}
-					onchange={(value) => (deliveryDate = value)}
-					error={errors.deliveryDate}
-					note={t.optional}
+					label={t.invoices.invoiceDate}
+					name="invoiceDate"
+					value={invoiceDate}
+					onchange={(value) => (invoiceDate = value)}
+					error={errors.invoiceDate}
+					required
 				/>
-			{/if}
+				{#if followed}
+					<div class="field">
+						<span class="label">{t.invoices.deliveryDate}</span>
+						<p class="followed figures">{formatDateInput(followed)}</p>
+						<!-- What was typed stays, for when a line loses its period. -->
+						<input type="hidden" name="deliveryDate" value={deliveryDate} />
+					</div>
+				{:else}
+					<DateField
+						label={t.invoices.deliveryDate}
+						name="deliveryDate"
+						value={deliveryDate}
+						onchange={(value) => (deliveryDate = value)}
+						error={errors.deliveryDate}
+						note={t.optional}
+					/>
+				{/if}
+				{#if dueDate}
+					<div class="field">
+						<span class="label">{t.invoices.dueDate}</span>
+						<p class="followed figures">{dueDate}</p>
+					</div>
+				{/if}
+				<Field
+					label={t.invoices.reference}
+					name="reference"
+					value={values.reference}
+					error={errors.reference}
+					note={t.optional}
+					autocomplete="off"
+				/>
+			</div>
 		</div>
-		<Field
-			label={t.invoices.reference}
-			name="reference"
-			value={values.reference}
-			error={errors.reference}
-			note={t.optional}
-			autocomplete="off"
-		/>
-	</div>
 
-	<section class="group lines" aria-labelledby="{id}-lines">
-		<div>
-			<h2 id="{id}-lines">{t.invoices.lines}</h2>
-			{#if allowedVat.length > 1}<p class="muted">{t.invoices.pricesExVat}</p>{/if}
-		</div>
-		{#if errors.lines}<p class="error" id="{id}-lines-error">{errors.lines}</p>{/if}
+		<section class={['lines', { 'with-vat': allowedVat.length > 1 }]} aria-labelledby="{id}-lines">
+			<div class="intro">
+				<h2 id="{id}-lines">{t.invoices.lines}</h2>
+				{#if allowedVat.length > 1}<p class="muted">{t.invoices.pricesExVat}</p>{/if}
+			</div>
+			{#if errors.lines}<p class="error wrong" id="{id}-lines-error">{errors.lines}</p>{/if}
 
-		<ol bind:this={listElement} aria-describedby={errors.lines ? `${id}-lines-error` : undefined}>
-			{#each lines as line, index (line.key)}
-				{const n = $derived(index + 1)}
-				{const field = $derived(`${id}-${line.key}`)}
-				<li
-					class={{ 'with-vat': allowedVat.length > 1, dragged: dragged === line.key }}
-					aria-label={t.invoices.line(n)}
-				>
-					{#if lines.length > 1}
-						<button
-							type="button"
-							class="grip"
-							aria-label={t.invoices.moveLine(n)}
-							title={t.invoices.moveLine(n)}
-							onpointerdown={(event) => drag(event, line.key)}
-							onkeydown={(event) => nudge(event, line.key)}
-						>
-							<GripVertical size={18} aria-hidden="true" />
-						</button>
-					{/if}
-					<div class="field description">
-						<label for="{field}-description">{t.invoices.description}</label>
-						<textarea
-							id="{field}-description"
-							name="description"
-							rows="1"
-							bind:value={line.description}
-							oninput={(event) => fit(event.currentTarget)}
-							{@attach fit}
-							aria-invalid={line.errors.description ? 'true' : undefined}
-							aria-describedby={line.errors.description ? `${field}-description-error` : undefined}
-						></textarea>
-						{#if line.errors.description}
-							<p class="error" id="{field}-description-error">{line.errors.description}</p>
-						{/if}
-					</div>
-					<div class="field quantity">
-						<label for="{field}-quantity">{t.invoices.quantity}</label>
-						<input
-							id="{field}-quantity"
-							name="quantity"
-							class="figures"
-							bind:value={line.quantity}
-							inputmode={context.isCreditNote ? undefined : 'decimal'}
-							autocomplete="off"
-							aria-invalid={line.errors.quantity ? 'true' : undefined}
-							aria-describedby={line.errors.quantity ? `${field}-quantity-error` : undefined}
-						/>
-						{#if line.errors.quantity}
-							<p class="error" id="{field}-quantity-error">{line.errors.quantity}</p>
-						{/if}
-					</div>
-					<div class="field price">
-						<label for="{field}-price">{t.invoices.unitPrice}</label>
-						<input
-							id="{field}-price"
-							name="unitPrice"
-							class="figures"
-							bind:value={line.unitPrice}
-							inputmode="decimal"
-							autocomplete="off"
-							placeholder="0,00"
-							aria-invalid={line.errors.unitPrice ? 'true' : undefined}
-							aria-describedby={line.errors.unitPrice ? `${field}-price-error` : undefined}
-						/>
-						{#if line.errors.unitPrice}
-							<p class="error" id="{field}-price-error">{line.errors.unitPrice}</p>
-						{/if}
-					</div>
-					{#if allowedVat.length > 1}
-						<div class="field vat">
-							<label for="{field}-vat">{t.invoices.vat}</label>
-							<select
-								id="{field}-vat"
-								name="vat"
-								bind:value={() => shownVat(line.vat), (kind) => (line.vat = kind)}
+			<!-- Each field is named itself, for who does not see the table. -->
+			<div class="columns" aria-hidden="true">
+				<span class="description">{t.invoices.description}</span>
+				<span class="quantity">{t.invoices.quantity}</span>
+				<span class="price">
+					{t.invoices.unitPrice}
+					{#if allowedVat.length > 1}<small>{t.invoices.exVat}</small>{/if}
+				</span>
+				{#if allowedVat.length > 1}<span class="vat">{t.invoices.vat}</span>{/if}
+				<span class="amount">{t.invoices.amount}</span>
+			</div>
+
+			<ol bind:this={listElement} aria-describedby={errors.lines ? `${id}-lines-error` : undefined}>
+				{#each lines as line, index (line.key)}
+					{const n = $derived(index + 1)}
+					{const field = $derived(`${id}-${line.key}`)}
+					<li class={{ dragged: dragged === line.key }} aria-label={t.invoices.line(n)}>
+						{#if lines.length > 1}
+							<button
+								type="button"
+								class="grip"
+								aria-label={t.invoices.moveLine(n)}
+								title={t.invoices.moveLine(n)}
+								onpointerdown={(event) => drag(event, line.key)}
+								onkeydown={(event) => nudge(event, line.key)}
 							>
-								{#each allowedVat as kind (kind)}
-									<option value={kind}>{vatLabel(kind)}</option>
-								{/each}
-							</select>
+								<GripVertical size={18} aria-hidden="true" />
+							</button>
+						{/if}
+						<div class="field description">
+							<label for="{field}-description">{t.invoices.description}</label>
+							<textarea
+								id="{field}-description"
+								name="description"
+								rows="1"
+								bind:value={line.description}
+								oninput={(event) => fit(event.currentTarget)}
+								{@attach fit}
+								aria-invalid={line.errors.description ? 'true' : undefined}
+								aria-describedby={line.errors.description
+									? `${field}-description-error`
+									: undefined}></textarea>
+							{#if line.errors.description}
+								<p class="error" id="{field}-description-error">{line.errors.description}</p>
+							{/if}
 						</div>
-					{:else}
-						<input type="hidden" name="vat" value={shownVat(line.vat)} />
-					{/if}
-					<p class="amount">
-						<span class="label">{t.invoices.amount}</span>
-						<span class="figures">{amountText(line) || '–'}</span>
-					</p>
-					<details
-						class="period"
-						bind:open={
-							() => line.open ?? Boolean(line.errors.periodFrom || line.errors.periodTo),
-							(open) => (line.open = open)
-						}
-					>
-						<summary>
-							<CalendarRange size={16} aria-hidden="true" />
-							{periodLabel(line)}
-						</summary>
-						<div class="period-fields">
-							{#key line.filled}
-								<DateField
-									label={t.invoices.periodFrom}
-									name="periodFrom"
-									value={line.periodFrom ?? ''}
-									onchange={(value) => (line.periodFrom = value)}
-									error={line.errors.periodFrom}
-									width="short"
-								/>
-								<DateField
-									label={t.invoices.periodTo}
-									name="periodTo"
-									value={line.periodTo ?? ''}
-									onchange={(value) => (line.periodTo = value)}
-									error={line.errors.periodTo}
-									note={t.optional}
-									width="short"
-								/>
-							{/key}
-							<div class="field choice">
-								<label for="{field}-period">{t.invoices.periodChoice}</label>
+						<div class="field quantity">
+							<label for="{field}-quantity">{t.invoices.quantity}</label>
+							<input
+								id="{field}-quantity"
+								name="quantity"
+								class="figures"
+								bind:value={line.quantity}
+								onfocus={enter}
+								onclick={click}
+								onkeydown={(event) => onwards(event, index)}
+								inputmode={context.isCreditNote ? undefined : 'decimal'}
+								autocomplete="off"
+								aria-invalid={line.errors.quantity ? 'true' : undefined}
+								aria-describedby={line.errors.quantity ? `${field}-quantity-error` : undefined}
+							/>
+							{#if line.errors.quantity}
+								<p class="error" id="{field}-quantity-error">{line.errors.quantity}</p>
+							{/if}
+						</div>
+						<div class="field price">
+							<label for="{field}-price">{t.invoices.unitPrice}</label>
+							<input
+								id="{field}-price"
+								name="unitPrice"
+								class="figures"
+								bind:value={line.unitPrice}
+								onfocus={enter}
+								onclick={click}
+								onkeydown={(event) => onwards(event, index)}
+								inputmode="decimal"
+								autocomplete="off"
+								placeholder="0,00"
+								aria-invalid={line.errors.unitPrice ? 'true' : undefined}
+								aria-describedby={line.errors.unitPrice ? `${field}-price-error` : undefined}
+							/>
+							{#if line.errors.unitPrice}
+								<p class="error" id="{field}-price-error">{line.errors.unitPrice}</p>
+							{/if}
+						</div>
+						{#if allowedVat.length > 1}
+							<div class="field vat">
+								<label for="{field}-vat">{t.invoices.vat}</label>
 								<select
-									id="{field}-period"
-									name="periodChoice"
-									onchange={(event) => {
-										choosePeriod(line, event.currentTarget.value);
-										event.currentTarget.value = '';
-									}}
+									id="{field}-vat"
+									name="vat"
+									bind:value={() => shownVat(line.vat), (kind) => (line.vat = kind)}
 								>
-									<option value="">{t.invoices.periodChoose}</option>
-									{#each periodChoices as group (group.label)}
-										<optgroup label={group.label}>
-											{#each group.options as option (option.key)}
-												<option value={option.key}>{option.label}</option>
-											{/each}
-										</optgroup>
+									{#each allowedVat as kind (kind)}
+										<option value={kind}>{vatLabel(kind)}</option>
 									{/each}
 								</select>
 							</div>
-							{#if scripted && index < lines.length - 1 && (line.periodFrom || line.periodTo)}
-								<button
-									type="button"
-									class="button quiet below"
-									onclick={() => copyPeriodDown(index)}
-								>
-									{t.invoices.periodBelow}
-								</button>
-							{/if}
-						</div>
-					</details>
-					{#if lines.length > 1}
-						<button
-							type="button"
-							class="remove"
-							aria-label={t.invoices.removeLine(n)}
-							title={t.invoices.removeLine(n)}
-							onclick={() => removeLine(line.key)}
+						{:else}
+							<input type="hidden" name="vat" value={shownVat(line.vat)} />
+						{/if}
+						<p class="amount">
+							<span class="label">{t.invoices.amount}</span>
+							<span class="figures">{amountText(line) || '–'}</span>
+						</p>
+						<details
+							class={['period', { bare: !line.periodFrom && !line.periodTo && !periodOpen(line) }]}
+							bind:open={() => periodOpen(line), (open) => (line.open = open)}
 						>
-							<Trash2 size={20} aria-hidden="true" />
-						</button>
-					{/if}
-				</li>
-			{/each}
-		</ol>
+							<summary title={t.invoices.period}>
+								<CalendarRange size={16} aria-hidden="true" />
+								<span>{periodLabel(line)}</span>
+							</summary>
+							<div class="period-fields">
+								{#key line.filled}
+									<DateField
+										label={t.invoices.periodFrom}
+										name="periodFrom"
+										value={line.periodFrom ?? ''}
+										onchange={(value) => (line.periodFrom = value)}
+										error={line.errors.periodFrom}
+										width="short"
+									/>
+									<DateField
+										label={t.invoices.periodTo}
+										name="periodTo"
+										value={line.periodTo ?? ''}
+										onchange={(value) => (line.periodTo = value)}
+										error={line.errors.periodTo}
+										note={t.optional}
+										width="short"
+									/>
+								{/key}
+								<div class="field choice">
+									<label for="{field}-period">{t.invoices.periodChoice}</label>
+									<select
+										id="{field}-period"
+										name="periodChoice"
+										onchange={(event) => {
+											choosePeriod(line, event.currentTarget.value);
+											event.currentTarget.value = '';
+										}}
+									>
+										<option value="">{t.invoices.periodChoose}</option>
+										{#each periodChoices as group (group.label)}
+											<optgroup label={group.label}>
+												{#each group.options as option (option.key)}
+													<option value={option.key}>{option.label}</option>
+												{/each}
+											</optgroup>
+										{/each}
+									</select>
+								</div>
+								{#if scripted && index < lines.length - 1 && (line.periodFrom || line.periodTo)}
+									<button
+										type="button"
+										class="button quiet below"
+										onclick={() => copyPeriodDown(index)}
+									>
+										{t.invoices.periodBelow}
+									</button>
+								{/if}
+							</div>
+						</details>
+						{#if lines.length > 1}
+							<button
+								type="button"
+								class="remove"
+								aria-label={t.invoices.removeLine(n)}
+								title={t.invoices.removeLine(n)}
+								onclick={() => removeLine(line.key)}
+							>
+								<Trash2 size={18} aria-hidden="true" />
+							</button>
+						{/if}
+					</li>
+				{/each}
+			</ol>
 
-		{#if lines.length < MAX_LINES}
-			<button type="button" class="button quiet add" onclick={() => addLine()}>
-				<Plus size={20} aria-hidden="true" />
-				{t.invoices.addLine}
-			</button>
-		{/if}
-
-		<dl class="totals" aria-live="polite">
-			{#each totals as total, index (index)}
-				<div class={{ strong: total.strong }}>
-					<dt>{total.label}</dt>
-					<dd class="figures">{total.value}</dd>
+			{#if lines.length < MAX_LINES}
+				<div class="more">
+					<button type="button" class="add" onclick={() => addLine()}>
+						<Plus size={18} aria-hidden="true" />
+						{t.invoices.addLine}
+					</button>
 				</div>
-			{/each}
-		</dl>
-	</section>
+			{/if}
+		</section>
 
-	<div class="group">
-		<div class="field">
-			<label for="{id}-note">{t.invoices.note}</label>
-			<p class="hint" id="{id}-note-hint">{t.invoices.noteHint}</p>
-			<textarea
-				id="{id}-note"
-				name="note"
-				rows="3"
-				value={values.note}
-				oninput={(event) => fit(event.currentTarget)}
-				{@attach fit}
-				aria-invalid={errors.note ? 'true' : undefined}
-				aria-describedby="{id}-note-hint{errors.note ? ` ${id}-note-error` : ''}"></textarea>
-			{#if errors.note}<p class="error" id="{id}-note-error">{errors.note}</p>{/if}
+		<div class="foot">
+			<div class="field note">
+				<label for="{id}-note">{t.invoices.note}</label>
+				<p class="hint" id="{id}-note-hint">{t.invoices.noteHint}</p>
+				<textarea
+					id="{id}-note"
+					name="note"
+					rows="3"
+					value={values.note}
+					oninput={(event) => fit(event.currentTarget)}
+					{@attach fit}
+					aria-invalid={errors.note ? 'true' : undefined}
+					aria-describedby="{id}-note-hint{errors.note ? ` ${id}-note-error` : ''}"></textarea>
+				{#if errors.note}<p class="error" id="{id}-note-error">{errors.note}</p>{/if}
+			</div>
+
+			<dl class="totals" aria-live="polite">
+				{#each totals as total, index (index)}
+					<div class={{ strong: total.strong }}>
+						<dt>{total.label}</dt>
+						<dd class="figures">{total.value}</dd>
+					</div>
+				{/each}
+			</dl>
 		</div>
 	</div>
 
 	{#if notSent}
 		<Notice kind="serious"><p>{t.invoices.notSent}</p></Notice>
 	{/if}
-	<div class="actions">
+	<div class="ends">
 		<button class="button" disabled={busy}>{t.save}</button>
 		<a class="button quiet" href={backHref}>{t.cancel}</a>
 	</div>
@@ -582,10 +671,6 @@
 		gap: 6px;
 		min-width: 0;
 	}
-	label,
-	.label {
-		font-weight: 600;
-	}
 	.hint {
 		margin-top: -4px;
 		color: var(--muted);
@@ -596,7 +681,7 @@
 	textarea {
 		width: 100%;
 		min-height: var(--tap);
-		padding: 0 14px;
+		padding: 0 12px;
 		border: 1px solid var(--field-edge);
 		border-radius: var(--radius);
 		background: var(--surface);
@@ -606,24 +691,24 @@
 	textarea {
 		display: block;
 		/* One line of text is then exactly as high as the fields beside it. */
-		padding: calc((var(--tap) - 1.5em - 2px) / 2) 14px;
+		padding: calc((var(--tap) - 1.5em - 2px) / 2) 12px;
 		resize: none;
 		overflow: hidden;
 	}
 	select {
 		appearance: none;
-		padding-right: 38px;
+		padding-right: 34px;
 		background-image: var(--select-arrow);
 		background-repeat: no-repeat;
-		background-position: right 10px center;
-		background-size: 22px;
+		background-position: right 8px center;
+		background-size: 20px;
 		text-overflow: ellipsis;
 	}
 	input:focus-visible,
 	select:focus-visible,
 	textarea:focus-visible {
 		outline: 2px solid var(--link);
-		outline-offset: 1px;
+		outline-offset: -1px;
 		border-radius: var(--radius);
 	}
 	[aria-invalid='true'] {
@@ -635,28 +720,72 @@
 		font-size: 0.9375rem;
 	}
 
-	/* Under each other on a phone: a date field does not shrink to half its width. */
-	.dates {
-		display: grid;
-		gap: 18px 12px;
-		align-items: start;
+	/* The sheet: three parts, divided by lines. */
+	.sheet {
+		--side: 20px;
+		/* What stands beside a figure, such as the bin, has its place in the margin. */
+		container: invoice / inline-size;
 	}
-	@media (min-width: 480px) {
-		.dates {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+	.parties,
+	.foot {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 20px;
+		padding: 20px var(--side);
+	}
+	.client {
+		display: grid;
+		gap: 10px;
+		align-content: start;
+	}
+	.client .name {
+		font-weight: 600;
+	}
+	.address {
+		color: var(--muted);
+		overflow-wrap: anywhere;
+	}
+	.followed {
+		display: flex;
+		align-items: center;
+		min-height: var(--tap);
+		/* In line with the dates in the fields around it. */
+		padding-left: 13px;
+	}
+
+	/* The facts are short: beside their names on a phone too, unless it is a narrow one. */
+	@container invoice (min-width: 20rem) {
+		.facts-form {
+			--field-columns: 6.75rem minmax(0, 1fr);
+			--label-drop: calc((var(--tap) - 1.5em) / 2);
+			gap: 10px;
 		}
 	}
 
 	/* The lines. On a phone each line is a block of its own: the description, then the
 	   figures side by side, then the amount with the button to take the line away. */
+	.intro,
+	.wrong,
+	.more {
+		padding-inline: var(--side);
+	}
+	.intro {
+		padding-block: 16px 0;
+		border-top: 1px solid var(--rule);
+	}
+	.wrong {
+		padding-block: 8px;
+	}
+	.columns {
+		display: none;
+	}
 	ol {
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		display: grid;
-		gap: 0;
 	}
 	li {
+		position: relative;
 		display: grid;
 		grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
 		grid-template-areas:
@@ -666,10 +795,9 @@
 			'amount remove';
 		gap: 12px;
 		align-items: start;
-		padding: 16px 0;
-		border-top: 1px solid var(--rule);
+		padding: 16px var(--side);
 	}
-	li.with-vat {
+	.with-vat li {
 		grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 4fr);
 		grid-template-areas:
 			'description description description'
@@ -677,9 +805,8 @@
 			'period period period'
 			'amount amount remove';
 	}
-	li:first-child {
-		padding-top: 0;
-		border-top: 0;
+	li + li {
+		border-top: 1px solid var(--rule);
 	}
 	.description {
 		grid-area: description;
@@ -725,16 +852,11 @@
 	.period-fields .choice {
 		width: 15rem;
 	}
-	.followed {
-		display: flex;
-		align-items: center;
-		min-height: var(--tap);
-	}
 	.quantity input,
 	.price input {
 		text-align: right;
 	}
-	.amount {
+	li .amount {
 		grid-area: amount;
 		display: flex;
 		align-items: baseline;
@@ -742,40 +864,31 @@
 		min-height: 44px;
 		padding-top: 10px;
 	}
-	.amount .label {
+	li .amount .label {
 		color: var(--muted);
-		font-weight: 400;
 	}
-	.remove {
+	.remove,
+	.grip {
 		grid-area: remove;
 		justify-self: end;
 		display: grid;
 		place-items: center;
 		width: 44px;
 		height: 44px;
+		padding: 0;
 		border: 0;
 		border-radius: var(--radius);
 		background: none;
 		color: var(--muted);
+		font: inherit;
 		cursor: pointer;
 	}
 	.remove:hover {
-		background: var(--paper);
 		color: var(--serious);
 	}
 	/* The grip to drag a line by. On a phone it stands beside the bin. */
 	.grip {
-		grid-area: remove;
-		justify-self: end;
 		margin-right: 48px;
-		display: grid;
-		place-items: center;
-		width: 44px;
-		height: 44px;
-		border: 0;
-		border-radius: var(--radius);
-		background: none;
-		color: var(--field-edge);
 		cursor: grab;
 		/* Dragging with a finger moves the line, not the page. */
 		touch-action: none;
@@ -784,22 +897,41 @@
 	.dragged .grip {
 		color: var(--ink);
 	}
-	/* The line that is being dragged: its fields light up, not the names above them. */
-	.dragged :is(input, textarea, select) {
-		border-color: var(--action);
-		background-color: var(--paper);
+	li.dragged {
+		background: var(--paper);
 	}
 	.dragged .grip {
 		cursor: grabbing;
 	}
+	.more {
+		padding-bottom: 8px;
+	}
 	.add {
-		justify-self: start;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: var(--tap);
+		margin-left: -8px;
+		padding: 0 8px;
+		border: 0;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--link);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.add:hover {
+		background: var(--paper);
 	}
 
-	.totals {
-		margin: 0;
-		padding-top: 14px;
+	.foot {
 		border-top: 1px solid var(--rule);
+	}
+	/* The totals come first on a phone: they belong to the lines above them. */
+	.totals {
+		order: -1;
+		margin: 0;
 	}
 	.totals div {
 		display: flex;
@@ -811,7 +943,9 @@
 		color: var(--muted);
 	}
 	.totals .strong {
-		margin-top: 6px;
+		margin-top: 8px;
+		padding-top: 10px;
+		border-top: 1px solid var(--ink);
 		font-size: 1.1875rem;
 		font-weight: 650;
 	}
@@ -819,73 +953,49 @@
 		color: var(--ink);
 	}
 
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px;
-		width: 100%;
-	}
-
-	/* The form may use more of a wide screen than other pages, for the lines. All its
-	   blocks take that width, so their edges stay in line; the fields at the top then sit
-	   next to each other instead of being stretched. */
-	form {
-		container: invoice / inline-size;
-	}
-	.lines {
-		container: lines / inline-size;
-	}
+	/* With room to spare the lines are a table to type in: every cell is a field, and only
+	   the cell that has the keyboard has an edge of its own. The room is that of the sheet,
+	   not of the screen: the fixed columns need 41rem, and the description has to keep a
+	   useful width next to them. */
 	@container invoice (min-width: 51rem) {
-		.head {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-			gap: 18px 24px;
-			align-items: start;
+		.parties,
+		.foot {
+			gap: 48px;
+			padding-block: 24px;
 		}
-	}
+		.sheet > * {
+			--side: 36px;
+		}
+		.parties {
+			grid-template-columns: minmax(0, 32rem) minmax(0, 27rem);
+			justify-content: space-between;
+		}
+		.facts-form {
+			--field-columns: 8rem minmax(0, 1fr);
+		}
+		.client {
+			--field-columns: 4.5rem minmax(0, 1fr);
+			--label-drop: calc((var(--tap) - 1.5em) / 2);
+		}
+		.client .name {
+			padding-top: var(--label-drop);
+		}
+		/* Under the text of the field above it. */
+		.address {
+			padding-left: calc(4.5rem + 6px + 13px);
+		}
 
-	/* With room to spare a line is one row, and only the first one shows what is what.
-	   The room is that of the lines themselves, not of the screen: the fixed columns need
-	   37rem, and the description has to keep a useful width next to them. */
-	@container lines (min-width: 48rem) {
-		li,
-		li.with-vat {
-			grid-template-columns: minmax(0, 1fr) 5.5rem 8rem 7.5rem 44px;
-			grid-template-areas:
-				'description quantity price amount remove'
-				'period period period period period';
-			row-gap: 2px;
-			padding: 6px 0;
-			border-top: 0;
+		.lines {
+			--columns: 23px minmax(0, 1fr) 5.5rem 8.5rem 8.5rem 36px;
+			--areas: 'grip description quantity price amount remove';
 		}
-		li.with-vat {
-			grid-template-columns: minmax(0, 1fr) 5.5rem 8rem 9.5rem 7.5rem 44px;
-			grid-template-areas:
-				'description quantity price vat amount remove'
-				'period period period period period period';
+		.lines.with-vat {
+			--columns: 23px minmax(0, 1fr) 5.5rem 8.5rem 8rem 8.5rem 36px;
+			--areas: 'grip description quantity price vat amount remove';
 		}
-		/* The grip stands in the margin before the line, so a form with one line and a form
-		   with more are laid out the same. */
-		li {
-			position: relative;
-		}
-		.grip {
-			grid-area: auto;
-			position: absolute;
-			/* Beside the fields: under the padding of the line, and on the first line also
-			   under the names of the columns (one line of text and the gap below it). */
-			top: 6px;
-			/* Clear of the ring around a field that has the focus. */
-			left: -22px;
-			font: inherit;
-			width: 18px;
-			height: var(--tap);
-			margin-right: 0;
-		}
-		li:first-child .grip {
-			top: calc(6px + 1.5em + 6px);
-		}
-		li:not(:first-child) label,
-		li:not(:first-child) .amount .label {
+		.intro,
+		li .field > :is(label, .label),
+		li .amount .label {
 			position: absolute;
 			width: 1px;
 			height: 1px;
@@ -893,34 +1003,164 @@
 			clip-path: inset(50%);
 			white-space: nowrap;
 		}
-		.amount {
+		/* The label inside a period keeps its place: those fields are not columns. */
+		li .period-fields .field > label {
+			position: static;
+			width: auto;
+			height: auto;
+			clip-path: none;
+		}
+		.columns {
 			display: grid;
-			gap: 6px;
-			justify-items: end;
-			min-height: 0;
-			padding-top: 0;
-		}
-		.amount .label {
-			font-weight: 600;
-			color: var(--ink);
-		}
-		.amount .figures {
-			display: flex;
+			grid-template-columns: var(--columns);
+			grid-template-areas: var(--areas);
 			align-items: center;
-			min-height: var(--tap);
+			min-height: 36px;
+			border-block: 1px solid var(--rule);
+			background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+			color: var(--muted);
+			font-size: 0.875rem;
+			font-weight: 500;
 		}
-		/* Beside the fields, not below the period under them. On the first line also under
-		   the names of the columns. */
+		.columns > * {
+			padding-inline: 13px;
+		}
+		.columns .amount {
+			grid-area: amount;
+			padding-right: 0;
+		}
+		.columns small {
+			font-size: inherit;
+			font-weight: 400;
+		}
+		.columns :is(.quantity, .price, .amount) {
+			text-align: right;
+		}
+		li,
+		.with-vat li {
+			grid-template-columns: var(--columns);
+			grid-template-areas: var(--areas);
+			gap: 0;
+			align-items: stretch;
+			padding: 0;
+		}
+		li > .field {
+			align-content: start;
+			border-left: 1px solid var(--rule);
+		}
+		li > .field > :is(input, textarea, select) {
+			min-height: var(--row);
+			height: 100%;
+			border-color: transparent;
+			border-radius: 0;
+			background-color: transparent;
+		}
+		li > .field > textarea {
+			height: auto;
+			padding-block: calc((var(--row) - 1.5em - 2px) / 2);
+			padding-right: 44px;
+		}
+		li > .field > :is(input, textarea, select):hover {
+			background-color: color-mix(in srgb, var(--paper) 55%, transparent);
+		}
+		li > .field > :is(input, textarea, select):focus-visible {
+			outline-offset: -2px;
+			border-radius: 2px;
+			background-color: var(--surface);
+		}
+		li > .field > [aria-invalid='true'] {
+			box-shadow: inset 0 0 0 1.5px var(--serious);
+		}
+		li > .field > .error {
+			padding: 2px 13px 8px;
+			font-size: 0.875rem;
+		}
+		li > .description {
+			border-left-color: transparent;
+		}
+		li .amount {
+			justify-content: flex-end;
+			min-height: var(--row);
+			padding: calc((var(--row) - 1.5em) / 2) 0 0 13px;
+			border-left: 1px solid var(--rule);
+		}
 		.remove {
-			height: var(--tap);
+			width: 100%;
+			height: var(--row);
 		}
-		li:first-child .remove {
-			margin-top: calc(1.5em + 6px);
+		.grip {
+			grid-area: grip;
+			width: 100%;
+			height: var(--row);
+			margin: 0;
+		}
+		/* Quiet until the line is being worked on. */
+		.grip,
+		.remove,
+		.period.bare summary {
+			opacity: 0.45;
+		}
+		li:is(:hover, :focus-within) :is(.grip, .remove, .period.bare summary) {
+			opacity: 1;
+		}
+
+		/* A period is added with the small button in the description, and then stands under it. */
+		.period {
+			grid-area: 2 / 2 / 3 / -1;
+			padding-inline: 13px;
+		}
+		.period summary {
+			min-height: 0;
+			padding-bottom: 10px;
+			font-size: 0.9375rem;
+		}
+		.period-fields {
+			padding-bottom: 14px;
+		}
+		.period.bare {
+			grid-area: description;
+			position: absolute;
+			inset: 0 0 auto auto;
+			padding: 0;
+		}
+		.period.bare summary {
+			justify-content: center;
+			width: 40px;
+			height: var(--row);
+			padding: 0;
+			color: var(--muted);
+		}
+		.period.bare summary:hover {
+			color: var(--link);
+		}
+		.period.bare summary span {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+
+		.more {
+			padding-block: 4px;
+			border-top: 1px solid var(--rule);
+		}
+
+		/* The totals end where the amounts end. */
+		.foot {
+			grid-template-columns: minmax(0, 1fr) 21rem;
 		}
 		.totals {
-			width: 20rem;
-			max-width: 100%;
-			margin-left: auto;
+			order: 0;
+		}
+		.note {
+			max-width: 32rem;
+		}
+	}
+	/* Here "(optioneel)" fits on the line of the name it belongs to. */
+	@container invoice (min-width: 62rem) {
+		.facts-form {
+			--field-columns: 12rem minmax(0, 1fr);
 		}
 	}
 </style>

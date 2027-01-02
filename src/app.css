@@ -9,7 +9,7 @@
 	--ink: #15262b;
 	--muted: #56646a;
 	--rule: #dae3e0;
-	--field-edge: #aeb9b8;
+	--field-edge: #8d9a98;
 	/* Mint is the house colour. Buttons and links use deeper tones of it, so that
 	   white button text and link text stay easy to read. */
 	--mark: #08a674;
@@ -36,8 +36,8 @@
 	--select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
 
 	--font: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
-	--radius: 10px;
-	--radius-card: 14px;
+	--radius: 8px;
+	--radius-card: 12px;
 	--tap: 48px;
 }
 
@@ -132,8 +132,8 @@ html {
 	:root {
 		--tap: 38px;
 		--row: 42px;
-		--radius: 8px;
-		--radius-card: 10px;
+		--radius: 6px;
+		--radius-card: 8px;
 	}
 	.button {
 		padding: 0 14px;
@@ -191,6 +191,32 @@ a {
 	font-variant-numeric: tabular-nums;
 }
 
+/* The name of a field or a figure is quieter than what stands in it. Beside its field where
+   the form sets --field-columns, above it everywhere else. */
+.field,
+.picker {
+	grid-template-columns: var(--field-columns, minmax(0, 1fr));
+}
+
+.field > *,
+.picker > * {
+	grid-column: -2 / -1;
+}
+
+.field > :is(label, .label):first-child:not(.check),
+.picker > label {
+	grid-column: 1;
+	padding-top: var(--label-drop, 0);
+	color: var(--muted);
+	font-weight: 500;
+}
+
+/* A note behind a name that is beside its field does not make the field taller. */
+.facts-form .field,
+.facts-form .picker {
+	align-items: start;
+}
+
 /* Buttons. A link may wear the same clothes when it starts an action. */
 .button {
 	display: inline-flex;
@@ -223,7 +249,8 @@ a {
 .button.quiet {
 	background: var(--surface);
 	color: var(--ink);
-	border-color: var(--field-edge);
+	border-color: color-mix(in srgb, var(--field-edge) 65%, var(--surface));
+	font-weight: 600;
 }
 
 .button.quiet:hover {
@@ -384,6 +411,136 @@ details.remove > form {
 	gap: 12px 16px;
 }
 
+/* On the line of the title, behind it: where it stands, or what is still open. */
+.page-head .beside {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 20px;
+	margin-right: auto;
+}
+
+/* What can be done with what is on the screen: a row of words, not a row of boxes. */
+.tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	margin-inline: -10px;
+}
+
+.tools .button {
+	min-height: var(--tap);
+	padding: 0 10px;
+	border-color: transparent;
+	background: none;
+	color: var(--ink);
+	font-weight: 550;
+}
+
+.tools .button svg {
+	width: 18px;
+	height: 18px;
+	color: var(--muted);
+}
+
+.tools .button:hover {
+	background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+/* Removing stands apart from the rest, at the far end. */
+.tools .bin {
+	margin-left: auto;
+}
+
+.tools .bin:hover,
+.tools .bin:hover svg {
+	color: var(--serious);
+}
+
+/* One piece of work on one sheet: making an invoice, entering costs. The title, what is
+   wrong, the sheet, and the buttons. Where there is room the buttons go beside the title and
+   that line stays in sight, so saving never has to be looked for. The sheet names its own
+   parts; they are divided by lines, not by boxes. */
+.work {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 20px;
+}
+
+.work > .ends {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.sheet {
+	min-width: 0;
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-card);
+	background: var(--surface);
+}
+
+@container page (min-width: 51rem) {
+	.work {
+		--bar: calc(var(--tap) + 20px);
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-rows: var(--bar);
+		gap: 0 24px;
+		/* The line has air of its own, so it takes that of the page above and below it. */
+		margin-top: -6px;
+	}
+	.work > * {
+		grid-column: 1 / -1;
+	}
+	.work > .notice,
+	.work > p {
+		margin-bottom: 16px;
+	}
+	.work > .sheet {
+		margin-top: 2px;
+	}
+	.work > h1,
+	.work > .ends {
+		grid-row: 1 / span 20;
+		align-self: start;
+		position: sticky;
+		top: 52px;
+		z-index: 4;
+		min-height: var(--bar);
+	}
+	.work > h1 {
+		display: flex;
+		align-items: center;
+		/* A little wider than the sheet: nothing shows beside the line while it slides under. */
+		margin-inline: -4px;
+		padding-inline: 4px;
+		background: var(--paper);
+	}
+	.work > .ends {
+		grid-column: 2;
+		flex-flow: row-reverse nowrap;
+		align-items: center;
+	}
+}
+
+/* Fields under each other with their names beside them, as the figures of a saved one. */
+.facts-form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 18px;
+	align-content: start;
+}
+
+@container page (min-width: 40rem) {
+	.facts-form {
+		--names: 12rem;
+		--field-columns: var(--names) minmax(0, 1fr);
+		--label-drop: calc((var(--tap) - 1.5em) / 2);
+		gap: 10px;
+	}
+}
+
 /* A form of several groups of fields. */
 .form {
 	display: grid;
@@ -429,12 +586,63 @@ details.remove > form {
 	align-items: start;
 }
 
-/* Above a list: searching on the left, the choices on the right. */
+/* Above a list, on one line: which part of it, searching, and over what period. */
+.list-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px 24px;
+}
+
+/* On a narrow phone the line with the parts scrolls sideways. */
+.tabs {
+	display: flex;
+	gap: 20px;
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.tabs a {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--tap);
+	border-bottom: 2px solid transparent;
+	color: var(--muted);
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.tabs a:hover {
+	color: var(--ink);
+}
+
+.tabs a:focus-visible {
+	outline-offset: -2px;
+}
+
+.tabs a[aria-current] {
+	border-bottom-color: var(--mark);
+	color: var(--ink);
+	font-weight: 650;
+}
+
 .list-tools {
 	position: relative;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 10px;
+}
+.list-bar .list-tools {
+	flex: 1 1 22rem;
+	justify-content: flex-end;
+}
+@container page (min-width: 46rem) {
+	.list-bar .list-tools .search {
+		max-width: 21rem;
+		margin-right: 0;
+	}
 }
 /* Read out, not shown. */
 .sr {
@@ -483,7 +691,7 @@ details.remove > form {
 .list-tools input:focus-visible,
 .list-tools select:focus-visible {
 	outline: 2px solid var(--link);
-	outline-offset: 1px;
+	outline-offset: -1px;
 }
 .list-tools .pick {
 	flex: 0 1 auto;
@@ -499,24 +707,23 @@ details.remove > form {
 	}
 }
 
-/* A word that says where something stands, such as "Betaald". The word carries the
-   meaning; the dot in front only helps to find it in a column. */
+/* A word that says where something stands, such as "Betaald". What is settled is only a
+   word; what still asks for something has a colour, and a dot to find it by in a column. */
 .badge {
-	--tone: var(--muted);
-	--wash: color-mix(in srgb, var(--muted) 12%, transparent);
-	display: inline-flex;
+	display: flex;
+	width: max-content;
 	align-items: center;
 	gap: 7px;
-	padding: 2px 9px 2px 8px;
-	border-radius: 6px;
-	background: var(--wash);
-	color: var(--tone);
-	font-size: 0.875rem;
-	font-weight: 600;
+	color: var(--muted);
 	white-space: nowrap;
 }
 
-.badge::before {
+.badge:is(.open, .late, .refund) {
+	color: var(--tone);
+	font-weight: 600;
+}
+
+.badge:is(.open, .late, .refund)::before {
 	content: '';
 	flex: none;
 	width: 7px;
@@ -525,36 +732,17 @@ details.remove > form {
 	background: currentColor;
 }
 
-/* Not sent yet: an empty ring. */
-.badge.draft::before {
-	background: none;
-	box-shadow: inset 0 0 0 1.5px currentColor;
-}
-
 .badge.open {
 	--tone: var(--waiting);
-	--wash: var(--waiting-wash);
 }
 
 .badge.late {
 	--tone: var(--serious);
-	--wash: var(--serious-wash);
 }
 
 /* Money has to go back to the client: something for you to do. */
 .badge.refund {
 	--tone: var(--warn);
-	--wash: var(--warn-wash);
-}
-
-.badge.paid {
-	--tone: var(--good);
-	--wash: var(--good-wash);
-}
-
-.badge.credit {
-	--tone: var(--set-aside);
-	--wash: var(--set-aside-wash);
 }
 
 /* A message about what just happened, or what needs attention. */

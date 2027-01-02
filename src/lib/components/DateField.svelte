@@ -158,53 +158,53 @@
 		>
 			<Calendar size={18} aria-hidden="true" />
 		</button>
-	</div>
-	{#if open}
-		<div class="calendar" role="group" aria-label={monthName}>
-			<div class="month">
-				<button
-					type="button"
-					aria-label={t.dates.previousMonth}
-					title={t.dates.previousMonth}
-					onclick={() => step(-1)}
-				>
-					<ChevronLeft size={18} aria-hidden="true" />
-				</button>
-				<span aria-live="polite">{monthName}</span>
-				<button
-					type="button"
-					aria-label={t.dates.nextMonth}
-					title={t.dates.nextMonth}
-					onclick={() => step(1)}
-				>
-					<ChevronRight size={18} aria-hidden="true" />
-				</button>
-			</div>
-			<div class="days">
-				{#each weekdays as weekday (weekday)}
-					<span class="weekday" aria-hidden="true">{weekday}</span>
-				{/each}
-				{#each weeks as week, index (index)}
-					{#each week as day, column (column)}
-						{#if day}
-							<button
-								type="button"
-								class={['day figures', { today: day === today }]}
-								aria-label={formatDate(day, t.locale)}
-								aria-pressed={day === sent}
-								disabled={max !== undefined && day > max}
-								onclick={() => pick(day)}
-							>
-								{Number(day.slice(8))}
-							</button>
-						{:else}
-							<span></span>
-						{/if}
+		{#if open}
+			<div class="calendar" role="group" aria-label={monthName}>
+				<div class="month">
+					<button
+						type="button"
+						aria-label={t.dates.previousMonth}
+						title={t.dates.previousMonth}
+						onclick={() => step(-1)}
+					>
+						<ChevronLeft size={18} aria-hidden="true" />
+					</button>
+					<span aria-live="polite">{monthName}</span>
+					<button
+						type="button"
+						aria-label={t.dates.nextMonth}
+						title={t.dates.nextMonth}
+						onclick={() => step(1)}
+					>
+						<ChevronRight size={18} aria-hidden="true" />
+					</button>
+				</div>
+				<div class="days">
+					{#each weekdays as weekday (weekday)}
+						<span class="weekday" aria-hidden="true">{weekday}</span>
 					{/each}
-				{/each}
+					{#each weeks as week, index (index)}
+						{#each week as day, column (column)}
+							{#if day}
+								<button
+									type="button"
+									class={['day figures', { today: day === today }]}
+									aria-label={formatDate(day, t.locale)}
+									aria-pressed={day === sent}
+									disabled={max !== undefined && day > max}
+									onclick={() => pick(day)}
+								>
+									{Number(day.slice(8))}
+								</button>
+							{:else}
+								<span></span>
+							{/if}
+						{/each}
+					{/each}
+				</div>
 			</div>
-		</div>
-	{/if}
+		{/if}
+	</div>
 	{#if error}
 		<p class="error" id="{id}-error">{error}</p>
 	{/if}
@@ -215,9 +215,6 @@
 		position: relative;
 		display: grid;
 		gap: 6px;
-	}
-	label {
-		font-weight: 600;
 	}
 	.note {
 		color: var(--muted);
@@ -232,7 +229,7 @@
 	.box input {
 		width: 100%;
 		min-height: var(--tap);
-		padding: 0 calc(var(--tap) + 4px) 0 14px;
+		padding: 0 calc(var(--tap) + 4px) 0 12px;
 		border: 1px solid var(--field-edge);
 		border-radius: var(--radius);
 		background: var(--surface);
@@ -241,7 +238,7 @@
 	}
 	.box input:focus-visible {
 		outline: 2px solid var(--link);
-		outline-offset: 1px;
+		outline-offset: -1px;
 	}
 	.box input[aria-invalid='true'] {
 		border-color: var(--serious);

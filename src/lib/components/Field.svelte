@@ -51,9 +51,6 @@
 		display: grid;
 		gap: 6px;
 	}
-	label {
-		font-weight: 600;
-	}
 	.note {
 		color: var(--muted);
 		font-weight: 400;
@@ -66,7 +63,7 @@
 	input {
 		width: 100%;
 		min-height: var(--tap);
-		padding: 0 14px;
+		padding: 0 12px;
 		border: 1px solid var(--field-edge);
 		border-radius: var(--radius);
 		background: var(--surface);
@@ -78,7 +75,7 @@
 	}
 	input:focus-visible {
 		outline: 2px solid var(--link);
-		outline-offset: 1px;
+		outline-offset: -1px;
 		border-radius: var(--radius);
 	}
 	input[aria-invalid='true'] {

@@ -57,23 +57,26 @@
 		<div class="head" aria-hidden={sort ? undefined : 'true'}>
 			{@render head('date')}
 			{@render head('supplier')}
-			<span class="description">{c.description}</span>
+			{#if !showSupplier}<span class="description">{c.description}</span>{/if}
 			{@render head('category')}
 			<span class="clip"></span>
+			<span class="state">{t.costs.state}</span>
 			{@render head('amount')}
 		</div>
 		<ul>
 			{#each drafts as draft (draft.id)}
 				<li>
 					<a href="/costs/drafts/{draft.id}">
-						<span class="supplier">{draft.values.supplier || t.costs.noSupplier}</span>
+						<span class="who">
+							<span class="supplier">{draft.values.supplier || t.costs.noSupplier}</span>
+							<span class="description">{draft.values.description}</span>
+						</span>
 						<span class="sub">
 							<span class="date">
 								{isIsoDate(draft.values.date) ? formatDateShort(draft.values.date, t.locale) : ''}
 							</span><span class="comma">, </span>
 							<span class="category">{t.costs.draftFinish}</span>
 						</span>
-						<span class="description">{draft.values.description}</span>
 						<span class="clip">
 							{#if draft.receipt}
 								<Paperclip size={16} aria-label={t.costs.withReceipt} />
@@ -91,16 +94,19 @@
 				</li>
 			{/each}
 			{#each costs as cost (cost.id)}
+				{const state = $derived(costState(cost, today))}
 				<li>
-					<a href="/costs/{cost.id}">
-						<span class="supplier">{cost.supplier}</span>
+					<a href="/costs/{cost.id}" class={{ settled: state === 'paid' }}>
+						<span class="who">
+							<span class="supplier">{cost.supplier}</span>
+							<span class="description">{cost.description}</span>
+						</span>
 						<span class="sub">
 							<span class="date">{formatDateShort(cost.date, t.locale)}</span><span class="comma">
 								,
 							</span>
 							<span class="category">{t.costs.categories[cost.category]}</span>
 						</span>
-						<span class="description">{cost.description}</span>
 						<span class="clip">
 							{#if cost.receipt}
 								<Paperclip size={16} aria-label={t.costs.withReceipt} />
@@ -108,9 +114,7 @@
 						</span>
 						<span class="amount figures">{formatMoney(cost.total, t.locale)}</span>
 						<span class="state">
-							<span class={['badge', costState(cost, today)]}>
-								{t.costs.states[costState(cost, today)]}
-							</span>
+							<span class={['badge', state]}>{t.costs.states[state]}</span>
 							{#if cost.bankLineId}
 								<Landmark size={16} aria-label={t.costs.onBank} />
 							{/if}
@@ -170,12 +174,27 @@
 	li a:focus-visible {
 		outline-offset: -2px;
 	}
-	.supplier {
+	.who {
 		grid-area: main;
-		font-weight: 650;
+		display: flex;
+		align-items: baseline;
+		gap: 12px;
+		min-width: 0;
+	}
+	.supplier,
+	li .description {
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	.supplier {
+		flex: 0 1 auto;
+		font-weight: 600;
+	}
+	li .description {
+		flex: 1 1 0;
+		color: var(--muted);
 	}
 	.sub {
 		grid-area: sub;
@@ -184,9 +203,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-	li .description {
-		display: none;
 	}
 	.clip {
 		grid-area: clip;
@@ -200,13 +216,17 @@
 		font-weight: 600;
 		white-space: nowrap;
 	}
+	/* What is paid steps back: the eye goes to what is still to be paid. */
+	.settled .amount {
+		font-weight: 400;
+	}
 
 	@container list (min-width: 44rem) {
 		.table {
 			display: grid;
 			grid-template-columns:
-				max-content minmax(0, 1.2fr) minmax(0, 1.6fr) max-content
-				max-content max-content max-content;
+				max-content minmax(0, 1fr) max-content
+				max-content minmax(7rem, max-content) max-content;
 			column-gap: 24px;
 		}
 		.head,
@@ -227,7 +247,7 @@
 			border-bottom: 1px solid var(--rule);
 			color: var(--muted);
 			font-size: 0.875rem;
-			font-weight: 600;
+			font-weight: 500;
 		}
 		.head a {
 			display: inline-flex;
@@ -260,35 +280,25 @@
 		li .date {
 			grid-column: 1;
 			grid-row: 1;
-			color: var(--ink);
 			font-size: 1.0625rem;
 		}
-		.supplier {
+		.who {
 			grid-area: auto;
 			grid-column: 2;
 			grid-row: 1;
 		}
-		li .description {
-			display: block;
-			grid-column: 3;
-			grid-row: 1;
-			color: var(--muted);
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-		}
-		.state {
-			grid-area: auto;
-			grid-column: 7;
-			grid-row: 1;
-		}
 		li .category {
-			grid-column: 4;
+			grid-column: 3;
 			grid-row: 1;
 			color: var(--ink);
 			font-size: 1.0625rem;
 		}
 		.clip {
+			grid-area: auto;
+			grid-column: 4;
+			grid-row: 1;
+		}
+		.state {
 			grid-area: auto;
 			grid-column: 5;
 			grid-row: 1;
@@ -298,15 +308,16 @@
 			grid-column: 6;
 			grid-row: 1;
 		}
+		.head > * {
+			color: inherit;
+			font-weight: inherit;
+		}
 	}
-	/* On the page of the supplier every row is theirs: the date leads instead. */
-	.own li .supplier {
+	/* On the page of the supplier every row is theirs: the date leads instead, and the
+	   description has the column to itself. */
+	.own li .supplier,
+	.own .head .supplier {
 		display: none;
-	}
-	.own li .date {
-		grid-area: main;
-		color: var(--ink);
-		font-weight: 650;
 	}
 	.own li .sub {
 		display: contents;
@@ -314,36 +325,35 @@
 	.own li .comma {
 		display: none;
 	}
+	.own .who {
+		display: contents;
+	}
+	.own li .description {
+		display: none;
+	}
+	.own li .date {
+		grid-area: main;
+		color: var(--ink);
+		font-weight: 600;
+	}
 	.own li .category {
 		grid-area: sub;
 		color: var(--muted);
 		font-size: 0.9375rem;
 	}
 	@container list (min-width: 44rem) {
-		/* The same columns as the list of all costs, without the one for the supplier. */
-		.own .table {
-			grid-template-columns:
-				max-content minmax(0, 1fr) max-content
-				max-content max-content max-content;
-		}
-		.own .head .supplier,
-		.own li .supplier {
-			display: none;
-		}
-		.own .head .clip {
-			grid-column: 4;
-		}
-		.own .head .amount {
-			grid-column: 5;
-		}
 		.own li .date {
 			grid-area: auto;
 			grid-column: 1;
 			grid-row: 1;
+			color: var(--muted);
 			font-weight: 400;
 		}
 		.own li .description {
+			display: block;
 			grid-column: 2;
+			grid-row: 1;
+			color: var(--ink);
 		}
 		.own li .category {
 			grid-area: auto;
@@ -351,15 +361,6 @@
 			grid-row: 1;
 			color: var(--ink);
 			font-size: 1.0625rem;
-		}
-		.own li .clip {
-			grid-column: 4;
-		}
-		.own li .amount {
-			grid-column: 5;
-		}
-		.own li .state {
-			grid-column: 6;
 		}
 	}
 </style>

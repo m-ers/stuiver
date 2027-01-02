@@ -23,17 +23,15 @@
 </p>
 
 <style>
-	/* One line of figures, not a block of its own: the list under it is the subject. */
+	/* Beside the title, not a block of its own: the list under it is the subject. */
 	.standing {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
-		gap: 2px 12px;
+		gap: 2px 8px;
 	}
 	.amount {
-		font-size: 1.5rem;
-		font-weight: 700;
-		letter-spacing: -0.01em;
+		font-weight: 650;
 	}
 	.late {
 		color: var(--serious);

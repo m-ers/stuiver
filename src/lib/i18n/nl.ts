@@ -803,6 +803,7 @@ export const nl = {
 		quantity: 'Aantal',
 		unitPrice: 'Prijs',
 		pricesExVat: 'Prijzen zijn exclusief btw.',
+		exVat: 'excl. btw',
 		period: 'Periode',
 		periodFrom: 'Datum of vanaf',
 		periodTo: 't/m',

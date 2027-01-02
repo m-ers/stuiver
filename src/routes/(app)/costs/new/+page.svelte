@@ -17,13 +17,8 @@
 </svelte:head>
 
 <a class="back" href="/costs">{t.costs.title}</a>
-<h1>{t.costs.add}</h1>
-
-{#if hasErrors}
-	<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
-{/if}
-
 <CostForm
+	title={t.costs.add}
 	{values}
 	{errors}
 	schemes={data.schemes}
@@ -32,4 +27,8 @@
 	invoices={data.invoices}
 	draftable
 	back={data.back}
-/>
+>
+	{#if hasErrors}
+		<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
+	{/if}
+</CostForm>
