@@ -6,7 +6,7 @@ import {
 	hasSameNumber,
 	isLate,
 	isOwedHere,
-	knownInvoices,
+	knownCosts,
 	MAX_RECEIPT_BYTES,
 	PAID_WITH,
 	type Cost
@@ -66,12 +66,7 @@ export const load: PageServerLoad = ({ params }) => {
 		filed: isFiled(getDb(), cost.date),
 		double: hasDouble(cost, listCosts(getDb())),
 		sameNumber: cost.invoice
-			? hasSameNumber(
-					cost.supplier,
-					cost.invoice.number,
-					knownInvoices(listCosts(getDb())),
-					cost.id
-				)
+			? hasSameNumber(cost.supplier, cost.invoice.number, knownCosts(listCosts(getDb())), cost.id)
 			: false,
 		late: isLate(cost, todayInTheNetherlands()),
 		today: todayInTheNetherlands(),

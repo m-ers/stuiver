@@ -41,8 +41,13 @@ test('a quarter shows its boxes, is filed, and shows a later change', async ({ p
 	await page.getByRole('button', { name: 'Markeren als ingediend' }).click();
 	await expect(page.getByText(/^Ingediend op/)).toBeVisible();
 
+	// What matters about the new cost is said right away: it is there twice, and was filed.
 	await addCost();
-	await page.locator('li a').first().click();
+	const warning = page.locator('.notice.warn');
+	await expect(warning).toContainText('Is dit dezelfde bon?');
+	await expect(warning).toContainText('De btw-aangifte over deze periode is al ingediend.');
+	await warning.getByRole('link', { name: 'Bekijken' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Bruna' })).toBeVisible();
 	await expect(page.getByText('De btw-aangifte over deze periode is al ingediend.')).toBeVisible();
 	await page.goto(`/vat/${key}`);
 	await expect(page.getByText(/Na het indienen is er iets gewijzigd/)).toBeVisible();

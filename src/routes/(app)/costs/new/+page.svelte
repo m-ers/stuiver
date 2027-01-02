@@ -24,7 +24,7 @@
 	schemes={data.schemes}
 	suppliers={data.suppliers}
 	today={data.today}
-	invoices={data.invoices}
+	known={data.known}
 	draftable
 	back={data.back}
 >

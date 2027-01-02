@@ -25,7 +25,7 @@
 	saved={data.saved}
 	suppliers={data.suppliers}
 	today={data.today}
-	invoices={data.invoices}
+	known={data.known}
 	costId={data.id}
 	paidByBank={data.paidByBank}
 	receipt={data.receipt}

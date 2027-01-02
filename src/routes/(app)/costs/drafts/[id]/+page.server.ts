@@ -1,7 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import {
 	emptyCostForm,
-	knownInvoices,
+	knownCosts,
 	MAX_RECEIPT_BYTES,
 	readCostForm,
 	supplierKept
@@ -37,7 +37,7 @@ export const load: PageServerLoad = ({ params }) => {
 		receipt: draft.receipt && { ...draft.receipt, href: `/costs/drafts/${draft.id}/receipt` },
 		schemes: vatSchemes(db),
 		suppliers: listSuppliers(db),
-		invoices: knownInvoices(listCosts(db)),
+		known: knownCosts(listCosts(db)),
 		today
 	};
 };
@@ -73,7 +73,8 @@ export const actions: Actions = {
 			redirect(303, '/costs?done=draft');
 		}
 		if (!cost) return fail(400, { values, errors, supplierWas });
-		if (completeDraft(db, draft.id, cost, change, kept) === null) error(404);
-		redirect(303, '/costs?done=added');
+		const id = completeDraft(db, draft.id, cost, change, kept);
+		if (id === null) error(404);
+		redirect(303, `/costs?done=added&id=${id}`);
 	}
 };

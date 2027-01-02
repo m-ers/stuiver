@@ -6,7 +6,7 @@ import { nl } from '../i18n/nl.ts';
 import { nameKey } from '../plain-text.ts';
 import { costsByContact, costsOfYear } from './client-figures.ts';
 import { completeDraft, draftsOf, getDraft, listDrafts, saveDraft } from './cost-drafts.ts';
-import { createCost, listCosts, listSuppliers, updateCost } from './costs.ts';
+import { createCost, deleteCost, listCosts, listSuppliers, updateCost } from './costs.ts';
 import {
 	createClient,
 	deleteClient,
@@ -299,6 +299,30 @@ describe('a form that was open while the contact was renamed or merged', () => {
 		completeDraft(db, draft, cost('Oud'), 'keep', true);
 		expect(names(db)).toEqual(['Nieuw']);
 		expect(listCosts(db)[0]!.contactId).toBe(id);
+	});
+});
+
+describe('removing a cost', () => {
+	it('removes the contact that was only made for it', () => {
+		const db = openDatabase(':memory:');
+		const wrong = createCost(db, cost('Bol.cm'), null);
+		const first = createCost(db, cost('Bruna'), null);
+		createCost(db, cost('Bruna'), null);
+		expect(deleteCost(db, wrong)).toBe(true);
+		expect(names(db)).toEqual(['Bruna']);
+		// Another cost is still with this one.
+		deleteCost(db, first);
+		expect(names(db)).toEqual(['Bruna']);
+	});
+
+	it('leaves a contact that was made by hand or that a draft names', () => {
+		const db = openDatabase(':memory:');
+		createClient(db, named('Met de hand'));
+		deleteCost(db, createCost(db, cost('Met de hand'), null));
+		const id = createCost(db, cost('Praxis'), null);
+		saveDraft(db, null, draftOf('Praxis'), 'keep');
+		deleteCost(db, id);
+		expect(names(db)).toEqual(['Met de hand', 'Praxis']);
 	});
 });
 

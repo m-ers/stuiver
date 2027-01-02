@@ -7,9 +7,11 @@ import {
 	burdenOf,
 	readCostForm,
 	hasSameNumber,
+	knownCosts,
 	isLate,
 	isOwed,
 	needsFullInvoice,
+	supplierMeant,
 	receiptTypeOf,
 	toCostForm,
 	toPurchase,
@@ -445,6 +447,32 @@ describe('a cost that may be entered twice', () => {
 		expect(hasDouble(cost(1), [cost(1), cost(2, { supplier: ' bruna' })])).toBe(true);
 		expect(hasDouble(cost(1), [cost(1), cost(2, { total: 1211 })])).toBe(false);
 		expect(hasDouble(cost(1), [cost(1), cost(2, { date: '2026-03-03' })])).toBe(false);
+	});
+
+	it('is seen while it is being entered, before it has a number of its own', () => {
+		const known = knownCosts([cost(1)]);
+		const typed = { supplier: 'bruna', date: '2026-03-02', total: 1210 };
+		expect(hasDouble(typed, known)).toBe(true);
+		expect(hasDouble({ ...typed, id: 1 }, known)).toBe(false);
+		expect(hasDouble({ ...typed, total: 1211 }, known)).toBe(false);
+	});
+});
+
+describe('the supplier that is meant by a name that is not known', () => {
+	const known = [{ name: 'KPN Zakelijk' }, { name: 'Transavia' }, { name: 'Café Été' }];
+
+	it('is one that has what was typed at the start of a word', () => {
+		expect(supplierMeant('kpn', known)).toBe('KPN Zakelijk');
+		expect(supplierMeant('zakelijk', known)).toBe('KPN Zakelijk');
+		expect(supplierMeant('cafe e', known)).toBe('Café Été');
+	});
+
+	it('is nobody for a name that is known, new or empty', () => {
+		expect(supplierMeant('KPN zakelijk ', known)).toBeUndefined();
+		expect(supplierMeant('KPN', [...known, { name: 'KPN' }])).toBeUndefined();
+		// Only somewhere inside a word, which says nothing.
+		expect(supplierMeant('NS', known)).toBeUndefined();
+		expect(supplierMeant(' ', known)).toBeUndefined();
 	});
 });
 

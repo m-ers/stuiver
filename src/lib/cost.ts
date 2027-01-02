@@ -153,18 +153,43 @@ export type KnownSupplier = {
 	vat?: CostVat;
 };
 
-export type KnownInvoice = { id: number; supplier: string; number: string };
+/** What a form knows of the costs that are entered, to warn about one that is entered twice. */
+export type KnownCost = {
+	id: number;
+	supplier: string;
+	date: IsoDate;
+	total: Cents;
+	/** The number of the invoice, or empty. */
+	number: string;
+};
 
-export const knownInvoices = (costs: readonly Cost[]): KnownInvoice[] =>
-	costs.flatMap(({ id, supplier, invoice }) =>
-		invoice?.number ? [{ id, supplier, number: invoice.number }] : []
-	);
+export const knownCosts = (costs: readonly Cost[]): KnownCost[] =>
+	costs.map(({ id, supplier, date, total, invoice }) => ({
+		id,
+		supplier,
+		date,
+		total,
+		number: invoice?.number ?? ''
+	}));
+
+/**
+ * The known supplier that is perhaps meant by a name that is new: the first one that has what
+ * was typed at the start of a word, as "KPN Zakelijk" for "kpn".
+ */
+export function supplierMeant(
+	typed: string,
+	suppliers: readonly Pick<KnownSupplier, 'name'>[]
+): string | undefined {
+	const name = nameKey(typed);
+	if (name === '' || suppliers.some((one) => nameKey(one.name) === name)) return undefined;
+	return suppliers.find((one) => ` ${nameKey(one.name)}`.includes(` ${name}`))?.name;
+}
 
 /** Whether another invoice of this supplier has the same number. */
 export function hasSameNumber(
 	supplier: string,
 	number: string,
-	others: readonly KnownInvoice[],
+	others: readonly Pick<KnownCost, 'id' | 'supplier' | 'number'>[],
 	id?: number
 ): boolean {
 	const name = nameKey(supplier);
@@ -563,8 +588,11 @@ export function supplierKept(form: FormData): boolean {
 }
 
 /** Whether another cost has the same supplier, date and amount: perhaps entered twice. */
-export function hasDouble(cost: Cost, all: readonly Cost[]): boolean {
-	const supplier = (one: Cost) => nameKey(one.supplier);
+export function hasDouble(
+	cost: Pick<KnownCost, 'supplier' | 'date' | 'total'> & { id?: number },
+	all: readonly Pick<KnownCost, 'id' | 'supplier' | 'date' | 'total'>[]
+): boolean {
+	const supplier = (one: { supplier: string }) => nameKey(one.supplier);
 	return all.some(
 		(one) =>
 			one.id !== cost.id &&

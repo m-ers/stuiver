@@ -262,6 +262,12 @@ a {
 	cursor: progress;
 }
 
+/* While a form is sent its fields hold still. Only a slow save is seen to do so. */
+[inert] {
+	opacity: 0.6;
+	transition: opacity 0.2s 0.4s;
+}
+
 /* Removing something for good: red, and quiet until it is meant. */
 .button.danger {
 	background: var(--surface);
@@ -500,6 +506,10 @@ details.remove > form {
 	.work > .sheet {
 		margin-top: 2px;
 	}
+	/* That saving failed is said where the buttons are, which is here at the top. */
+	.work > .sheet ~ .notice {
+		order: -1;
+	}
 	.work > h1,
 	.work > .ends {
 		grid-row: 1 / span 20;
@@ -546,6 +556,10 @@ details.remove > form {
 	display: grid;
 	gap: 24px;
 	justify-items: start;
+}
+
+.form > .notice {
+	width: 100%;
 }
 
 /* Every screen is as wide as the page: never put a width on a screen or a card. Fields are

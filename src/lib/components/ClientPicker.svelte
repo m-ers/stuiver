@@ -8,11 +8,14 @@
 		/** The id of the chosen client as text, or empty while none is chosen. */
 		value: string;
 		error?: string;
+		/** The name the choice is sent under. */
+		name?: string;
+		label?: string;
 		/** Told who was chosen, by id as text; empty while nobody is. */
 		onchange?: (clientId: string) => void;
 	};
 
-	let { clients, value, error, onchange }: Props = $props();
+	let { clients, value, error, name = 'clientId', label, onchange }: Props = $props();
 	const t = $derived(pageTexts());
 
 	const options = $derived(clients.map(({ id, name }) => ({ key: String(id), name })));
@@ -40,9 +43,9 @@
 	}
 </script>
 
-<input type="hidden" name="clientId" value={chosen} />
+<input type="hidden" {name} value={chosen} />
 <SuggestField
-	label={t.invoices.client}
+	label={label ?? t.invoices.client}
 	{options}
 	text={typed}
 	selected={chosen}

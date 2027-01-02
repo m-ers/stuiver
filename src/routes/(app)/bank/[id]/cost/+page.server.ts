@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { MAX_TEXT_LENGTH } from '#lib/client.ts';
-import { emptyCostForm, knownInvoices, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
+import { emptyCostForm, knownCosts, MAX_RECEIPT_BYTES, readCostForm } from '#lib/cost.ts';
 import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { formatAmountInput, formatMoney } from '#lib/money.ts';
@@ -10,6 +10,7 @@ import { vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { listCosts, listSuppliers, readReceipt } from '#lib/server/costs.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
+import { isFiled } from '#lib/server/vat-returns.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 function openLine(param: string): BankLine {
@@ -37,7 +38,8 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		values,
 		schemes: vatSchemes(db),
 		suppliers: listSuppliers(db),
-		invoices: knownInvoices(listCosts(db)),
+		known: knownCosts(listCosts(db)),
+		filed: isFiled(db, values.date),
 		today
 	};
 };

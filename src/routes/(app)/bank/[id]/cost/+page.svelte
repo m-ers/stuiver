@@ -24,11 +24,14 @@
 	schemes={data.schemes}
 	suppliers={data.suppliers}
 	today={data.today}
-	invoices={data.invoices}
+	known={data.known}
 	back="/bank/{data.id}"
 	fromBank
 >
 	{#if hasErrors}
 		<Notice kind="serious"><p>{t.costs.checkFields}</p></Notice>
+	{/if}
+	{#if data.filed}
+		<Notice kind="warn"><p>{t.vat.filedWarning}</p></Notice>
 	{/if}
 </CostForm>

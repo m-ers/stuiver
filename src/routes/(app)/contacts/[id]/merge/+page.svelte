@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import ClientPicker from '#lib/components/ClientPicker.svelte';
 	import Question from '#lib/components/Question.svelte';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import type { PageProps } from './$types';
@@ -15,7 +16,9 @@
 	  pop-up; without them it stands on the page that comes back.
 	*/
 	const asked = $derived(page.url.searchParams.get('with'));
-	let chosen = $derived(untrack(() => asked) ?? '');
+	const choices = $derived(
+		data.others.map(({ id, name, city }) => ({ id, name: [name, city].filter(Boolean).join(', ') }))
+	);
 	const other = $derived(data.others.find((one) => String(one.id) === asked));
 	let live = $state(false);
 	$effect(() => {
@@ -56,15 +59,28 @@
 
 <form class="form" method="GET">
 	<div class="group">
-		<div class="field">
-			<label for="with">{m.with(data.name)}</label>
-			<select id="with" name="with" bind:value={chosen} required>
-				<option value="" disabled>{m.choose}</option>
-				{#each data.others as one (one.id)}
-					<option value={String(one.id)}>{[one.name, one.city].filter(Boolean).join(', ')}</option>
-				{/each}
-			</select>
-		</div>
+		{#if live}
+			<!-- "Andersom" leads to this same screen for the other contact: a new choice there. -->
+			{#key data.id}
+				<ClientPicker
+					clients={choices}
+					name="with"
+					label={m.with(data.name)}
+					value={untrack(() => asked) ?? ''}
+					error={asked !== null && !other ? t.invoices.invalid.client : undefined}
+				/>
+			{/key}
+		{:else}
+			<div class="field">
+				<label for="with">{m.with(data.name)}</label>
+				<select id="with" name="with" value={asked ?? ''} required>
+					<option value="" disabled>{m.choose}</option>
+					{#each choices as one (one.id)}
+						<option value={String(one.id)}>{one.name}</option>
+					{/each}
+				</select>
+			</div>
+		{/if}
 		<button class="button">{m.next}</button>
 	</div>
 </form>
