@@ -170,7 +170,7 @@
 			<a href="/invoices">{o.allInvoices}</a>
 		</div>
 		{#if data.openInvoices.length > 0}
-			<InvoiceList invoices={data.openInvoices} today={data.today} />
+			<InvoiceList invoices={data.openInvoices} today={data.today} amounts="open" />
 		{:else}
 			<p class="muted">{o.noOpenInvoices}</p>
 		{/if}

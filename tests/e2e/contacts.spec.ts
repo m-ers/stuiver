@@ -3,6 +3,9 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 test.describe.configure({ mode: 'serial' });
 
 const password = 'contacts-test-password';
+// This year in the Netherlands, as the app has it, wherever the tests run.
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(new Date());
+const year = today.slice(0, 4);
 
 async function signIn(page: Page, path = '/') {
 	await page.goto('/login');
@@ -114,8 +117,8 @@ test('the page of a contact shows both sides, and starts a new invoice or cost',
 	const facts = page.locator('dl.facts');
 	await expect(facts).toContainText('Te ontvangen € 121,00');
 	await expect(facts).toContainText('Te betalen € 121,00');
-	await expect(facts).toContainText(`Omzet ${new Date().getFullYear()} € 100,00`);
-	await expect(facts).toContainText(`Kosten ${new Date().getFullYear()} € 120,00`);
+	await expect(facts).toContainText(`Omzet ${year} € 100,00`);
+	await expect(facts).toContainText(`Kosten ${year} € 120,00`);
 	await expect(page.getByRole('heading', { level: 2, name: 'Facturen' })).toBeVisible();
 	await expect(page.getByRole('heading', { level: 2, name: 'Kosten' })).toBeVisible();
 	await expect(page.getByText('Contact verwijderen')).toHaveCount(0);

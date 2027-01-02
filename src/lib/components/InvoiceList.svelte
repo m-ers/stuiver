@@ -3,7 +3,7 @@
 	import { formatDateShort, type IsoDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import type { SortDirection, SortKey } from '#lib/invoice-list.ts';
-	import { invoiceState, type InvoiceSummary } from '#lib/invoice.ts';
+	import { invoiceState, openAmount, type InvoiceSummary } from '#lib/invoice.ts';
 	import { formatMoney } from '#lib/money.ts';
 	import type { Totals } from '#lib/list-period.ts';
 	import ListTotals from './ListTotals.svelte';
@@ -15,15 +15,23 @@
 		today: IsoDate;
 		/** Leave the client's name out where every invoice is of the same client. */
 		showClient?: boolean;
+		/** What the last column says: what the invoice asks, or what of it is still open. The
+		    other one stands under it where they differ. */
+		amounts?: 'total' | 'open';
 		/** What the invoices add up to, shown under the list. */
 		totals?: Totals;
 		/** Makes the heads of the columns sort the list: what it is sorted by, and where a
 		    click on a head leads. */
 		sort?: { key: SortKey | null; direction: SortDirection; href: (key: SortKey) => string };
 	};
-	let { invoices, today, showClient = true, sort, totals }: Props = $props();
+	let { invoices, today, showClient = true, amounts = 'total', sort, totals }: Props = $props();
 	const t = $derived(pageTexts());
-	const c = $derived(t.invoices.columns);
+	const c = $derived(
+		amounts === 'open'
+			? { ...t.invoices.columns, amount: t.invoices.outstanding }
+			: t.invoices.columns
+	);
+	const money = (cents: number) => formatMoney(cents, t.locale);
 	/** The class of each column, shared by its head and its cells. */
 	const heads: Record<SortKey, string> = {
 		number: 'number',
@@ -71,6 +79,10 @@
 		<ul>
 			{#each invoices as invoice (invoice.id)}
 				{const state = $derived(invoiceState(invoice, today))}
+				{const open = $derived(openAmount(invoice))}
+				{const partly = $derived(open > 0 && open !== invoice.total)}
+				{const year = $derived(invoice.invoiceDate.slice(0, 4))}
+				{const day = $derived(formatDateShort(invoice.invoiceDate, t.locale).replace(year, ''))}
 				<li>
 					<a
 						href="/invoices/{invoice.id}"
@@ -80,9 +92,12 @@
 						<span class="number figures">{invoice.number ?? t.invoices.states.draft}</span>
 						<span class="sub">
 							{#if showClient}
-								<span class="client">{invoice.clientName}</span><span class="comma">,</span>
+								<span class="client">{invoice.clientName}</span>
 							{/if}
-							<span class="date">{formatDateShort(invoice.invoiceDate, t.locale)}</span>
+							<!-- On a phone there is no room for a year that goes without saying. -->
+							<span class="date">
+								{day}<span class={{ year: today.startsWith(year) }}>{year}</span>
+							</span>
 						</span>
 						<span class="due">
 							{#if invoice.number && !invoice.isCreditNote}
@@ -90,7 +105,16 @@
 							{/if}
 						</span>
 						<span class="state"><StateBadge {state} /></span>
-						<span class="amount figures">{formatMoney(invoice.total, t.locale)}</span>
+						<span class="amount figures">
+							{money(amounts === 'open' ? open : invoice.total)}
+							{#if partly}
+								<small>
+									{amounts === 'open'
+										? t.invoices.ofTotal(money(invoice.total))
+										: t.invoices.stillOpen(money(open))}
+								</small>
+							{/if}
+						</span>
 					</a>
 				</li>
 			{/each}
@@ -146,10 +170,19 @@
 		grid-area: sub;
 		color: var(--muted);
 		font-size: 0.9375rem;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		display: flex;
+		gap: 10px;
 		white-space: nowrap;
 	}
+	/* A long name makes way for the date. */
+	.client {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.date {
+		flex: none;
+	}
+	.year,
 	.due {
 		display: none;
 	}
@@ -161,7 +194,15 @@
 		grid-area: amount;
 		justify-self: end;
 		font-weight: 600;
+		text-align: right;
 		white-space: nowrap;
+	}
+	.amount small {
+		display: block;
+		color: var(--muted);
+		font-size: 0.875rem;
+		font-weight: 400;
+		line-height: 1.3;
 	}
 	/* What is settled steps back: the eye goes to what still has to come in. */
 	.settled .amount {
@@ -215,14 +256,14 @@
 			grid-row: 1;
 			color: var(--ink);
 			font-size: 1.0625rem;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
 		}
 		.date {
 			grid-column: 3;
 			grid-row: 1;
 			font-size: 1.0625rem;
+		}
+		.year {
+			display: inline;
 		}
 		.due {
 			display: block;
@@ -240,6 +281,10 @@
 			grid-area: auto;
 			grid-column: 6;
 			grid-row: 1;
+		}
+		/* Two lines make the row a little taller. */
+		.amount:has(small) {
+			padding-block: 5px;
 		}
 		.head .number,
 		.head .client,
@@ -264,10 +309,6 @@
 		}
 		.head a.amount {
 			justify-content: flex-end;
-		}
-		/* The comma only joins client and date while they share a line. */
-		.comma {
-			display: none;
 		}
 		.own .head .client {
 			visibility: hidden;

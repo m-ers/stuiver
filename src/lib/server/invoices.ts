@@ -17,6 +17,7 @@ import {
 	type Standing,
 	paymentsSeen
 } from '../invoice.ts';
+import { followingPeriod } from '../vat-period.ts';
 import { formatInvoiceNumber, nextInvoiceNumber, parseInvoiceNumber } from '../invoice-number.ts';
 import type { Cents } from '../money.ts';
 import { hasRules } from '../tax/rules/index.ts';
@@ -366,6 +367,15 @@ export const nextNumber = (db: Database.Database, year: number): string =>
 	numberSeries(db, year).next;
 
 /**
+ * Whether the next number of a year can be set: that of this year, and that of last year as
+ * long as it has no invoices. In January a last invoice is often still to be made for the old
+ * year, and who comes from another program has numbers of that year already.
+ */
+export const canSetSequence = (db: Database.Database, year: number, today: IsoDate): boolean =>
+	year === yearOf(today) ||
+	(year === yearOf(today) - 1 && numberSeries(db, year).lastUsed === null);
+
+/**
  * Sets the number the next invoice of a year gets. It can only move further on: a number
  * at or before the last one used would come out double. Gives false in that case.
  */
@@ -461,6 +471,34 @@ export function issueInvoice(
 			const number = nextNumber(db, yearOf(invoice.invoiceDate));
 			writeIssued(db, invoice, number, (options.now ?? new Date()).toISOString());
 			return { ok: true, number };
+		})
+		.immediate();
+}
+
+export type DateResult =
+	{ ok: true } | { ok: false; reason: 'not-a-draft' | 'changed-meanwhile' | 'year-unknown' };
+
+/**
+ * Dates a draft that has been waiting on today. Only the invoice date moves: what was
+ * delivered stays on its day, also when that was the day of the invoice until now.
+ */
+export function dateDraft(
+	db: Database.Database,
+	id: number,
+	today: IsoDate,
+	options: { revision?: number } = {}
+): DateResult {
+	return db
+		.transaction((): DateResult => {
+			const invoice = getInvoice(db, id);
+			if (!invoice || invoice.status !== 'draft') return { ok: false, reason: 'not-a-draft' };
+			if (isStale(invoice, options.revision)) return { ok: false, reason: 'changed-meanwhile' };
+			if (!hasRules(yearOf(today))) return { ok: false, reason: 'year-unknown' };
+			db.prepare(
+				`UPDATE invoice SET invoice_date = ?, revision = revision + 1, updated_at = ?
+				 WHERE id = ?`
+			).run(today, nowText(), id);
+			return { ok: true };
 		})
 		.immediate();
 }
@@ -562,14 +600,20 @@ export function createCreditDraft(db: Database.Database, id: number, today: IsoD
 	})();
 }
 
+/** What became of the periods of the lines: all moved on, none, or only some of them. */
+export type CopiedPeriods = 'moved' | 'dropped' | 'partly';
+
 export type CopyResult =
-	{ ok: true; id: number } | { ok: false; reason: 'not-found' | 'is-credit-note' | 'year-unknown' };
+	/** `periods` is null when the invoice had none. */
+	| { ok: true; id: number; periods: CopiedPeriods | null }
+	| { ok: false; reason: 'not-found' | 'is-credit-note' | 'year-unknown' };
 
 /**
  * Starts a new draft with the client and the lines of an invoice. It is a new invoice:
  * dated today, with the VAT rates of this year, and with lines that fit the VAT scheme of
- * the business today. The reference, the note and the periods of the lines belonged to the
- * old one and stay behind. A credit note is not copied.
+ * the business on the day of supply. A line for a whole month, quarter or year gets the one
+ * that follows, as for a subscription. The reference, the note and any other period belonged
+ * to the old one and stay behind. A credit note is not copied.
  */
 export function copyInvoice(db: Database.Database, id: number, today: IsoDate): CopyResult {
 	return db.transaction((): CopyResult => {
@@ -577,19 +621,33 @@ export function copyInvoice(db: Database.Database, id: number, today: IsoDate): 
 		if (!invoice) return { ok: false, reason: 'not-found' };
 		if (invoice.creditFor) return { ok: false, reason: 'is-credit-note' };
 		if (!hasRules(yearOf(today))) return { ok: false, reason: 'year-unknown' };
-		const vatScheme = vatSchemeOn(db, today);
+		const periods = invoice.lines.flatMap(({ period }) => (period ? [period] : []));
+		const moved = periods.filter(followingPeriod).length;
+		const lines = invoice.lines.map(({ period, ...line }): LineItem => {
+			const next = period && followingPeriod(period);
+			return next ? { ...line, period: next } : line;
+		});
+		const vatScheme = vatSchemeOn(db, deliveryDateOf(lines, today));
 		const copyId = createDraft(db, {
 			clientId: invoice.clientId,
 			invoiceDate: today,
 			deliveryDate: today,
 			reference: '',
 			note: '',
-			lines: invoice.lines.map(({ period: _period, ...line }) => ({
-				...line,
-				vat: fitVat(line.vat, vatScheme)
-			}))
+			lines: lines.map((line) => ({ ...line, vat: fitVat(line.vat, vatScheme) }))
 		});
-		return { ok: true, id: copyId };
+		return {
+			ok: true,
+			id: copyId,
+			periods:
+				periods.length === 0
+					? null
+					: moved === 0
+						? 'dropped'
+						: moved === periods.length
+							? 'moved'
+							: 'partly'
+		};
 	})();
 }
 

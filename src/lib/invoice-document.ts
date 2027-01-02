@@ -149,7 +149,8 @@ export function invoiceDocument(invoice: Invoice, t: Texts): InvoiceDocument {
 	if (invoice.note !== '') remarks.push(invoice.note);
 	if (!invoice.creditFor && totals.total > 0 && seller.iban !== '') {
 		const holder = seller.accountHolder || seller.name;
-		const iban = formatIban(seller.iban);
+		// The client types this number over, so it is never broken off at the end of a line.
+		const iban = formatIban(seller.iban).replaceAll(' ', '\u00a0');
 		remarks.push(
 			invoice.number === null
 				? d.paymentDraft(money(totals.total), date(invoice.dueDate), iban, holder)

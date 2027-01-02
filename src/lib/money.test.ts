@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, parseMoney, roundHalfUp } from './money.ts';
+import { formatMoney, parseMoney, roundHalfUp, turnSign } from './money.ts';
 
 describe('roundHalfUp', () => {
 	it('rounds the way the Belastingdienst describes for VAT amounts', () => {
@@ -82,6 +82,20 @@ describe('parseMoney', () => {
 	it('gives nothing for an amount too large to be a real one', () => {
 		expect(parseMoney('999.999.999,99')).toBe(99_999_999_999);
 		expect(parseMoney('1.000.000.000')).toBeNull();
+	});
+});
+
+describe('turnSign', () => {
+	it('puts a minus in front of what was typed, and takes it away again', () => {
+		expect(turnSign('50,00')).toBe('-50,00');
+		expect(turnSign('-50,00')).toBe('50,00');
+		expect(turnSign(' \u2212 50')).toBe('50');
+		expect(parseMoney(turnSign('1.250'))).toBe(-125_000);
+	});
+
+	it('starts an amount that is still to be typed', () => {
+		expect(turnSign('')).toBe('-');
+		expect(turnSign('-')).toBe('');
 	});
 });
 

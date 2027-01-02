@@ -732,12 +732,12 @@ details.remove > form {
 	white-space: nowrap;
 }
 
-.badge:is(.open, .late, .refund) {
+.badge:is(.open, .receive, .late, .refund) {
 	color: var(--tone);
 	font-weight: 600;
 }
 
-.badge:is(.open, .late, .refund)::before {
+.badge:is(.open, .receive, .late, .refund)::before {
 	content: '';
 	flex: none;
 	width: 7px;
@@ -746,7 +746,7 @@ details.remove > form {
 	background: currentColor;
 }
 
-.badge.open {
+.badge:is(.open, .receive) {
 	--tone: var(--waiting);
 }
 

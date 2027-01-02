@@ -496,6 +496,7 @@
 				error={errors.total}
 				oninput={(event) => (total = event.currentTarget.value)}
 				inputmode="decimal"
+				signed
 				autocomplete="off"
 				width="short"
 				required
@@ -523,6 +524,7 @@
 					error={errors.vatAmount}
 					oninput={(event) => (typedVat = event.currentTarget.value)}
 					inputmode="decimal"
+					signed
 					autocomplete="off"
 					width="short"
 					required

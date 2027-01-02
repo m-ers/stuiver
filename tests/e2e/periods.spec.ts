@@ -96,6 +96,21 @@ test('a period is chosen or typed per line', async ({ page }) => {
 	expect(pdf.ok()).toBe(true);
 });
 
+test('a copy is for the period that follows', async ({ page }) => {
+	await signIn(page, '/invoices/1');
+	await button(page, 'Kopiëren').click();
+	// The line for a whole year goes on with the next; a single day says nothing about that.
+	await expect(
+		page.getByText('Niet alle periodes zijn doorgeschoven. Vul de andere opnieuw in.')
+	).toBeVisible();
+	const paper = page.getByRole('article');
+	await expect(paper).toContainText(`Periode: 1 januari t/m 31 december ${year + 2}`);
+	await expect(paper).not.toContainText('3 maart');
+	await page.getByRole('button', { name: 'Concept verwijderen' }).click();
+	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByText('Het concept is verwijderd.')).toBeVisible();
+});
+
 test('the turnover counts in the year of the period', async ({ page }) => {
 	await signIn(page, `/year/${year + 1}`);
 	await expect(page.getByRole('main')).toContainText('1.200,00');

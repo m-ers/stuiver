@@ -299,8 +299,10 @@ test('the number an invoice gets can be set before the first one of the year', a
 	// A number cannot be taken back, so before the first invoice of the year the screen
 	// says where the numbers start.
 	await expect(
-		page.getByText(`Het eerste factuurnummer van dit jaar wordt ${number(1)}.`)
+		page.getByText(`Het eerste factuurnummer van ${year} wordt ${number(1)}.`)
 	).toBeVisible();
+	// It is dated today, so nothing is said about the date.
+	await expect(page.getByRole('button', { name: 'Op vandaag zetten' })).toHaveCount(0);
 
 	await page.getByRole('link', { name: 'Ander nummer instellen' }).click();
 	await expect(
@@ -312,6 +314,16 @@ test('the number an invoice gets can be set before the first one of the year', a
 	await next.fill('0');
 	await save(page);
 	await expect(page.getByText('Vul een nummer in van 1 tot en met 999999.')).toBeVisible();
+	await next.fill('36');
+	await save(page);
+	// Saving leads back to the draft it was for.
+	await expect(
+		page.getByText(`Het eerste factuurnummer van ${year} wordt ${number(36)}.`)
+	).toBeVisible();
+	expect(pathOf(page)).toBe(invoicePath);
+
+	// Opened from the settings, the screen stays and says what was saved.
+	await page.goto('/settings/invoice-number');
 	await next.fill('37');
 	await save(page);
 	await expect(
@@ -322,10 +334,14 @@ test('the number an invoice gets can be set before the first one of the year', a
 	// Issuing gives the invoice its number.
 	await page.goto(invoicePath);
 	await expect(
-		page.getByText(`Het eerste factuurnummer van dit jaar wordt ${number(37)}.`)
+		page.getByText(`Het eerste factuurnummer van ${year} wordt ${number(37)}.`)
 	).toBeVisible();
 	await issue(page);
 	await expect(page.getByText(`Factuur ${number(37)} is aangemaakt.`)).toBeVisible();
+	// Sending it comes first, so the form for a payment is there but closed.
+	await expect(page.getByRole('button', { name: 'Betaling opslaan' })).toBeHidden();
+	await page.getByText('Betaling toevoegen', { exact: true }).click();
+	await expect(page.getByRole('textbox', { name: 'Bedrag' })).toHaveValue('2327,46');
 	await expect(
 		page.getByRole('heading', { level: 1, name: `Factuur ${number(37)}` })
 	).toBeVisible();
@@ -570,6 +586,32 @@ test('an invoice is paid, and a payment can be removed', async ({ page }) => {
 	await open(page, row(page, 38));
 	// Removing a payment is asked first.
 	await page.getByRole('button', { name: /^Betaling van € 114,95 .* verwijderen$/ }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByText('Nog te betalen: € 114,95')).toBeVisible();
+});
+
+test('the lists say what is still open of an invoice that was paid in part', async ({ page }) => {
+	await signIn(page, '/invoices');
+	await open(page, row(page, 38));
+	const amount = page.getByRole('textbox', { name: 'Bedrag' });
+	// An invoice that is opened later has the form ready.
+	await expect(amount).toHaveValue('114,95');
+	await amount.fill('50');
+	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
+	await expect(page.getByText('Nog te betalen: € 64,95')).toBeVisible();
+
+	// The list adds up what was invoiced, and says what of it is still to come.
+	await page.goto('/invoices?show=open');
+	await expect(row(page, 38)).toContainText('€ 114,95 nog € 64,95');
+	await expect(row(page, 37)).not.toContainText('nog');
+	// On the start page the rows add up to what is open: € 2.327,46 and € 64,95.
+	await page.goto('/');
+	await expect(page.getByText('€ 2.392,41').first()).toBeVisible();
+	await expect(row(page, 38)).toContainText('€ 64,95 van € 114,95');
+
+	await page.goto('/invoices');
+	await open(page, row(page, 38));
+	await page.getByRole('button', { name: /^Betaling van € 50,00 .* verwijderen$/ }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Ja, verwijderen' }).click();
 	await expect(page.getByText('Nog te betalen: € 114,95')).toBeVisible();
 });
@@ -895,6 +937,126 @@ test('leaving a half-filled invoice is asked, an untouched one is not', async ({
 	await page.getByRole('link', { name: 'Annuleren' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
 	await expect(question).toHaveCount(0);
+});
+
+test('a draft of last year says what issuing it means, before it is issued', async ({ page }) => {
+	const last = year - 1;
+	const newYearsEve = `31 december ${last}`;
+	const filed = 'De btw-aangifte over deze periode is al ingediend.';
+	/** Starts an invoice with the date of New Year's Eve. */
+	const oldDraft = async () => {
+		await newInvoice(page);
+		await page.getByLabel('Factuurdatum').fill(`31-12-${last}`);
+		await fillLine(page, 1, { description: 'Onderhoud december', price: '100' });
+		await save(page);
+		await expect(page.getByText(`De factuurdatum is ${newYearsEve}.`)).toBeVisible();
+	};
+	await signIn(page);
+	await oldDraft();
+
+	// Last year was done in another program: its numbers can still be counted on from.
+	await expect(
+		page.getByText(`Het eerste factuurnummer van ${last} wordt ${last}-0001.`)
+	).toBeVisible();
+	await expect(page.getByText(filed)).toHaveCount(0);
+	const firstPath = pathOf(page);
+
+	// A screen that was opened from the settings and stayed open over New Year still says last
+	// year. Saving it leaves that year alone.
+	await page.goto('/settings/invoice-number');
+	await page
+		.locator('input[name="year"]')
+		.evaluate((field: HTMLInputElement, value) => (field.value = value), String(last));
+	await page.getByLabel('Volgend factuurnummer').fill('50');
+	await save(page);
+	await expect(page.locator('input[name="year"]')).toHaveValue(String(year));
+	await page.goto(firstPath);
+	await expect(
+		page.getByText(`Het eerste factuurnummer van ${last} wordt ${last}-0001.`)
+	).toBeVisible();
+
+	await page.getByRole('link', { name: 'Ander nummer instellen' }).click();
+	await expect(page.getByText(`Nog geen facturen in ${last}.`)).toBeVisible();
+	await page.getByLabel('Volgend factuurnummer').fill('12');
+	await save(page);
+	await expect(
+		page.getByText(`Het eerste factuurnummer van ${last} wordt ${last}-0012.`)
+	).toBeVisible();
+	await issue(page);
+	await expect(page.getByText(`Factuur ${last}-0012 is aangemaakt.`)).toBeVisible();
+	const invoicePath = pathOf(page);
+	// From now on that year counts on by itself; the screen is for this year again.
+	await page.goto(`/settings/invoice-number?year=${last}`);
+	await expect(page.getByText(`Laatst gebruikt: ${number(39)}.`)).toBeVisible();
+
+	// Another draft of that day stays open while the return is filed in a second window. The
+	// button then says so first: the draft itself was not changed.
+	await oldDraft();
+	const secondPath = pathOf(page);
+	const other = await page.context().newPage();
+	await other.goto(`/vat/${last}-4`);
+	await other.getByRole('button', { name: 'Markeren als ingediend' }).click();
+	await expect(other.getByText(/^Ingediend op/)).toBeVisible();
+	await other.close();
+	await expect(page.getByText(filed)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Factuur aanmaken' }).click();
+	await expect(page.getByText('Deze factuur is nog niet aangemaakt.')).toBeVisible();
+	await expect(page.getByText(`${filed} Deze factuur wijzigt die aangifte.`)).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Conceptfactuur' })).toBeVisible();
+
+	// The invoice itself just shows; the return is mentioned when it is about to change.
+	await page.goto(invoicePath);
+	await expect(page.getByRole('heading', { level: 1, name: `${last}-0012` })).toBeVisible();
+	await expect(page.getByText(filed)).toHaveCount(0);
+	const question = page.getByRole('dialog');
+	await page.getByRole('button', { name: 'Factuur verwijderen' }).click();
+	await expect(question.getByText(filed)).toBeVisible();
+	await question.getByRole('button', { name: 'Annuleren' }).click();
+	await page.getByRole('link', { name: 'Wijzigen', exact: true }).click();
+	await expect(question.getByText(filed)).toBeVisible();
+	await question.getByRole('link', { name: 'Ja, wijzigen' }).click();
+	await page.getByLabel('Referentie').fill('PO-12');
+	await save(page);
+	await expect(page.getByText('De wijzigingen zijn opgeslagen.')).toBeVisible();
+	await expect(page.getByText(filed)).toBeVisible();
+
+	// The draft says it from the start now, and can be dated today instead.
+	await page.goto(secondPath);
+	await expect(page.getByText(`${filed} Deze factuur wijzigt die aangifte.`)).toBeVisible();
+	await expect(page.getByText(/eerste factuurnummer/)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Op vandaag zetten' }).click();
+	await expect(page.getByText('De factuurdatum is')).toHaveCount(0);
+	await expect(page.getByText(filed)).toHaveCount(0);
+	await expect(paper(page)).toContainText(`Factuurdatum ${todayInWords}`);
+	await expect(paper(page)).toContainText(`Leverdatum ${newYearsEve}`);
+	await page.getByRole('button', { name: 'Concept verwijderen' }).click();
+	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByText('Het concept is verwijderd.')).toBeVisible();
+});
+
+test('on a phone a discount is typed without a minus key', async ({ browser }) => {
+	const context = await browser.newContext({ ...devices['iPhone 13'], locale: 'nl-NL' });
+	const page = await context.newPage();
+	await signIn(page);
+	await newInvoice(page);
+	await fillLine(page, 1, { description: 'Logo', price: '100' });
+	await page.getByRole('button', { name: 'Regel toevoegen' }).tap();
+	await line(page, 2).getByLabel('Omschrijving').fill('Korting');
+	const turn = line(page, 2).getByRole('button', { name: 'Plus of min' });
+
+	// Before the amount: the minus waits for what is typed next.
+	await turn.tap();
+	await expect(price(line(page, 2))).toBeFocused();
+	await page.keyboard.type('25');
+	await expect(price(line(page, 2))).toHaveValue('-25');
+	await expect(page.locator('dl.totals')).toContainText('€ 75,00');
+	// Or after it, and back again.
+	await turn.tap();
+	await expect(price(line(page, 2))).toHaveValue('25');
+	await expect(page.locator('dl.totals')).toContainText('€ 125,00');
+	await turn.tap();
+	await expect(page.locator('dl.totals')).toContainText('€ 75,00');
+	await context.close();
 });
 
 test('on a small phone nothing sticks out sideways', async ({ browser }) => {

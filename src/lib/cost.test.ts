@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	baseOf,
 	copyCostForm,
+	costState,
 	hasDouble,
 	type Cost,
 	burdenOf,
@@ -494,6 +495,18 @@ describe('an invoice of a supplier', () => {
 		expect(cost!.invoice!.paidDate).toBe('2026-12-21');
 		expect(cost!.paidWith).toBe('private');
 		expect(isOwed(cost!)).toBe(false);
+	});
+
+	it('is still to be received when it is below zero, and never late', () => {
+		const owed = { number: '', dueDate: '2027-01-19', paidDate: null };
+		const state = (total: number, on: string, paidDate: string | null = null) =>
+			costState({ total, invoice: { ...owed, paidDate } }, on);
+		expect(state(5000, '2027-01-19')).toBe('open');
+		expect(state(5000, '2027-01-20')).toBe('late');
+		expect(state(-5000, '2027-01-19')).toBe('receive');
+		expect(state(-5000, '2027-01-20')).toBe('receive');
+		expect(state(-5000, '2027-01-20', '2027-01-20')).toBe('paid');
+		expect(costState({ total: -5000, invoice: null }, '2027-01-20')).toBe('paid');
 	});
 
 	it('refuses a due date before its date, and a payment in the future', () => {

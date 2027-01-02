@@ -36,6 +36,8 @@
 	import { schemeOn } from '#lib/vat-scheme.ts';
 	import Field from './Field.svelte';
 	import TypedWork from './TypedWork.svelte';
+	import Notice from './Notice.svelte';
+	import PlusMinus from './PlusMinus.svelte';
 
 	type Props = {
 		/** What is being made or changed, as the title of the screen. */
@@ -504,6 +506,8 @@
 								aria-invalid={line.errors.unitPrice ? 'true' : undefined}
 								aria-describedby={line.errors.unitPrice ? `${field}-price-error` : undefined}
 							/>
+							<!-- What a credit note takes back is said by the quantity. -->
+							{#if !context.isCreditNote}<PlusMinus />{/if}
 							{#if line.errors.unitPrice}
 								<p class="error" id="{field}-price-error">{line.errors.unitPrice}</p>
 							{/if}
@@ -779,12 +783,23 @@
 		padding: 16px var(--side);
 	}
 	.with-vat li {
-		grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 4fr);
 		grid-template-areas:
-			'description description description'
-			'quantity price vat'
-			'period period period'
-			'amount amount remove';
+			'description description'
+			'quantity price'
+			'vat vat'
+			'period period'
+			'amount remove';
+	}
+	/* The VAT stands beside the price, unless a narrow phone has no room for both. */
+	@container invoice (min-width: 21rem) {
+		.with-vat li {
+			grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) minmax(0, 4fr);
+			grid-template-areas:
+				'description description description'
+				'quantity price vat'
+				'period period period'
+				'amount amount remove';
+		}
 	}
 	li + li {
 		border-top: 1px solid var(--rule);
@@ -836,6 +851,11 @@
 	.quantity input,
 	.price input {
 		text-align: right;
+	}
+	/* The button in the field lies over it, whether or not the name stands above it. */
+	.price input,
+	.price :global(.plus-minus) {
+		grid-row: 2;
 	}
 	li .amount {
 		grid-area: amount;
@@ -1035,6 +1055,10 @@
 			border-color: transparent;
 			border-radius: 0;
 			background-color: transparent;
+		}
+		.price input,
+		.price :global(.plus-minus) {
+			grid-row: 1;
 		}
 		li > .field > textarea {
 			height: auto;

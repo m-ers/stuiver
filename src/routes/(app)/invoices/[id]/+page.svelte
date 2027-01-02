@@ -52,6 +52,8 @@
 	);
 	const ready = $derived(data.draft !== undefined && data.draft.blockers.length === 0);
 
+	const justIssued = $derived(data.done === 'issued');
+
 	let question = $derived(form?.question ?? null);
 
 	const submitting = () => {
@@ -79,6 +81,7 @@
 		{#if ready}
 			<form class="issue" method="POST" action="?/issue" {@attach enhance(submitting)}>
 				<input type="hidden" name="revision" value={data.revision} />
+				<input type="hidden" name="said" value={data.draft?.said} />
 				<button class="button" disabled={busy}>
 					<FileCheck size={20} aria-hidden="true" />
 					{data.isCreditNote ? t.invoices.issueCredit : t.invoices.issue}
@@ -102,15 +105,26 @@
 {:else if data.done === 'credit-removed' && !data.creditedBy}
 	<Notice kind="good"><p>{t.invoices.creditRemoved}</p></Notice>
 {:else if data.done === 'copied' && data.draft}
-	<Notice kind="good"><p>{t.invoices.copied}</p></Notice>
+	<Notice kind="good">
+		<p>
+			{t.invoices.copied}
+			{data.copiedPeriods ? t.invoices.copiedPeriods[data.copiedPeriods] : ''}
+		</p>
+	</Notice>
 {:else if data.done === 'changed'}
 	<Notice kind="good"><p>{t.invoices.changed}</p></Notice>
 {:else if data.done === 'payments-changed'}
 	<Notice kind="warn"><p>{t.invoices.paymentsChanged}</p></Notice>
 {:else if data.done === 'stale' && data.draft}
 	<Notice kind="warn"><p>{t.invoices.changedBeforeIssue}</p></Notice>
+{:else if data.done === 'unsaid' && data.draft}
+	<Notice kind="warn"><p>{t.invoices.notIssuedYet}</p></Notice>
 {/if}
-{#if data.filed}
+<!-- Said where it can still be thought over: on a draft, and in the question before an
+     invoice is changed or removed. After that once more, as what there is to do next. -->
+{#if data.filed && data.draft}
+	<Notice kind="warn"><p>{t.invoices.filedBefore}</p></Notice>
+{:else if data.filed && (data.done === 'issued' || data.done === 'changed')}
 	<Notice kind="warn"><p>{t.vat.filedWarning}</p></Notice>
 {/if}
 {#if data.unprintable.length > 0}
@@ -121,6 +135,9 @@
 {/if}
 {#if form?.copyError}
 	<Notice kind="serious"><p>{form.copyError}</p></Notice>
+{/if}
+{#if form?.dateError}
+	<Notice kind="serious"><p>{form.dateError}</p></Notice>
 {/if}
 
 {#snippet paymentForm(way: 'received' | 'refund', suggested: string)}
@@ -163,9 +180,84 @@
 	{/key}
 {/snippet}
 
+{#if data.draft && data.draft.blockers.length > 0}
+	<section class="card blocked">
+		<h2>{t.invoices.notReady}</h2>
+		<ul>
+			{#each data.draft.blockers as blocker, index (index)}
+				<li>
+					{blocker.text}
+					{#if blocker.link}<a href={blocker.link.href}>{blocker.link.label}</a>{/if}
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
+{#if ready && data.draft?.korWarning}
+	<Notice kind="warn"><p>{data.draft.korWarning}</p></Notice>
+{/if}
+
 <!-- On a wide screen the invoice is on the left and what goes with it on the right: where
-     it stands, the payment and its earlier versions. On a phone that comes first. -->
+     it stands, the payment and its earlier versions. On a phone that comes before the
+     invoice, after what can be done with it: sending it is what comes first. -->
 <div class="parts">
+	<!-- Everything that can be done with the invoice. -->
+	<div class="tools">
+		{#if !data.creditedBy}
+			<!-- Without scripts the link just leads to the form. -->
+			<a
+				class="button quiet"
+				href="/invoices/{data.id}/edit"
+				aria-haspopup={data.number ? 'dialog' : undefined}
+				onclick={(event) => {
+					if (!data.number) return;
+					event.preventDefault();
+					asking = 'change';
+				}}
+			>
+				<Pencil size={18} aria-hidden="true" />
+				{t.invoices.change}
+			</a>
+		{/if}
+		<!-- In a new window: opened from the home screen of a phone, the app has no way back
+		     out of a PDF. -->
+		<a class="button quiet" href={pdfHref} target="_blank" rel="noopener">
+			<FileText size={18} aria-hidden="true" />
+			{t.invoices.viewPdf}
+		</a>
+		{#if data.number}
+			<SharePdf href={pdfHref} revision={data.revision} />
+		{/if}
+		{#if !data.isCreditNote}
+			<form method="POST" action="?/copy" {@attach enhance(submitting)}>
+				<button class="button quiet" disabled={busy}>
+					<Copy size={18} aria-hidden="true" />
+					{t.invoices.copy}
+				</button>
+			</form>
+		{/if}
+		{#if !data.draft && !data.isCreditNote && !data.creditedBy}
+			<form method="POST" action="?/credit" {@attach enhance(submitting)}>
+				<button class="button quiet" disabled={busy}>
+					<Undo2 size={18} aria-hidden="true" />
+					{t.invoices.makeCredit}
+				</button>
+			</form>
+		{/if}
+		{#if !data.creditedBy}
+			<button
+				type="button"
+				class="button bin"
+				aria-label={removeLabel}
+				title={removeLabel}
+				aria-haspopup="dialog"
+				onclick={() => (asking = 'remove')}
+			>
+				<Trash2 size={18} aria-hidden="true" />
+			</button>
+		{/if}
+	</div>
+
 	{#if hasAside}
 		<aside>
 			{#if data.creditFor}
@@ -233,17 +325,18 @@
 							</ul>
 						</div>
 					{/if}
-					{#if direction === 'refund' || data.open > 0}
+					{#if direction === 'refund' || (data.open > 0 && !justIssued)}
 						{@render paymentForm(direction, data.suggested)}
 					{/if}
-					{#if data.open === 0}
+					{#if data.open === 0 || justIssued}
 						<!-- Nothing is asked, but money can still have come in: a payment that was
-						     removed by mistake, or a client who paid twice. -->
+						     removed by mistake, or a client who paid twice. Right after issuing
+						     nothing is paid yet, and the invoice has to be sent first. -->
 						<details open={form?.direction === 'received'}>
 							<summary>
 								{data.owedBack > 0 ? t.invoices.addReceipt : t.invoices.addPayment}
 							</summary>
-							{@render paymentForm('received', '')}
+							{@render paymentForm('received', data.open > 0 ? data.suggested : '')}
 						</details>
 					{/if}
 					{#if data.creditedBy?.number}
@@ -278,80 +371,6 @@
 	{/if}
 
 	<div class="doc">
-		{#if data.draft && data.draft.blockers.length > 0}
-			<section class="card blocked">
-				<h2>{t.invoices.notReady}</h2>
-				<ul>
-					{#each data.draft.blockers as blocker, index (index)}
-						<li>
-							{blocker.text}
-							{#if blocker.link}<a href={blocker.link.href}>{blocker.link.label}</a>{/if}
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-		{#if ready && data.draft?.korWarning}
-			<Notice kind="warn"><p>{data.draft.korWarning}</p></Notice>
-		{/if}
-
-		<!-- Everything that can be done with the invoice, above the invoice itself. -->
-		<div class="tools">
-			{#if !data.creditedBy}
-				<!-- Without scripts the link just leads to the form. -->
-				<a
-					class="button quiet"
-					href="/invoices/{data.id}/edit"
-					aria-haspopup={data.number ? 'dialog' : undefined}
-					onclick={(event) => {
-						if (!data.number) return;
-						event.preventDefault();
-						asking = 'change';
-					}}
-				>
-					<Pencil size={18} aria-hidden="true" />
-					{t.invoices.change}
-				</a>
-			{/if}
-			<!-- In a new window: opened from the home screen of a phone, the app has no way back
-			     out of a PDF. -->
-			<a class="button quiet" href={pdfHref} target="_blank" rel="noopener">
-				<FileText size={18} aria-hidden="true" />
-				{t.invoices.viewPdf}
-			</a>
-			{#if data.number}
-				<SharePdf href={pdfHref} revision={data.revision} />
-			{/if}
-			{#if !data.isCreditNote}
-				<form method="POST" action="?/copy" {@attach enhance(submitting)}>
-					<button class="button quiet" disabled={busy}>
-						<Copy size={18} aria-hidden="true" />
-						{t.invoices.copy}
-					</button>
-				</form>
-			{/if}
-			{#if !data.draft && !data.isCreditNote && !data.creditedBy}
-				<form method="POST" action="?/credit" {@attach enhance(submitting)}>
-					<button class="button quiet" disabled={busy}>
-						<Undo2 size={18} aria-hidden="true" />
-						{t.invoices.makeCredit}
-					</button>
-				</form>
-			{/if}
-			{#if !data.creditedBy}
-				<button
-					type="button"
-					class="button bin"
-					aria-label={removeLabel}
-					title={removeLabel}
-					aria-haspopup="dialog"
-					onclick={() => (asking = 'remove')}
-				>
-					<Trash2 size={18} aria-hidden="true" />
-				</button>
-			{/if}
-		</div>
-
 		{#if question}
 			<!-- Only money that comes in can be more than is open. -->
 			<OverQuestion over={question.over} onclose={() => (question = null)}>
@@ -393,6 +412,7 @@
 				onclose={() => (asking = null)}
 			>
 				<p>{t.invoices.alreadyIssued}</p>
+				{#if data.filed}<p>{t.vat.filedWarning}</p>{/if}
 				<div class="answers">
 					<button type="button" class="button quiet" onclick={() => (asking = null)}>
 						{t.cancel}
@@ -417,6 +437,9 @@
 					{#if data.leavesGap}
 						<p>{t.invoices.deleteLeavesGap}</p>
 					{/if}
+					{#if data.filed}
+						<p>{t.vat.filedWarning}</p>
+					{/if}
 				{:else}
 					<p>{t.invoices.deleteQuestion}</p>
 				{/if}
@@ -438,12 +461,29 @@
 			</Question>
 		{/if}
 
-		{#if data.draft?.firstNumber && ready}
-			<p class="muted first-number">
-				{t.invoices.firstNumber}
-				<span class="number figures">{data.draft.firstNumber}</span>.
-				<a href="/settings/invoice-number">{t.invoices.otherNumber}</a>
-			</p>
+		<!-- What issuing settles for good and is easily missed. -->
+		{#if ready && (data.draft?.oldDate || data.draft?.firstNumber)}
+			<div class="muted settles">
+				{#if data.draft.oldDate}
+					<form method="POST" action="?/date" {@attach enhance(submitting)}>
+						<input type="hidden" name="revision" value={data.revision} />
+						{t.invoices.oldDate(date(data.draft.oldDate))}
+						<button class="as-link" disabled={busy}>{t.invoices.dateToday}</button>
+					</form>
+				{/if}
+				{#if data.draft.firstNumber}
+					{const first = $derived(data.draft.firstNumber)}
+					<p>
+						{t.invoices.firstNumber(first.year)}
+						<span class="number figures">{first.number}</span>.
+						{#if first.canSet}
+							<a href="/settings/invoice-number?year={first.year}&back=/invoices/{data.id}">
+								{t.invoices.otherNumber}
+							</a>
+						{/if}
+					</p>
+				{/if}
+			</div>
 		{/if}
 
 		<InvoicePaper document={data.document} />
@@ -472,16 +512,18 @@
 			grid-template-columns: minmax(0, 52rem) minmax(18rem, 1fr);
 		}
 		.parts {
+			/* Payments that are taller than the invoice do not push the tools away from it. */
+			grid-template-rows: auto 1fr;
 			gap: 20px 24px;
 			align-items: start;
 		}
 		.doc {
 			grid-column: 1;
-			grid-row: 1;
+			grid-row: 2;
 		}
 		aside {
 			grid-column: 2;
-			grid-row: 1;
+			grid-row: 1 / span 2;
 			position: sticky;
 			top: calc(53px + 20px);
 			/* The calendar of the payment hangs over the paper next to it. */
@@ -494,8 +536,22 @@
 		gap: 14px;
 		justify-items: start;
 	}
-	.first-number {
+	.settles {
+		display: grid;
+		gap: 4px;
 		font-size: 0.9375rem;
+	}
+	.as-link {
+		/* Room for a finger, without moving the lines apart. */
+		margin-block: -12px;
+		padding: 12px 0;
+		border: 0;
+		background: none;
+		color: var(--link);
+		font: inherit;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		cursor: pointer;
 	}
 	.number {
 		white-space: nowrap;

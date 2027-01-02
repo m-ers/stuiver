@@ -136,11 +136,17 @@ export function owedTo(costs: readonly Payable[], today: IsoDate): { owed: Cents
 	return { owed, late };
 }
 
-/** How a cost stands. A receipt was paid on the spot; a draft is not a cost yet. */
-export type CostState = 'draft' | 'open' | 'late' | 'paid';
+/**
+ * How a cost stands. A receipt was paid on the spot; a draft is not a cost yet. What a supplier
+ * gives back with an invoice below zero is still to be received.
+ */
+export type CostState = 'draft' | 'open' | 'receive' | 'late' | 'paid';
 
-export const costState = (cost: Payable, today: IsoDate): Exclude<CostState, 'draft'> =>
-	isLate(cost, today) ? 'late' : isOwed(cost) ? 'open' : 'paid';
+export const costState = (cost: Payable, today: IsoDate): Exclude<CostState, 'draft'> => {
+	if (!isOwed(cost)) return 'paid';
+	if (isLate(cost, today)) return 'late';
+	return cost.total < 0 ? 'receive' : 'open';
+};
 
 /** A number without what people write differently: spaces and capitals. */
 const plainNumber = (number: string) => number.replace(/\s+/g, '').toLowerCase();
