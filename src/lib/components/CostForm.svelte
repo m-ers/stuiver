@@ -31,7 +31,7 @@
 	import { costScheme, schemeOn, type SchemeChange } from '#lib/vat-scheme.ts';
 	import { nameKey } from '#lib/plain-text.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
-	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
+	import { hasRules, RULE_YEARS, rulesFor } from '#lib/tax/rules/index.ts';
 	import DateField from './DateField.svelte';
 	import Field from './Field.svelte';
 	import ReceiptDrop from './ReceiptDrop.svelte';
@@ -151,7 +151,10 @@
 	}
 
 	const withVat = $derived(scheme === 'standard');
-	const year = $derived(isIsoDate(date) && hasRules(yearOf(date)) ? yearOf(date) : yearOf(today));
+	/** The year whose figures are used: of the date, or else of today, or the last one known. */
+	const year = $derived(
+		[date, today].filter(isIsoDate).map(yearOf).find(hasRules) ?? RULE_YEARS.at(-1)!
+	);
 	const rates = $derived(rulesFor(year).vatRates);
 	const vatLabel = (kind: CostVat) =>
 		kind === 'high'

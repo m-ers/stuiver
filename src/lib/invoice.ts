@@ -13,7 +13,7 @@ import {
 import type { Texts } from './i18n/index.ts';
 import { parseMoney, type Cents } from './money.ts';
 import { parseQuantity, type Hundredths } from './quantity.ts';
-import { hasRules, rulesFor } from './tax/rules/index.ts';
+import { hasRules, RULE_YEARS, rulesFor } from './tax/rules/index.ts';
 import {
 	invoiceTotals,
 	isReversed,
@@ -396,6 +396,12 @@ export const emptyLine = (vat: SaleVat): LineValues => ({
 	vat
 });
 
+/**
+ * The last day that an invoice date or delivery date typed without a year is taken for: half
+ * a year ahead. Invoicing ahead happens, but in January "28-12" is last December.
+ */
+export const latestWithoutYear = (today: IsoDate): IsoDate => addDays(today, 183);
+
 /** How far the day of supply may lie from the invoice date, either way. */
 const MAX_DAYS_APART = 366;
 const MAX_DESCRIPTION_BREAKS = 15;
@@ -434,7 +440,8 @@ export function readInvoiceForm(
 	};
 	/** A date as it was typed, "23-12-2026"; what is no date stays as it is, to be refused. */
 	const asDate = (typed: string) => parseDateInput(typed, today) ?? typed;
-	const date = (name: string) => asDate(text(name));
+	const date = (name: string) =>
+		parseDateInput(text(name), today, latestWithoutYear(today)) ?? text(name);
 	const column = (name: string) =>
 		form.getAll(name).map((raw) => (typeof raw === 'string' ? raw.trim() : ''));
 
@@ -493,7 +500,9 @@ export function readInvoiceForm(
 		errors.invoiceDate = t.invoices.invalid.date;
 		fail();
 	} else if (!hasRules(yearOf(values.invoiceDate))) {
-		errors.invoiceDate = t.invoices.invalid.yearUnknown(yearOf(values.invoiceDate));
+		const [year, first] = [yearOf(values.invoiceDate), RULE_YEARS[0]!];
+		errors.invoiceDate =
+			year < first ? t.invoices.invalid.yearTooEarly(first) : t.invoices.invalid.yearUnknown(year);
 		fail();
 	}
 	// With a period on every line the delivery date follows from them, whatever was typed.

@@ -958,6 +958,8 @@ export const nl = {
 			date: 'Vul een geldige datum in.',
 			yearUnknown: (year: number) =>
 				`Stuiver kent de btw-tarieven van ${year} nog niet. Werk Stuiver bij naar de nieuwste versie.`,
+			yearTooEarly: (first: number) =>
+				`Stuiver werkt vanaf ${first}. Kies een datum in ${first} of later.`,
 			otherYear: (number: string, year: number) =>
 				`Factuur ${number} hoort bij ${year}. Kies een datum in ${year}.`,
 			deliveryFarOff: 'Deze datum ligt meer dan een jaar voor of na de factuurdatum.',
@@ -1132,6 +1134,8 @@ export const nl = {
 			dueBeforeDate: 'De vervaldatum ligt vóór de factuurdatum.',
 			yearUnknown: (year: number) =>
 				`Stuiver kent de btw-tarieven van ${year} nog niet. Werk Stuiver bij naar de nieuwste versie.`,
+			yearTooEarly: (first: number) =>
+				`Stuiver werkt vanaf ${first}. Kies een datum in ${first} of later.`,
 			dateInFuture: 'Deze datum ligt in de toekomst.',
 			supplierMissing: 'Vul een leverancier in.',
 			categoryMissing: 'Kies een categorie.',

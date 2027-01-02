@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from '@playwright/test';
 
 // The period of an invoice line. The tests depend on each other's result, so they run in
 // order and stop at the first failure.
@@ -99,6 +99,91 @@ test('a period is chosen or typed per line', async ({ page }) => {
 test('the turnover counts in the year of the period', async ({ page }) => {
 	await signIn(page, `/year/${year + 1}`);
 	await expect(page.getByRole('main')).toContainText('1.200,00');
+});
+
+/** The field of a date with its calendar, by the name of the field. */
+const dateField = (page: Page, name: string | RegExp) =>
+	page.locator('.field', { has: page.getByRole('textbox', { name }) });
+const openCalendar = async (page: Page, name: string | RegExp) => {
+	await dateField(page, name).getByRole('button', { name: 'Kalender' }).click();
+	const calendar = dateField(page, name).getByRole('group');
+	await expect(calendar).toBeVisible();
+	return calendar;
+};
+
+test('a date typed without a year in January is one of last month', async ({ page }) => {
+	await page.clock.setFixedTime('2027-01-02T12:00:00+01:00');
+	await signIn(page, '/invoices/new?client=1');
+	const typed = async (name: string | RegExp, text: string, date: string) => {
+		const field = page.getByRole('textbox', { name });
+		await field.fill(text);
+		await field.blur();
+		await expect(field).toHaveValue(date);
+	};
+	await typed('Factuurdatum', '20-12', '20-12-2026');
+	// The number pad of a phone has no dash.
+	await typed(/Leverdatum/, '2812', '28-12-2026');
+	await typed(/Leverdatum/, '311226', '31-12-2026');
+	// The period of a line may lie ahead.
+	await line(page, 1).locator('summary').click();
+	await typed('t/m', '31-12', '31-12-2027');
+});
+
+test('the calendar stays on the screen', async ({ page }) => {
+	await signIn(page);
+	const places = [
+		{ path: '/invoices/new?client=1', field: 't/m', widths: [320, 440, 1100] },
+		{ path: '/invoices/new?client=1', field: /Leverdatum/, widths: [480, 899, 1100] },
+		{ path: '/invoices/1', field: 'Betaald op', widths: [390, 1280] }
+	];
+	for (const { path, field, widths } of places) {
+		for (const width of widths) {
+			await page.setViewportSize({ width, height: 860 });
+			await page.goto(path);
+			if (field === 't/m') await line(page, 1).locator('summary').click();
+			const calendar = await openCalendar(page, field);
+			// Nothing lies over it, not even at its edge: once it has scrolled into view.
+			const isOnTop = () =>
+				calendar.evaluate((element) => {
+					const { left, top, height } = element.getBoundingClientRect();
+					return element.contains(document.elementFromPoint(left + 4, top + height / 2));
+				});
+			await expect.poll(isOnTop, `${field} at ${width}`).toBe(true);
+			const box = (await calendar.boundingBox())!;
+			expect(box.x, `${field} at ${width}`).toBeGreaterThanOrEqual(0);
+			expect(box.x + box.width, `${field} at ${width}`).toBeLessThanOrEqual(width);
+			const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+			expect(wide, `${field} at ${width}`).toBeLessThanOrEqual(width);
+			// Sunday, the last column, lies inside it as well.
+			const sunday = (await calendar.getByRole('button', { name: /^7 / }).boundingBox())!;
+			expect(sunday.x + sunday.width).toBeLessThan(box.x + box.width);
+		}
+	}
+});
+
+test('on a small phone the whole calendar is above the menu', async ({ browser }) => {
+	const context = await browser.newContext({
+		...devices['iPhone SE'],
+		viewport: { width: 375, height: 667 },
+		locale: 'nl-NL'
+	});
+	const page = await context.newPage();
+	await signIn(page, '/invoices/new?client=1');
+	const calendar = await openCalendar(page, /Leverdatum/);
+	const menu = page.getByRole('navigation', { name: 'Hoofdmenu' });
+	await expect(async () => {
+		const [box, below] = [(await calendar.boundingBox())!, (await menu.boundingBox())!];
+		expect(box.y).toBeGreaterThanOrEqual(0);
+		expect(box.y + box.height).toBeLessThanOrEqual(below.y);
+	}).toPass({ timeout: 5000 });
+
+	// Choosing a day does not bring up the number pad.
+	await calendar.getByRole('button', { name: /^28 / }).tap();
+	await expect(page.getByRole('textbox', { name: /Leverdatum/ })).toHaveValue(/^28-/);
+	await expect(
+		dateField(page, /Leverdatum/).getByRole('button', { name: 'Kalender' })
+	).toBeFocused();
+	await context.close();
 });
 
 test.describe('without JavaScript, on a phone', () => {

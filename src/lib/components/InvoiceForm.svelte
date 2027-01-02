@@ -17,6 +17,7 @@
 		amountOf,
 		deliveryDateOf,
 		emptyLine,
+		latestWithoutYear,
 		MAX_LINES,
 		totalsOf,
 		vatChoices,
@@ -78,6 +79,7 @@
 	let lines = $state(start().lines);
 	let invoiceDate = $state(start().invoiceDate);
 	let deliveryDate = $state(start().deliveryDate);
+	const latest = latestWithoutYear(todayInTheNetherlands());
 	let nextKey = lines.length;
 	let busy = $state(false);
 	/** For what only works with JavaScript. */
@@ -396,6 +398,7 @@
 					name="invoiceDate"
 					value={invoiceDate}
 					onchange={(value) => (invoiceDate = value)}
+					{latest}
 					error={errors.invoiceDate}
 					required
 				/>
@@ -412,6 +415,7 @@
 						name="deliveryDate"
 						value={deliveryDate}
 						onchange={(value) => (deliveryDate = value)}
+						{latest}
 						error={errors.deliveryDate}
 						note={t.optional}
 					/>

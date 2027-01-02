@@ -1,5 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { addDays, isIsoDate, parseDateInput, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
+import {
+	addDays,
+	isIsoDate,
+	latestWhenPast,
+	parseDateInput,
+	todayInTheNetherlands,
+	yearOf
+} from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { invoiceDocument } from '#lib/invoice-document.ts';
 import {
@@ -184,12 +191,13 @@ export const actions: Actions = {
 		const direction = text('direction') === 'refund' ? 'refund' : 'received';
 		// The date as it was typed: "23-12-2026". The amount is typed without a minus sign,
 		// also for money that goes back: the keypad of a phone has none.
-		const paidOn = parseDateInput(text('paidOn'), todayInTheNetherlands());
+		const today = todayInTheNetherlands();
+		const paidOn = parseDateInput(text('paidOn'), today, latestWhenPast(today));
 		const amount = parseMoney(text('amount'));
 		const back = { direction, paidOn: paidOn ?? '', amount: text('amount') };
 		let paidOnError: string | undefined;
 		if (!isIsoDate(paidOn)) paidOnError = t.invoices.invalid.date;
-		else if (paidOn > todayInTheNetherlands()) paidOnError = t.invoices.dateInFuture;
+		else if (paidOn > today) paidOnError = t.invoices.dateInFuture;
 		// Paying ahead happens; a year ahead is a slip of the keys, such as 1927 for 2027.
 		else if (paidOn < addDays(invoice.invoiceDate, -366)) paidOnError = t.invoices.dateTooEarly;
 		const amountError =

@@ -10,6 +10,7 @@ const client = 'Bakkerij De Korenbloem B.V.';
 // Invoices are dated today, as the form does by itself, so their numbers are of this year.
 const now = new Date();
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(now);
+const tomorrow = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
 const todayInWords = new Intl.DateTimeFormat('nl-NL', {
 	dateStyle: 'long',
 	timeZone: 'Europe/Amsterdam'
@@ -516,6 +517,11 @@ test('the list of invoices can be narrowed down to a period, with its totals', a
 	await picker.click();
 	await page.getByRole('heading', { level: 1 }).click();
 	await expect(page.getByRole('link', { name: 'Alle perioden' })).toBeHidden();
+	// So does going on with the keyboard from the last choice.
+	await picker.click();
+	await page.getByRole('link', { name: 'Alle perioden' }).focus();
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('link', { name: 'Alle perioden' })).toBeHidden();
 });
 
 test('an invoice is paid, and a payment can be removed', async ({ page }) => {
@@ -532,6 +538,17 @@ test('an invoice is paid, and a payment can be removed', async ({ page }) => {
 	await expect(
 		page.getByText('Deze datum ligt meer dan een jaar voor de factuurdatum.')
 	).toBeVisible();
+
+	// Tomorrow typed without a year is refused too, and not booked as a day of last year. Only
+	// on 31 December it is a day that has been: 1 January of this year.
+	const [, month, day] = tomorrow.split('-');
+	if (tomorrow.startsWith(String(year))) {
+		await page.getByLabel('Betaald op').fill(`${day}-${month}`);
+		await page.getByLabel('Betaald op').press('Enter');
+		await expect(page.getByText('Deze datum ligt in de toekomst.')).toBeVisible();
+		await page.getByLabel('Betaald op').blur();
+		await expect(page.getByLabel('Betaald op')).toHaveValue(`${day}-${month}-${year}`);
+	}
 
 	// A day can also be picked from the calendar; days that are still to come cannot.
 	await page.getByLabel('Betaald op').fill('');

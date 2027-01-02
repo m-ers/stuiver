@@ -79,6 +79,10 @@
 	ontoggle={() => {
 		if (!root?.open) year = value?.year ?? yearOf(today);
 	}}
+	onfocusout={({ relatedTarget: to }) => {
+		// Tabbing on puts it away too, so that it does not cover what has the keyboard.
+		if (to && !root?.contains(to as Node)) close();
+	}}
 >
 	<summary>
 		<CalendarDays size={18} aria-hidden="true" />

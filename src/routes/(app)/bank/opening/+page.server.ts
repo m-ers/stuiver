@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { isIsoDate, parseDateInput, todayInTheNetherlands } from '#lib/dates.ts';
+import { isIsoDate, latestWhenPast, parseDateInput, todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { formatAmountInput, parseMoney } from '#lib/money.ts';
 import { suggestedOpening } from '#lib/server/bank.ts';
@@ -55,7 +55,7 @@ export const actions: Actions = {
 		const today = todayInTheNetherlands();
 		const { accounts, account } = accountFrom(text('account'));
 		if (!account && !companyIban(db)) redirect(303, '/bank/opening');
-		const date = parseDateInput(text('date'), today) ?? text('date');
+		const date = parseDateInput(text('date'), today, latestWhenPast(today)) ?? text('date');
 		const amount = parseMoney(text('amount'));
 		// One account among several may be given a name and no balance.
 		const none = accounts.length > 1 && !text('date') && !text('amount');

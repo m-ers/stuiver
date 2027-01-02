@@ -11,6 +11,7 @@ import {
 import {
 	addDays,
 	isIsoDate,
+	latestWhenPast,
 	parseDateInput,
 	todayInTheNetherlands,
 	yearOf,
@@ -18,7 +19,7 @@ import {
 } from './dates.ts';
 import type { Texts } from './i18n/index.ts';
 import { formatAmountInput, formatMoney, parseMoney, type Cents } from './money.ts';
-import { hasRules, rulesFor } from './tax/rules/index.ts';
+import { hasRules, RULE_YEARS, rulesFor } from './tax/rules/index.ts';
 import type { Purchase, PurchaseVat } from './tax/vat-return.ts';
 import { vatFromInclusive, vatOnExclusive } from './tax/vat.ts';
 
@@ -391,7 +392,9 @@ export function readCostForm(
 		const raw = form.get(name);
 		return typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
 	};
-	const date = parseDateInput(text('date'), today) ?? text('date');
+	// What was bought or paid lies behind us: in January "28-12" is last December.
+	const latest = latestWhenPast(today);
+	const date = parseDateInput(text('date'), today, latest) ?? text('date');
 	const scheme = schemeAt(isIsoDate(date) ? date : today);
 	const values: CostFormValues = {
 		date,
@@ -410,12 +413,13 @@ export function readCostForm(
 		invoiceNumber: text('invoiceNumber'),
 		dueDate: parseDateInput(text('dueDate'), today) ?? text('dueDate'),
 		paid: text('paid'),
-		paidDate: parseDateInput(text('paidDate'), today) ?? (text('paidDate') || today)
+		paidDate: parseDateInput(text('paidDate'), today, latest) ?? (text('paidDate') || today)
 	};
 	const errors: CostFormErrors = {};
 	const e = t.costs.invalid;
 
 	if (!isIsoDate(values.date)) errors.date = e.date;
+	else if (yearOf(values.date) < RULE_YEARS[0]!) errors.date = e.yearTooEarly(RULE_YEARS[0]!);
 	else if (!hasRules(yearOf(values.date))) errors.date = e.yearUnknown(yearOf(values.date));
 	else if (values.date > today) errors.date = e.dateInFuture;
 
