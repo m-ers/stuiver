@@ -51,6 +51,12 @@ export function parseMoney(input: string): Cents | null {
 	return (before || after) && amount !== 0 ? -amount : amount;
 }
 
+/** An amount as it was typed, with a minus put in front of it, or taken away again. */
+export function turnSign(typed: string): string {
+	const text = typed.trim();
+	return /^[-\u2212]/.test(text) ? text.slice(1).trimStart() : `-${text}`;
+}
+
 /** Writes an amount as it is typed into a field: "1234,50" in Dutch. */
 export function formatAmountInput(cents: Cents, locale: string): string {
 	return new Intl.NumberFormat(locale, {

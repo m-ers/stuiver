@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { HTMLInputAttributes } from 'svelte/elements';
+	import PlusMinus from './PlusMinus.svelte';
 
 	type Props = {
 		label: string;
@@ -12,9 +13,11 @@
 		hint?: string;
 		/** Narrow fields suit short values such as a postcode. */
 		width?: 'full' | 'short';
+		/** An amount that can be below zero. */
+		signed?: boolean;
 	} & Omit<HTMLInputAttributes, 'name'>;
 
-	let { label, name, error, note, hint, width = 'full', ...rest }: Props = $props();
+	let { label, name, error, note, hint, width = 'full', signed, ...rest }: Props = $props();
 	const id = $props.id();
 
 	const describedBy = $derived(
@@ -28,13 +31,16 @@
 		{#if note}<span class="note">{note}</span>{/if}
 	</label>
 	{#if hint}<p class="hint" id="{id}-hint">{hint}</p>{/if}
-	<input
-		{id}
-		{name}
-		aria-invalid={error ? 'true' : undefined}
-		aria-describedby={describedBy}
-		{...rest}
-	/>
+	<div class="box">
+		<input
+			{id}
+			{name}
+			aria-invalid={error ? 'true' : undefined}
+			aria-describedby={describedBy}
+			{...rest}
+		/>
+		{#if signed}<PlusMinus />{/if}
+	</div>
 	{#if error}
 		<p class="error" id="{id}-error">
 			<svg viewBox="0 0 20 20" aria-hidden="true">
@@ -59,6 +65,12 @@
 		color: var(--muted);
 		font-size: 0.9375rem;
 		margin-top: -4px;
+	}
+	.box {
+		display: grid;
+	}
+	.box > :global(*) {
+		grid-area: 1 / 1;
 	}
 	input {
 		width: 100%;

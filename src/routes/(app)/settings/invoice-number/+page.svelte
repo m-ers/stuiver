@@ -66,7 +66,7 @@
 					: t.invoiceNumber.noneUsed(series.year)}
 			</p>
 		</div>
-		<Notice kind="warn"><p>{t.invoiceNumber.warning}</p></Notice>
+		<Notice kind="warn"><p>{t.invoiceNumber.warning(series.year)}</p></Notice>
 	</div>
 
 	<button class="button" disabled={busy}>{t.save}</button>

@@ -18,9 +18,11 @@ import { createClient, updateClient } from './clients.ts';
 import { saveCompany } from './company.ts';
 import { openDatabase } from './db.ts';
 import {
+	canSetSequence,
 	copyInvoice,
 	createCreditDraft,
 	createDraft,
+	dateDraft,
 	deleteInvoice,
 	earlierPdfs,
 	getInvoice,
@@ -433,6 +435,20 @@ describe('the next number set under Settings', () => {
 		expect(nextNumber(db, 2026)).toBe('2026-0039');
 	});
 
+	it('can be set for this year, and for last year until that has an invoice', () => {
+		const { db, issued } = setup();
+		const allowed = () =>
+			[2025, 2026, 2027, 2028].filter((year) => canSetSequence(db, year, '2027-01-02'));
+		expect(allowed()).toEqual([2026, 2027]);
+		issued({ invoiceDate: '2027-01-01' });
+		expect(allowed()).toEqual([2026, 2027]);
+		// A number that was set does not count: no invoice has it yet.
+		setNextSequence(db, 2026, 38);
+		expect(allowed()).toEqual([2026, 2027]);
+		issued({ invoiceDate: '2026-12-31' });
+		expect(allowed()).toEqual([2027]);
+	});
+
 	it('is kept per year', () => {
 		const { db, draft } = setup();
 		expect(setNextSequence(db, 2027, 38)).toBe(true);
@@ -764,6 +780,40 @@ describe('an invoice that was changed elsewhere meanwhile', () => {
 			ok: false,
 			reason: 'not-found'
 		});
+	});
+});
+
+describe('dating a draft on today', () => {
+	it('moves the invoice date and what follows from it, not the delivery', () => {
+		const { db, draft, get } = setup();
+		const id = draft({ invoiceDate: '2026-12-20', deliveryDate: '2026-12-20' });
+		const before = get(id);
+		expect(dateDraft(db, id, '2027-01-02', { revision: 1 })).toEqual({ ok: true });
+		expect(get(id)).toEqual({
+			...before,
+			invoiceDate: '2027-01-02',
+			dueDate: '2027-01-16',
+			revision: 2
+		});
+		// It counts with the invoices of the new year.
+		expect(issueInvoice(db, id)).toEqual({ ok: true, number: '2027-0001' });
+		expect(get(id).deliveryDate).toBe('2026-12-20');
+	});
+
+	it('never touches an issued invoice, and refuses a draft that was changed since', () => {
+		const { db, draft, issued, input } = setup();
+		const made = issued();
+		const waiting = draft();
+		updateInvoice(db, waiting, input({ reference: 'PO-13' }));
+		const before = [stored(db, made), stored(db, waiting)];
+		expect(dateDraft(db, made, '2027-01-02')).toEqual({ ok: false, reason: 'not-a-draft' });
+		expect(dateDraft(db, waiting, '2027-01-02', { revision: 1 })).toEqual({
+			ok: false,
+			reason: 'changed-meanwhile'
+		});
+		expect(dateDraft(db, waiting, '2031-01-01')).toEqual({ ok: false, reason: 'year-unknown' });
+		expect(dateDraft(db, 999, '2027-01-02')).toEqual({ ok: false, reason: 'not-a-draft' });
+		expect([stored(db, made), stored(db, waiting)]).toEqual(before);
 	});
 });
 

@@ -23,6 +23,8 @@ export const nl = {
 		stay: 'Verder invullen',
 		confirm: 'Ja, weggaan'
 	},
+	/** The button in a field for an amount that turns it from plus to minus and back. */
+	plusOrMinus: 'Plus of min',
 	dates: {
 		/** How a date is typed: day, month, year. */
 		placeholder: 'dd-mm-jjjj',
@@ -766,8 +768,8 @@ export const nl = {
 			'Een factuur krijgt zijn nummer als u hem aanmaakt. Elk jaar begint de nummering opnieuw bij 1.',
 		lastUsed: (number: string) => `Laatst gebruikt: ${number}.`,
 		noneUsed: (year: number) => `Nog geen facturen in ${year}.`,
-		warning:
-			'Factuurnummers moeten doorlopen. Kies alleen een ander nummer als u dit jaar al facturen in een ander programma hebt gemaakt.',
+		warning: (year: number) =>
+			`Factuurnummers moeten doorlopen. Kies alleen een ander nummer als u in ${year} al facturen in een ander programma hebt gemaakt.`,
 		invalid: 'Vul een nummer in van 1 tot en met 999999.',
 		tooLow: (number: string) => `Kies een nummer na ${number}, het laatste nummer dat is gebruikt.`,
 		saved: (number: string) => `Opgeslagen. De volgende factuur krijgt nummer ${number}.`
@@ -799,6 +801,9 @@ export const nl = {
 			amount: 'Bedrag'
 		},
 		lateAmount: (amount: string) => `waarvan ${amount} te laat`,
+		/** Under the amount of an invoice in a list, when a part of it was settled. */
+		stillOpen: (amount: string) => `nog ${amount}`,
+		ofTotal: (amount: string) => `van ${amount}`,
 		states: {
 			draft: 'Concept',
 			open: 'Open',
@@ -860,11 +865,21 @@ export const nl = {
 		share: 'Delen',
 		copy: 'Kopiëren',
 		copied: 'De kopie staat klaar als concept.',
+		/** Behind that, when the lines of the invoice had periods. */
+		copiedPeriods: {
+			moved: 'De periodes zijn doorgeschoven.',
+			dropped: 'Vul de periodes opnieuw in.',
+			partly: 'Niet alle periodes zijn doorgeschoven. Vul de andere opnieuw in.'
+		},
 		issue: 'Factuur aanmaken',
 		issueCredit: 'Creditfactuur aanmaken',
 		/** Followed by the number and a full stop. */
-		firstNumber: 'Het eerste factuurnummer van dit jaar wordt',
+		firstNumber: (year: number) => `Het eerste factuurnummer van ${year} wordt`,
 		otherNumber: 'Ander nummer instellen',
+		oldDate: (date: string) => `De factuurdatum is ${date}.`,
+		dateToday: 'Op vandaag zetten',
+		filedBefore:
+			'De btw-aangifte over deze periode is al ingediend. Deze factuur wijzigt die aangifte.',
 		unprintable: (signs: string) =>
 			`Deze tekens kunnen niet in de pdf en komen als lege vakjes op de factuur: ${signs}`,
 		issued: (number: string) => `Factuur ${number} is aangemaakt.`,
@@ -880,6 +895,8 @@ export const nl = {
 		openAgain: 'Factuur opnieuw openen',
 		changedBeforeIssue:
 			'Deze factuur is intussen gewijzigd en nog niet aangemaakt. Controleer hem en maak hem daarna aan.',
+		/** When issuing it means more by now than the screen said. */
+		notIssuedYet: 'Deze factuur is nog niet aangemaakt. Controleer hem en maak hem daarna aan.',
 		earlierVersions: 'Eerdere versies',
 		earlierVersion: 'eerdere versie',
 		pdfOf: (moment: string) => `Pdf van ${moment}`,
@@ -1051,6 +1068,7 @@ export const nl = {
 		states: {
 			draft: 'Concept',
 			open: 'Te betalen',
+			receive: 'Te ontvangen',
 			late: 'Te laat',
 			paid: 'Betaald'
 		},
@@ -1073,6 +1091,8 @@ export const nl = {
 		showAll: 'Alles',
 		owedLate: (amount: string) => `waarvan ${amount} te laat`,
 		markPaid: 'Betaald vastleggen',
+		markReceived: 'Ontvangen vastleggen',
+		receivedDate: 'Ontvangen op',
 		markUnpaid: 'Toch niet betaald',
 		paidOn: (date: string) => `Betaald op ${date}`,
 		dueOn: (date: string) => `Te betalen vóór ${date}`,

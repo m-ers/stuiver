@@ -4,9 +4,12 @@ const password = 'een-lang-wachtwoord';
 
 /** A day in the quarter before this one, which is over and can be filed. */
 function lastQuarter() {
-	const now = new Date();
-	const month = Math.floor(now.getMonth() / 3) * 3 - 2;
-	const day = new Date(Date.UTC(now.getFullYear(), month, 15));
+	// Today in the Netherlands, as the app has it, wherever the tests run.
+	const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(
+		new Date()
+	);
+	const month = Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 - 2;
+	const day = new Date(Date.UTC(Number(today.slice(0, 4)), month, 15));
 	return {
 		date: day.toISOString().slice(0, 10).split('-').reverse().join('-'),
 		key: `${day.getUTCFullYear()}-${Math.floor(day.getUTCMonth() / 3) + 1}`

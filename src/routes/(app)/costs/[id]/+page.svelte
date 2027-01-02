@@ -134,14 +134,16 @@
 				<div class="owed">
 					<p class={{ late: data.late }}>
 						<strong>
-							{data.late
-								? t.costs.lateSince(formatDate(cost.invoice.dueDate, t.locale))
-								: t.costs.dueOn(formatDate(cost.invoice.dueDate, t.locale))}
+							{standing === 'receive'
+								? t.costs.states.receive
+								: data.late
+									? t.costs.lateSince(formatDate(cost.invoice.dueDate, t.locale))
+									: t.costs.dueOn(formatDate(cost.invoice.dueDate, t.locale))}
 						</strong>
 					</p>
 					<form method="POST" action="?/pay" {@attach enhance()}>
 						<DateField
-							label={t.costs.paidDate}
+							label={standing === 'receive' ? t.costs.receivedDate : t.costs.paidDate}
 							name="paidDate"
 							value={form?.paidDate ?? data.today}
 							width="short"
@@ -156,7 +158,9 @@
 								{/each}
 							</select>
 						</div>
-						<button class="button">{t.costs.markPaid}</button>
+						<button class="button">
+							{standing === 'receive' ? t.costs.markReceived : t.costs.markPaid}
+						</button>
 					</form>
 				</div>
 			{/if}

@@ -5,6 +5,8 @@ import { sample, sampleLines } from './server/invoice-samples.ts';
 
 // formatMoney puts a no-break space between the euro sign and the amount.
 const eur = (amount: string) => `€\u00a0${amount}`;
+// In the sentence to pay from, such spaces keep the account number on one line.
+const iban = 'NL91\u00a0ABNA\u00a00417\u00a01643\u00a000';
 
 describe('invoiceDocument', () => {
 	it('states everything an invoice with VAT has to state', () => {
@@ -78,7 +80,7 @@ describe('invoiceDocument', () => {
 			{ label: 'Totaal', value: eur('2.327,46'), strong: true }
 		]);
 		expect(document.remarks).toEqual([
-			`Graag ${eur('2.327,46')} uiterlijk 18 januari 2027 overmaken op NL91 ABNA 0417 1643 00 t.n.v. S. Jansen, onder vermelding van factuurnummer 2027-0001.`
+			`Graag ${eur('2.327,46')} uiterlijk 18 januari 2027 overmaken op ${iban} t.n.v. S. Jansen, onder vermelding van factuurnummer 2027-0001.`
 		]);
 		expect(document.fileName).toBe('Factuur 2027-0001.pdf');
 	});
@@ -190,7 +192,7 @@ describe('invoiceDocument', () => {
 		expect(document.facts.at(-1)).toEqual({ label: 'Referentie', value: 'Order 4411' });
 		expect(document.remarks).toEqual([
 			'Bedankt voor de opdracht.',
-			`Graag ${eur('2.327,46')} uiterlijk 18 januari 2027 overmaken op NL91 ABNA 0417 1643 00 t.n.v. S. Jansen, onder vermelding van het factuurnummer.`
+			`Graag ${eur('2.327,46')} uiterlijk 18 januari 2027 overmaken op ${iban} t.n.v. S. Jansen, onder vermelding van het factuurnummer.`
 		]);
 		expect(document.fileName).toBe('Factuur concept.pdf');
 	});

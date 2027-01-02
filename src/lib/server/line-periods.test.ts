@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { nl } from '../i18n/nl.ts';
 import { invoiceDocument } from '../invoice-document.ts';
+import { followingPeriod } from '../vat-period.ts';
 import { readInvoiceForm, type LineItem } from '../invoice.ts';
 import { revenueByClient } from './client-figures.ts';
 import { exportYears, invoicesCsv } from './export.ts';
@@ -87,8 +88,62 @@ describe('the period of a line in the form', () => {
 	});
 });
 
+describe('the period after one', () => {
+	it.each([
+		['a month', '2026-11-01', '2026-11-30', '2026-12-01', '2026-12-31'],
+		['the last month of a year', '2026-12-01', '2026-12-31', '2027-01-01', '2027-01-31'],
+		['January, before a leap day', '2028-01-01', '2028-01-31', '2028-02-01', '2028-02-29'],
+		['a quarter', '2026-04-01', '2026-06-30', '2026-07-01', '2026-09-30'],
+		['the last quarter of a year', '2026-10-01', '2026-12-31', '2027-01-01', '2027-03-31'],
+		['a year', '2026-01-01', '2026-12-31', '2027-01-01', '2027-12-31']
+	])('is the next one of its kind: %s', (_, from, to, nextFrom, nextTo) => {
+		expect(followingPeriod({ from, to })).toEqual({ from: nextFrom, to: nextTo });
+	});
+
+	it.each([
+		['one day', '2026-03-03', '2026-03-03'],
+		['a part of a month', '2026-03-01', '2026-03-30'],
+		['two months', '2026-01-01', '2026-02-28'],
+		['twelve months from July', '2026-07-01', '2027-06-30'],
+		['two years', '2026-01-01', '2027-12-31']
+	])('is not known for %s', (_, from, to) => {
+		expect(followingPeriod({ from, to })).toBeNull();
+	});
+});
+
+describe('the copy of an invoice with periods', () => {
+	function copyOf(lines: LineItem[]) {
+		const s = sample();
+		const copy = copyInvoice(s.db, s.issued(lines).id, '2027-02-01');
+		if (!copy.ok) throw new Error('refused');
+		return { ...copy, invoice: getInvoice(s.db, copy.id)! };
+	}
+
+	it('is for the year after, and is delivered at the end of it', () => {
+		const { periods, invoice } = copyOf([line('2026-01-01', '2026-12-31')]);
+		expect(periods).toBe('moved');
+		expect(invoice.lines[0]!.period).toEqual({ from: '2027-01-01', to: '2027-12-31' });
+		expect(invoice.invoiceDate).toBe('2027-02-01');
+		expect(invoice.deliveryDate).toBe('2027-12-31');
+	});
+
+	it('says which periods it could not move on', () => {
+		const some = copyOf([line('2026-12-01', '2026-12-31'), line('2027-03-03'), line()]);
+		expect(some.periods).toBe('partly');
+		expect(some.invoice.lines.map((one) => one.period)).toEqual([
+			{ from: '2027-01-01', to: '2027-01-31' },
+			undefined,
+			undefined
+		]);
+		// What has no period any more is delivered on the day of the new invoice.
+		expect(some.invoice.deliveryDate).toBe('2027-02-01');
+		expect(copyOf([line('2026-07-01', '2027-06-30'), line()]).periods).toBe('dropped');
+		expect(copyOf([line()]).periods).toBeNull();
+	});
+});
+
 describe('an invoice with periods', () => {
-	it('keeps them, shows them, and hands them to a credit note but not to a copy', () => {
+	it('keeps them, shows them, and hands them to a credit note', () => {
 		const s = sample();
 		const issued = s.issued([line('2027-01-01', '2027-12-31'), line('2027-03-03')]);
 		expect(issued.lines.map((one) => one.period)).toEqual([
@@ -106,12 +161,10 @@ describe('an invoice with periods', () => {
 		expect(toInvoiceForm(issued, 'nl-NL').lines[1]).not.toHaveProperty('periodTo');
 
 		const credit = createCreditDraft(s.db, issued.id, '2027-02-01');
-		const copy = copyInvoice(s.db, issued.id, '2027-02-01');
-		if (!credit.ok || !copy.ok) throw new Error('refused');
+		if (!credit.ok) throw new Error('refused');
 		expect(getInvoice(s.db, credit.id)!.lines.map((one) => one.period)).toEqual(
 			issued.lines.map((one) => one.period)
 		);
-		expect(getInvoice(s.db, copy.id)!.lines.every((one) => !one.period)).toBe(true);
 		expect(exportYears(s.db)).toEqual([2027]);
 	});
 

@@ -1,11 +1,13 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import type Database from 'better-sqlite3';
 import {
 	addDays,
 	isIsoDate,
 	latestWhenPast,
 	parseDateInput,
 	todayInTheNetherlands,
-	yearOf
+	yearOf,
+	type IsoDate
 } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { invoiceDocument } from '#lib/invoice-document.ts';
@@ -22,8 +24,10 @@ import { getDb } from '#lib/server/db.ts';
 import { invoicePdf } from '#lib/server/invoice-files.ts';
 import { explainBlocker } from '#lib/server/invoice-form.ts';
 import {
+	canSetSequence,
 	copyInvoice,
 	createCreditDraft,
+	dateDraft,
 	deleteInvoice,
 	earlierPdfs,
 	getInvoice,
@@ -32,7 +36,8 @@ import {
 	standingOf,
 	blockersOf,
 	turnoverOfYear,
-	turnoverPassed
+	turnoverPassed,
+	type CopiedPeriods
 } from '#lib/server/invoices.ts';
 import { parseId } from '#lib/server/params.ts';
 import { addPayment, removePayment } from '#lib/server/payments.ts';
@@ -53,12 +58,52 @@ const DONE = [
 	'issued',
 	'changed',
 	'stale',
+	'unsaid',
 	'credit-removed',
 	'payments-changed',
 	'copied'
 ] as const;
+const PERIODS: readonly CopiedPeriods[] = ['moved', 'dropped', 'partly'];
 /** Ten million euros: more than that is a typing mistake. */
 const MAX_PAYMENT = 1_000_000_000;
+
+/**
+ * An invoice that is made or changed in a filed period makes the return differ from what was
+ * filed.
+ */
+const inFiledPeriod = (db: Database.Database, invoice: Invoice) =>
+	supplyDates(invoice.lines, invoice.deliveryDate).some((deliveryDate) =>
+		isFiled(
+			db,
+			invoiceVatDate({ ...invoice, deliveryDate, isCreditNote: invoice.creditFor !== null })
+		)
+	);
+
+/** What issuing a draft settles and is easily missed. */
+function remarksOn(db: Database.Database, invoice: Invoice, today: IsoDate) {
+	const year = yearOf(invoice.invoiceDate);
+	const series = numberSeries(db, year);
+	return {
+		// A number cannot be taken back once it is given. So before the first invoice of a
+		// year, the screen says where its numbers start: the moment to count on from invoices
+		// that were made in another program.
+		firstNumber:
+			series.lastUsed === null
+				? { year, number: series.next, canSet: canSetSequence(db, year, today) }
+				: null,
+		// The date decides the year of the number, the VAT period and the day to pay by. A
+		// credit note is left out: it belongs to an invoice of before.
+		oldDate: !invoice.creditFor && invoice.invoiceDate < today ? invoice.invoiceDate : null,
+		filed: inFiledPeriod(db, invoice)
+	};
+}
+
+/**
+ * The remarks a screen showed, to send along with the button. They change without the draft
+ * being touched: the day passes on a screen that stays open, or the return is filed.
+ */
+const saidOf = ({ firstNumber, oldDate, filed }: ReturnType<typeof remarksOn>) =>
+	[firstNumber?.number, oldDate, filed].join('/');
 
 export const load: PageServerLoad = ({ params, locals, url }) => {
 	const db = getDb();
@@ -76,17 +121,15 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 	if (invoice.status === 'draft') {
 		const year = yearOf(invoice.invoiceDate);
 		const rules = rulesFor(year);
-		const series = numberSeries(db, year);
+		const remarks = remarksOn(db, invoice, today);
 		const overKorLimit =
 			invoice.seller.vatScheme === 'kor' &&
 			((invoice.totals.subtotal > 0 && turnoverPassed(db, year, rules.korTurnoverLimit)) ||
 				korSaleExceedsLimit(turnoverOfYear(db, year), invoice.totals.subtotal, rules));
 		draft = {
 			blockers: blockersOf(db, invoice).map((blocker) => explainBlocker(blocker, invoice, t)),
-			// A number cannot be taken back once it is given. So before the first invoice of
-			// the year, the screen says where the numbers start: the moment to count on from
-			// invoices that were made in another program.
-			firstNumber: series.lastUsed === null && year === yearOf(today) ? series.next : null,
+			...remarks,
+			said: saidOf(remarks),
 			korWarning: overKorLimit
 				? t.invoices.korLimit(formatMoney(rules.korTurnoverLimit, t.locale))
 				: null
@@ -104,15 +147,8 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 		madeOn: moment.format(new Date(createdAt))
 	}));
 
-	// Changing an invoice of a filed quarter makes the return differ from what was filed.
-	const filed =
-		invoice.status === 'issued' &&
-		supplyDates(invoice.lines, invoice.deliveryDate).some((deliveryDate) =>
-			isFiled(db, invoiceVatDate({ ...invoice, deliveryDate, isCreditNote }))
-		);
-
 	return {
-		filed,
+		filed: inFiledPeriod(db, invoice),
 		id: invoice.id,
 		number: invoice.number,
 		revision: invoice.revision,
@@ -142,17 +178,23 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 			invoice.number !== null &&
 			numberSeries(db, yearOf(invoice.invoiceDate)).lastUsed !== invoice.number,
 		today,
-		done: DONE.find((what) => what === url.searchParams.get('done')) ?? null
+		done: DONE.find((what) => what === url.searchParams.get('done')) ?? null,
+		copiedPeriods: PERIODS.find((what) => what === url.searchParams.get('periods')) ?? null
 	};
 };
 
 export const actions: Actions = {
 	issue: async ({ params, request, locals }) => {
 		const db = getDb();
+		const form = await request.formData();
 		const invoice = invoiceFrom(params.id);
 		// Only the draft that was on the screen is issued, not one that was changed since.
-		const shown = (await request.formData()).get('revision');
+		const shown = form.get('revision');
 		const revision = parseId(typeof shown === 'string' ? shown : null) ?? 0;
+		const said = saidOf(remarksOn(db, invoice, todayInTheNetherlands()));
+		if (invoice.status === 'draft' && invoice.revision === revision && form.get('said') !== said) {
+			redirect(303, `/invoices/${invoice.id}?done=unsaid`);
+		}
 		const result = issueInvoice(db, invoice.id, { revision });
 		if (!result.ok && result.reason === 'changed-meanwhile') {
 			redirect(303, `/invoices/${invoice.id}?done=stale`);
@@ -162,6 +204,22 @@ export const actions: Actions = {
 		// The PDF is drawn now and kept, so that it stays as it is until the invoice changes.
 		await invoicePdf(db, getInvoice(db, invoice.id)!, texts(locals.language));
 		redirect(303, `/invoices/${invoice.id}?done=issued`);
+	},
+
+	date: async ({ params, request, locals }) => {
+		const invoice = invoiceFrom(params.id);
+		const today = todayInTheNetherlands();
+		const shown = (await request.formData()).get('revision');
+		const revision = parseId(typeof shown === 'string' ? shown : null) ?? 0;
+		const result = dateDraft(getDb(), invoice.id, today, { revision });
+		if (!result.ok && result.reason === 'changed-meanwhile') {
+			redirect(303, `/invoices/${invoice.id}?done=stale`);
+		}
+		if (!result.ok && result.reason === 'year-unknown') {
+			const t = texts(locals.language);
+			return fail(400, { dateError: t.invoices.invalid.yearUnknown(yearOf(today)) });
+		}
+		redirect(303, `/invoices/${invoice.id}`);
 	},
 
 	delete: async ({ params, request }) => {
@@ -240,7 +298,10 @@ export const actions: Actions = {
 		const invoice = invoiceFrom(params.id);
 		const today = todayInTheNetherlands();
 		const result = copyInvoice(getDb(), invoice.id, today);
-		if (result.ok) redirect(303, `/invoices/${result.id}?done=copied`);
+		if (result.ok) {
+			const periods = result.periods ? `&periods=${result.periods}` : '';
+			redirect(303, `/invoices/${result.id}?done=copied${periods}`);
+		}
 		if (result.reason === 'year-unknown') {
 			const t = texts(locals.language);
 			return fail(400, { copyError: t.invoices.invalid.yearUnknown(yearOf(today)) });

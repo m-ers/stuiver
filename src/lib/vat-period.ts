@@ -49,6 +49,20 @@ export function periodOf(date: IsoDate, unit: VatPeriod): Period {
 }
 
 /**
+ * The period right after one that is exactly a calendar month, quarter or year: all of 2027
+ * after all of 2026. Null for any other stretch of days: what comes after it is anyone's guess.
+ */
+export function followingPeriod(dates: { from: IsoDate; to: IsoDate }) {
+	for (const unit of ['month', 'quarter', 'year'] as const) {
+		const period = periodOf(dates.from, unit);
+		const { from, to } = periodDates(period);
+		// One past the last of a year is the first of the next: the dates carry over.
+		if (from === dates.from && to === dates.to) return periodDates({ ...period, n: period.n + 1 });
+	}
+	return null;
+}
+
+/**
  * The date that decides the quarter of an invoice. A credit note counts on its own date:
  * it carries the day of supply of the invoice it takes back, which must not pull it into
  * the quarter of that invoice.

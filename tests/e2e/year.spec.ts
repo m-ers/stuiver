@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 test.describe.configure({ mode: 'serial' });
 
 const password = 'een-lang-wachtwoord';
-const year = new Date().getFullYear();
+// Today in the Netherlands, as the app has it, wherever the tests run.
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(new Date());
+const year = Number(today.slice(0, 4));
 
 async function signIn(page: Page, path: string) {
 	await page.goto('/login');
@@ -43,7 +45,7 @@ test('a cost shows in the overview, the year, the journal and the file', async (
 		.getByRole('navigation', { name: 'Periode' })
 		.getByRole('link', { name: 'Maand' })
 		.click();
-	await expect(page).toHaveURL(new RegExp(`period=${year}-m${new Date().getMonth() + 1}$`));
+	await expect(page).toHaveURL(new RegExp(`period=${year}-m${Number(today.slice(5, 7))}$`));
 	await expect(page.getByRole('definition').nth(1)).toContainText('€ 100,00');
 	await expect(page.getByRole('link', { name: 'Bon toevoegen' })).toHaveAttribute(
 		'href',

@@ -278,7 +278,7 @@ test('the calendar is put away when the keyboard goes on to the next field', asy
 test('the list of costs can be narrowed down to a period', async ({ page }) => {
 	await signIn(page, '/costs');
 	// A period without costs is empty, one with today in it holds them all.
-	const year = new Date().getFullYear();
+	const year = Number(day().slice(-4));
 	await page.goto(`/costs?period=${year - 1}-y`);
 	await expect(page.getByText('Geen kosten gevonden.')).toBeVisible();
 	const picker = page.locator('summary', { hasText: 'Periode' });
@@ -613,4 +613,19 @@ test('part of a known name is asked about, and Tab goes on to the next field', a
 	await supplier.fill('Zeeman');
 	await supplier.press('Tab');
 	await expect(page.getByRole('button', { name: /^Bedoelt u/ })).toHaveCount(0);
+});
+
+test('an invoice of a supplier below zero is money to receive', async ({ page }) => {
+	await signIn(page, '/costs/new');
+	await page.getByRole('radio', { name: 'Inkoopfactuur' }).check();
+	await fill(page, { supplier: 'Drukwerkplaats', amount: '-50', category: 'Kantoorartikelen' });
+	await save(page);
+	await expect(row(page, 'Drukwerkplaats')).toContainText('Te ontvangen');
+	await row(page, 'Drukwerkplaats').click();
+	await expect(page.getByRole('heading', { level: 1 })).toContainText('Drukwerkplaats');
+	await expect(page.locator('.badge')).toHaveText('Te ontvangen');
+	await expect(page.getByText(/^Te betalen/)).toHaveCount(0);
+	await page.getByLabel('Ontvangen op').fill(day());
+	await page.getByRole('button', { name: 'Ontvangen vastleggen' }).click();
+	await expect(page.locator('.badge')).toHaveText('Betaald');
 });
