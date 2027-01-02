@@ -261,6 +261,20 @@ test('the list of costs can be searched and sorted', async ({ page }) => {
 	await expect(page.getByText('Geen kosten gevonden.')).toBeVisible();
 });
 
+test('the calendar is put away when the keyboard goes on to the next field', async ({ page }) => {
+	await signIn(page, '/costs/new');
+	const toggle = page.getByRole('button', { name: 'Kalender' });
+	await toggle.press('Enter');
+	const calendar = page.locator('.field').getByRole('group');
+	await page.keyboard.press('Tab');
+	await expect(calendar.getByRole('button', { name: 'Vorige maand' })).toBeFocused();
+	// From the last day that can be chosen.
+	await calendar.locator('button:enabled').last().focus();
+	await page.keyboard.press('Tab');
+	await expect(calendar).toHaveCount(0);
+	await expect(page.locator('main :focus')).toBeVisible();
+});
+
 test('the list of costs can be narrowed down to a period', async ({ page }) => {
 	await signIn(page, '/costs');
 	// A period without costs is empty, one with today in it holds them all.

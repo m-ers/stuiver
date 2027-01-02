@@ -224,7 +224,27 @@ describe('the form of a cost', () => {
 
 	it('refuses a date in the future or in a year without tax figures', () => {
 		expect(read({ date: '24-12-2026' }).errors.date).toBe(nl.costs.invalid.dateInFuture);
-		expect(read({ date: '01-05-2019' }).errors.date).toBe(nl.costs.invalid.yearUnknown(2019));
+		expect(read({ date: '01-05-2019' }).errors.date).toBe(nl.costs.invalid.yearTooEarly(2026));
+		const later = readCostForm(form({ date: '1-5-2031' }), () => 'standard', nl, '2031-05-02');
+		expect(later.errors.date).toBe(nl.costs.invalid.yearUnknown(2031));
+	});
+
+	it('looks back in January for what was bought and paid, but not for the day to pay by', () => {
+		const typed = { date: '28-12', kind: 'invoice', dueDate: '27-1', paid: '1', paidDate: '3012' };
+		const { values } = readCostForm(form(typed), () => 'standard', nl, '2027-01-02');
+		expect(values).toMatchObject({
+			date: '2026-12-28',
+			dueDate: '2027-01-27',
+			paidDate: '2026-12-30'
+		});
+	});
+
+	it('refuses a day just ahead typed without a year, and does not book it a year back', () => {
+		const typed = { date: '3-1', kind: 'invoice', paid: '1', paidDate: '0401' };
+		const { values, errors } = readCostForm(form(typed), () => 'standard', nl, '2027-01-02');
+		expect(values).toMatchObject({ date: '2027-01-03', paidDate: '2027-01-04' });
+		expect(errors.date).toBe(nl.costs.invalid.dateInFuture);
+		expect(errors.paidDate).toBe(nl.costs.invalid.dateInFuture);
 	});
 
 	it('refuses an amount that is none, or nothing', () => {

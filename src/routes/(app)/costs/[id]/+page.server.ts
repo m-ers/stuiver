@@ -11,7 +11,7 @@ import {
 	PAID_WITH,
 	type Cost
 } from '#lib/cost.ts';
-import { parseDateInput, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
+import { latestWhenPast, parseDateInput, todayInTheNetherlands, yearOf } from '#lib/dates.ts';
 import { depreciationSchedule, depreciationToDate } from '#lib/depreciation.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { linesForCost } from '#lib/bank/match.ts';
@@ -125,7 +125,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const today = todayInTheNetherlands();
 		const typed = String(form.get('paidDate') ?? '');
-		const date = parseDateInput(typed, today);
+		const date = parseDateInput(typed, today, latestWhenPast(today));
 		const paidWith = PAID_WITH.find((one) => one === form.get('paidWith'));
 		if (!date) return fail(400, { paidDate: typed, error: t.costs.invalid.date });
 		if (date > today) return fail(400, { paidDate: typed, error: t.costs.invalid.dateInFuture });

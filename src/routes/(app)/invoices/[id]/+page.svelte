@@ -484,6 +484,8 @@
 			grid-row: 1;
 			position: sticky;
 			top: calc(53px + 20px);
+			/* The calendar of the payment hangs over the paper next to it. */
+			z-index: 1;
 		}
 	}
 	.standing,

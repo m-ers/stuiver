@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { Calendar, ChevronLeft, ChevronRight } from '@lucide/svelte';
 	import { untrack } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import {
 		formatDate,
 		formatDateInput,
 		isIsoDate,
+		latestWhenPast,
 		parseDateInput,
 		todayInTheNetherlands,
 		type IsoDate
@@ -28,6 +30,9 @@
 		required?: boolean;
 		/** Days after this one cannot be picked. */
 		max?: IsoDate;
+		/** A day and month typed without a year never mean a day after this one. It follows from
+		    `max` when left out; without either, the year is this year. */
+		latest?: IsoDate;
 		/** Told about each change, with the date or with the text that is no date. */
 		onchange?: (value: string) => void;
 	};
@@ -41,6 +46,7 @@
 		width = 'full',
 		required,
 		max,
+		latest = max && latestWhenPast(max),
 		onchange
 	}: Props = $props();
 	const id = $props.id();
@@ -53,13 +59,14 @@
 	/** The date that was typed, or the text itself when it is none. The form sends the text
 	    as it stands, and the server reads it the same way, so it also works before the page
 	    has come to life. */
-	const sent = $derived(parseDateInput(text, today) ?? text.trim());
+	const sent = $derived(parseDateInput(text, today, latest) ?? text.trim());
 
 	let open = $state(false);
 	/** The month the calendar shows, as "2026-12". */
 	let month = $state(today.slice(0, 7));
 	let root: HTMLElement | undefined = $state();
 	let input: HTMLInputElement | undefined = $state();
+	let button: HTMLButtonElement | undefined = $state();
 
 	function toggle() {
 		if (!open) month = (isIsoDate(sent) ? sent : today).slice(0, 7);
@@ -76,7 +83,29 @@
 		text = formatDateInput(date);
 		open = false;
 		onchange?.(date);
-		input?.focus();
+		// On a phone the field would bring up the number pad, while the date was just chosen.
+		(matchMedia('(pointer: coarse)').matches ? button : input)?.focus();
+	}
+
+	/** Keeps the whole calendar in sight: from the right end of the field where it does not
+	    fit from the left, and scrolled up from under the menu, also for a month of more weeks. */
+	function keepInSight(calendar: HTMLElement) {
+		void month;
+		const place = () => {
+			const margin = 16;
+			const field = calendar.parentElement!.getBoundingClientRect();
+			const width = calendar.offsetWidth;
+			const fits = field.left + width <= document.documentElement.clientWidth - margin;
+			const left = fits ? 0 : Math.max(margin - field.left, field.width - width);
+			calendar.style.left = `${left}px`;
+		};
+		place();
+		calendar.scrollIntoView({
+			block: 'nearest',
+			behavior: prefersReducedMotion.current ? 'auto' : 'smooth'
+		});
+		window.addEventListener('resize', place);
+		return () => window.removeEventListener('resize', place);
 	}
 
 	/** The weeks of the month, from Monday; null where a day belongs to another month. */
@@ -126,6 +155,10 @@
 			input?.focus();
 		}
 	}}
+	onfocusout={({ relatedTarget: to }) => {
+		// Tabbing on puts it away too, so that it does not cover what has the keyboard.
+		if (to && !root?.contains(to as Node)) open = false;
+	}}
 	role="presentation"
 >
 	<label for={id}>
@@ -150,6 +183,7 @@
 		/>
 		<button
 			type="button"
+			bind:this={button}
 			class="toggle"
 			aria-label={t.dates.openCalendar}
 			title={t.dates.openCalendar}
@@ -159,7 +193,7 @@
 			<Calendar size={18} aria-hidden="true" />
 		</button>
 		{#if open}
-			<div class="calendar" role="group" aria-label={monthName}>
+			<div class="calendar" role="group" aria-label={monthName} {@attach keepInSight}>
 				<div class="month">
 					<button
 						type="button"
@@ -273,8 +307,11 @@
 		top: calc(100% + 4px);
 		left: 0;
 		z-index: 5;
-		width: 18.5rem;
-		max-width: calc(100vw - 48px);
+		/* Never less than seven days of 34px need. */
+		width: max(18.5rem, 272px);
+		max-width: calc(100vw - 32px);
+		/* On a phone the menu lies over the end of the page. */
+		scroll-margin-bottom: calc(var(--tap) + 24px + env(safe-area-inset-bottom));
 		padding: 10px;
 		border: 1px solid var(--rule);
 		border-radius: var(--radius);

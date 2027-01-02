@@ -6,8 +6,10 @@ import {
 	formatDateShort,
 	formatMoment,
 	isIsoDate,
+	latestWhenPast,
 	parseDateInput,
 	todayInTheNetherlands,
+	yearMeant,
 	yearOf,
 	daysBetween
 } from './dates.ts';
@@ -94,19 +96,76 @@ describe('typed dates', () => {
 			'31/01/2027',
 			'31.1.27',
 			'31 1 2027',
-			'31012027'
+			'31012027',
+			'310127'
 		])
 			expect(parseDateInput(text, '2026-12-23')).toBe('2027-01-31');
 		expect(parseDateInput(' 2027-01-31 ', '2026-12-23')).toBe('2027-01-31');
 	});
 
 	it('takes the year of today when none is typed', () => {
-		expect(parseDateInput('3-2', '2026-12-23')).toBe('2026-02-03');
+		for (const text of ['3-2', '03/02', '0302'])
+			expect(parseDateInput(text, '2026-12-23')).toBe('2026-02-03');
+	});
+
+	it('takes the year before when the date would lie too far ahead for the field', () => {
+		for (const text of ['28-12', '28.12', '2812']) {
+			expect(parseDateInput(text, '2027-01-02', '2027-01-02')).toBe('2026-12-28');
+			expect(parseDateInput(text, '2027-01-02')).toBe('2027-12-28');
+		}
+		// A year that was typed stays, also when it is refused later on.
+		for (const text of ['28-12-2027', '28-12-27', '281227'])
+			expect(parseDateInput(text, '2027-01-02', '2027-01-02')).toBe('2027-12-28');
+	});
+
+	it('knows 29 February only in a leap year', () => {
+		expect(parseDateInput('29-2', '2029-01-02', '2029-01-02')).toBe('2028-02-29');
+		expect(parseDateInput('2902', '2028-03-01', '2028-03-01')).toBe('2028-02-29');
+		expect(parseDateInput('29-2', '2027-03-01', '2027-03-01')).toBeNull();
+		expect(parseDateInput('29-2', '2028-01-02', '2028-01-02')).toBeNull();
 	});
 
 	it('refuses what is not a date that exists', () => {
-		for (const text of ['', '31-02-2027', '1-13-2027', 'morgen', '2027', '31-01-20270'])
+		for (const text of [
+			'',
+			'31-02-2027',
+			'1-13-2027',
+			'morgen',
+			'2027',
+			'31-01-20270',
+			'112027',
+			'3112027'
+		])
 			expect(parseDateInput(text, '2026-12-23')).toBeNull();
+	});
+});
+
+describe('the year of a day and month typed without one', () => {
+	it('is this year up to the last day that makes sense, and the year before after it', () => {
+		// What lies behind us: up to today.
+		expect(yearMeant('01-02', '2027-01-02', '2027-01-02')).toBe('2027');
+		expect(yearMeant('01-03', '2027-01-02', '2027-01-02')).toBe('2026');
+		expect(yearMeant('12-31', '2027-12-31', '2027-12-31')).toBe('2027');
+		// What may lie ahead for a while.
+		expect(yearMeant('03-15', '2027-01-02', '2027-07-04')).toBe('2027');
+		expect(yearMeant('12-20', '2027-01-02', '2027-07-04')).toBe('2026');
+		// The last day may lie in the next year; the date itself stays in this one.
+		expect(yearMeant('01-03', '2026-12-23', '2027-06-24')).toBe('2026');
+	});
+
+	it('is this year for a day of the coming month in a field for the past, which refuses it', () => {
+		const latest = latestWhenPast('2027-01-02');
+		expect(yearMeant('01-03', '2027-01-02', latest)).toBe('2027');
+		expect(yearMeant('02-02', '2027-01-02', latest)).toBe('2027');
+		expect(yearMeant('02-03', '2027-01-02', latest)).toBe('2026');
+		expect(yearMeant('12-28', '2027-01-02', latest)).toBe('2026');
+		expect(yearMeant('12-31', '2027-01-01', latestWhenPast('2027-01-01'))).toBe('2026');
+		// At the end of a year the coming month lies in the next one: January has been.
+		expect(yearMeant('01-01', '2027-12-31', latestWhenPast('2027-12-31'))).toBe('2027');
+	});
+
+	it('is this year where every day makes sense', () => {
+		expect(yearMeant('12-31', '2027-01-02')).toBe('2027');
 	});
 });
 

@@ -83,22 +83,39 @@ export function formatDateInput(date: IsoDate): string {
 }
 
 /**
- * Reads a date the way people type it: day, month, year, with dashes, slashes, dots or
- * spaces between them, or eight digits in a row. Without a year it is the year of today,
- * and "27" is 2027. Gives null for what is not a date that exists.
+ * The year that is meant by a day and month typed without one, given as "12-28". It is the
+ * year of today, or the year before when the date would otherwise lie after `latest`, the
+ * last day that makes sense for the field: in January "28-12" is a day of last month.
  */
-export function parseDateInput(input: string, today: IsoDate): IsoDate | null {
+export function yearMeant(monthAndDay: string, today: IsoDate, latest?: IsoDate): string {
+	const year = today.slice(0, 4);
+	const isTooLate = latest !== undefined && `${year}-${monthAndDay}` > latest;
+	return isTooLate ? String(Number(year) - 1) : year;
+}
+
+/**
+ * The `latest` of a field for what lies behind us, such as a receipt or a payment. A day of
+ * the coming month is more likely a slip than a day of last year. It stays in this year,
+ * where the field refuses it, or it would be booked in the wrong year without a word.
+ */
+export const latestWhenPast = (today: IsoDate): IsoDate => addDays(today, 31);
+
+/**
+ * Reads a date the way people type it: day, month, year, with dashes, slashes, dots or
+ * spaces between them, or only digits, two for the day and two for the month, because the
+ * number pad of a phone has nothing else. "27" is 2027, and yearMeant() says which year it
+ * is without one. Gives null for what is not a date that exists.
+ */
+export function parseDateInput(input: string, today: IsoDate, latest?: IsoDate): IsoDate | null {
 	const text = input.trim();
 	if (isIsoDate(text)) return text;
 	const match =
 		/^(\d{1,2})[-/. ](\d{1,2})(?:[-/. ](\d{2}|\d{4}))?$/.exec(text) ??
-		/^(\d{2})(\d{2})(\d{4})$/.exec(text);
+		/^(\d{2})(\d{2})(\d{2}|\d{4})?$/.exec(text);
 	if (!match) return null;
-	const [, day, month, year = today.slice(0, 4)] = match;
-	const date = [
-		year.length === 2 ? `20${year}` : year,
-		month!.padStart(2, '0'),
-		day!.padStart(2, '0')
-	].join('-');
+	const [, day, month, typedYear] = match;
+	const monthAndDay = `${month!.padStart(2, '0')}-${day!.padStart(2, '0')}`;
+	const year = typedYear ?? yearMeant(monthAndDay, today, latest);
+	const date = `${year.length === 2 ? `20${year}` : year}-${monthAndDay}`;
 	return isIsoDate(date) ? date : null;
 }

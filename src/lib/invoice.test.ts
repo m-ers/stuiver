@@ -601,6 +601,25 @@ describe('readInvoiceForm', () => {
 		expect(draft).toMatchObject({ invoiceDate: '2026-03-01' });
 	});
 
+	it('looks back in January for the dates of the invoice, but not for a period', () => {
+		const data = form({ invoiceDate: '20-12', deliveryDate: '2812' }, [
+			{ periodFrom: '1-1', periodTo: '31-12' },
+			{}
+		]);
+		const { draft } = readInvoiceForm(data, standard, nl, undefined, '2027-01-02');
+		expect(draft).toMatchObject({ invoiceDate: '2026-12-20', deliveryDate: '2026-12-28' });
+		// A subscription for the whole year that has just begun.
+		expect(draft?.lines[0]).toMatchObject({ period: { from: '2027-01-01', to: '2027-12-31' } });
+	});
+
+	it('takes an invoice date or delivery date at most half a year ahead', () => {
+		const on = (typed: string) =>
+			readInvoiceForm(form({ deliveryDate: typed }), standard, nl, undefined, '2027-01-02').values
+				.deliveryDate;
+		expect(on('4-7')).toBe('2027-07-04');
+		expect(on('5-7')).toBe('2026-07-05');
+	});
+
 	it('takes the invoice date for a delivery date that was left empty', () => {
 		const result = read(form({ invoiceDate: '2026-03-01', deliveryDate: '' }));
 		expect(result.errors.deliveryDate).toBeUndefined();
@@ -611,6 +630,9 @@ describe('readInvoiceForm', () => {
 	it('refuses an invoice date in a year without rules, but not such a delivery date', () => {
 		const result = read(form({ invoiceDate: '2031-01-01' }));
 		expect(result.errors.invoiceDate).toBe(nl.invoices.invalid.yearUnknown(2031));
+		// For a year in the past there is no update to wait for.
+		const early = read(form({ invoiceDate: '2025-12-30', deliveryDate: '' }));
+		expect(early.errors.invoiceDate).toBe(nl.invoices.invalid.yearTooEarly(2026));
 		expect(result.draft).toBeUndefined();
 		expect(read(form({ deliveryDate: '2025-12-31' })).draft?.deliveryDate).toBe('2025-12-31');
 	});
