@@ -2,10 +2,10 @@
 	import { ChevronLeft, ChevronRight, ReceiptText } from '@lucide/svelte';
 	import InvoiceList from '#lib/components/InvoiceList.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import PeriodBadge from '#lib/components/PeriodBadge.svelte';
+	import NextReturn from '#lib/components/NextReturn.svelte';
+	import TodoList, { type Todo } from '#lib/components/TodoList.svelte';
 	import YearChart from '#lib/components/YearChart.svelte';
 	import { settingsFor } from '#lib/company.ts';
-	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
 	import type { PageProps } from './$types';
@@ -15,17 +15,45 @@
 	const o = $derived(t.overview);
 
 	const result = $derived(data.turnover - data.costs);
-	// The return is in whole euros.
-	const euros = (amount: number) =>
-		formatMoney(Math.abs(amount) * 100, t.locale).replace(/,00$/, '');
-	const amountLabel = (total: number, running: boolean) =>
-		total < 0
-			? running
-				? o.toReceiveSoFar
-				: t.vat.toReceive
-			: running
-				? o.toPaySoFar
-				: t.vat.toPay;
+	const money = (amount: number) => formatMoney(amount, t.locale);
+
+	const todo = $derived.by(() => {
+		const items: Todo[] = [];
+		if (data.outstanding > 0) {
+			items.push({
+				href: '/invoices?show=open',
+				name: o.openInvoices,
+				note: data.late > 0 ? t.costs.owedLate(money(data.late)) : undefined,
+				late: true,
+				amount: money(data.outstanding)
+			});
+		}
+		if (data.toPay.owed !== 0) {
+			items.push({
+				href: '/costs?show=open',
+				name: t.costs.toPayTitle,
+				note: data.toPay.late > 0 ? t.costs.owedLate(money(data.toPay.late)) : undefined,
+				late: true,
+				amount: money(data.toPay.owed)
+			});
+		}
+		if (data.bankLines > 0) items.push({ href: '/bank', name: o.bankLines(data.bankLines) });
+		if (data.drafts > 0) {
+			items.push({
+				href: '/costs?show=draft',
+				name: t.costs.draftsWaiting(data.drafts),
+				note: t.costs.draftFinish
+			});
+		}
+		if (data.invoiceDrafts > 0) {
+			items.push({
+				href: '/invoices?show=draft',
+				name: o.invoiceDrafts(data.invoiceDrafts),
+				note: o.draftSend
+			});
+		}
+		return items;
+	});
 </script>
 
 <svelte:head>
@@ -53,46 +81,28 @@
 	<p><a href="/vat/{period.key}">{o.toCorrect(t.vat.periodName(period))}</a></p>
 {/each}
 
-{#if data.vat}
-	<a class="card vat" href="/vat/{data.vat.key}">
-		<span class="muted">{o.nextReturn}</span>
-		<span class="period">{t.vat.periodName(data.vat)}</span>
-		<span>
-			{t.vat.due(formatDate(data.vat.due, t.locale))}
-			{#if data.vat.daysLeft >= 0}
-				<span class="muted">({o.daysLeft(data.vat.daysLeft)})</span>
+<!-- What has to be done stands first; how it is going comes after that. -->
+<div class={{ first: true, both: data.vat && !data.empty }}>
+	{#if data.vat}
+		<NextReturn vat={data.vat} />
+	{/if}
+	{#if !data.empty}
+		<section class="card todo">
+			<h2>{o.todo}</h2>
+			{#if todo.length > 0}
+				<TodoList items={todo} />
+			{:else}
+				<p class="muted">{o.nothingToDo}</p>
 			{/if}
-		</span>
-		<span><PeriodBadge state={data.vat.state} /></span>
-		<span class="sum">
-			<span class="muted">{amountLabel(data.vat.total, data.vat.state === 'running')}</span>
-			<span class="figures">{euros(data.vat.total)}</span>
-		</span>
-	</a>
-{/if}
-
-{#if data.drafts > 0}
-	<a class="card vat" href="/costs?show=draft">
-		<span class="period">{t.costs.draftsWaiting(data.drafts)}</span>
-		<span class="sum muted">{t.costs.draftFinish}</span>
-	</a>
-{/if}
-
-{#if data.toPay.owed !== 0}
-	<a class="card vat" href="/costs?show=open">
-		<span class="period">{t.costs.toPayTitle}</span>
-		{#if data.toPay.late > 0}
-			<span class="late">{t.costs.owedLate(formatMoney(data.toPay.late, t.locale))}</span>
-		{/if}
-		<span class="sum"><span class="figures">{formatMoney(data.toPay.owed, t.locale)}</span></span>
-	</a>
-{/if}
+		</section>
+	{/if}
+</div>
 
 {#if data.empty}
 	<p class="muted">{o.nothingYet}</p>
 	<p><a href="/year">{o.yearLink}</a></p>
 {:else}
-	<section>
+	<section class="deep">
 		<div class="page-head">
 			<div class="stepper">
 				{#if data.previous}
@@ -125,7 +135,7 @@
 				{/each}
 			</nav>
 		</div>
-		<div class="card figures-and-chart">
+		<div class="figures-and-chart">
 			<div class="amounts">
 				<dl>
 					<div>
@@ -156,18 +166,6 @@
 			<a href="/invoices">{o.allInvoices}</a>
 		</div>
 		{#if data.openInvoices.length > 0}
-			<p class="standing">
-				<a href="/invoices?show=open">
-					<span class="muted">{o.outstanding}</span>
-					<span class="amount figures">{formatMoney(data.outstanding, t.locale)}</span>
-				</a>
-				{#if data.late > 0}
-					<span class="late">
-						{o.late}
-						<span class="amount figures">{formatMoney(data.late, t.locale)}</span>
-					</span>
-				{/if}
-			</p>
 			<InvoiceList invoices={data.openInvoices} today={data.today} />
 		{:else}
 			<p class="muted">{o.noOpenInvoices}</p>
@@ -182,26 +180,15 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: 12px;
 	}
-	/* One line that leads to the return. */
-	.vat {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 16px;
-		padding-block: 14px;
-		color: var(--ink);
-		text-decoration: none;
+	.first {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 20px;
 	}
-	.period {
-		font-weight: 650;
-	}
-	.sum {
-		margin-left: auto;
-		display: flex;
-		gap: 12px;
-	}
-	.sum .figures {
-		font-weight: 700;
+	.todo {
+		align-content: start;
+		gap: 4px;
+		padding-bottom: 10px;
 	}
 	.actions {
 		display: flex;
@@ -274,8 +261,10 @@
 		font-weight: 600;
 	}
 	.result dd {
-		font-size: 1.5rem;
-		font-weight: 700;
+		font-size: 2.25rem;
+		font-weight: 750;
+		line-height: 1.15;
+		letter-spacing: -0.025em;
 	}
 	.amounts {
 		display: grid;
@@ -286,27 +275,12 @@
 		font-size: 0.9375rem;
 	}
 	@container page (min-width: 46rem) {
+		.both {
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		}
 		.figures-and-chart {
 			grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.6fr);
 			gap: 40px;
 		}
-	}
-	.standing {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 4px 28px;
-	}
-	.standing a {
-		color: var(--ink);
-		text-decoration: none;
-	}
-	.standing .amount {
-		font-size: 1.25rem;
-		font-weight: 700;
-		margin-left: 8px;
-	}
-	.late {
-		color: var(--serious);
 	}
 </style>

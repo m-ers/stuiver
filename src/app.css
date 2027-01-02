@@ -4,11 +4,11 @@
 */
 :root {
 	color-scheme: light;
-	--paper: #f1f5f4;
+	--paper: #edf3f1;
 	--surface: #ffffff;
 	--ink: #15262b;
 	--muted: #56646a;
-	--rule: #dde4e3;
+	--rule: #dae3e0;
 	--field-edge: #aeb9b8;
 	/* Mint is the house colour. Buttons and links use deeper tones of it, so that
 	   white button text and link text stay easy to read. */
@@ -30,6 +30,8 @@
 	--warn-fill-ink: #2b1a02;
 	--warn-wash: #fbf2dc;
 	--warn-edge: #d9b65c;
+	/* The panel with the figures of the year. */
+	--deep: #0c3b31;
 
 	--select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356646a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
 
@@ -67,6 +69,7 @@
 		--warn-fill-ink: #2b1a02;
 		--warn-wash: #332a12;
 		--warn-edge: #8a6f2a;
+		--deep: #10332b;
 		--select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
 		--chart-turnover: #1fae7c;
 		--chart-costs: #6f86d6;
@@ -98,6 +101,7 @@
 	--warn-fill-ink: #2b1a02;
 	--warn-wash: #332a12;
 	--warn-edge: #8a6f2a;
+	--deep: #10332b;
 	--select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3aeb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
 	--chart-turnover: #1fae7c;
 	--chart-costs: #6f86d6;
@@ -156,10 +160,10 @@ dd {
 
 h1 {
 	overflow-wrap: anywhere;
-	font-size: 1.75rem;
+	font-size: 1.875rem;
 	line-height: 1.15;
 	font-weight: 700;
-	letter-spacing: -0.015em;
+	letter-spacing: -0.022em;
 }
 
 h2 {
@@ -298,6 +302,24 @@ details.remove > form {
 	border: 1px solid var(--rule);
 	border-radius: var(--radius-card);
 	padding: 20px;
+}
+
+/* A panel in deep green. What stands on it takes its colours from here, in light and dark. */
+.deep {
+	--surface: var(--deep);
+	--paper: #17574a;
+	--ink: #ffffff;
+	--muted: #a9cabf;
+	--rule: #2a5b4f;
+	--field-edge: #3f7365;
+	--link: #7cebc3;
+	--chart-turnover: #35e0a1;
+	--chart-costs: #9fb4ff;
+	border: 0;
+	border-radius: var(--radius-card);
+	padding: 20px;
+	background: var(--surface);
+	color: var(--ink);
 }
 
 /* A list of rows that each lead somewhere. Used on a card. */

@@ -9,7 +9,7 @@ export const readTheme = (value: string | null | undefined): Theme =>
 
 /** The colour of the bars of the browser: that of the page, in light and in dark. */
 export function themeColors(theme: Theme): { light: string; dark: string } {
-	const light = '#f1f5f4';
+	const light = '#edf3f1';
 	const dark = '#12181a';
 	return { light: theme === 'dark' ? dark : light, dark: theme === 'light' ? light : dark };
 }

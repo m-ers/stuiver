@@ -298,7 +298,14 @@ export const nl = {
 		toReceiveSoFar: 'Terug te vragen tot nu toe',
 		openInvoices: 'Openstaande facturen',
 		noOpenInvoices: 'Geen openstaande facturen.',
-		allInvoices: 'Alle facturen'
+		allInvoices: 'Alle facturen',
+		todo: 'Nog te doen',
+		nothingToDo: 'U bent helemaal bij.',
+		bankLines: (count: number) =>
+			count === 1 ? '1 bankregel te verwerken' : `${count} bankregels te verwerken`,
+		invoiceDrafts: (count: number) =>
+			count === 1 ? '1 conceptfactuur' : `${count} conceptfacturen`,
+		draftSend: 'Nog niet aangemaakt'
 	},
 
 	year: {

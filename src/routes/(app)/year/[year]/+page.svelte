@@ -42,7 +42,7 @@
 
 <div class="page-head">
 	<h1>{y.title(data.year)}</h1>
-	<a class="button" href="/year/{data.year}/journal">{y.journal}</a>
+	<a class="button quiet" href="/year/{data.year}/journal">{y.journal}</a>
 </div>
 
 {#if data.years.length > 1}
@@ -52,6 +52,21 @@
 		{/each}
 	</nav>
 {/if}
+
+<dl class="deep outcome">
+	<div>
+		<dt>{y.turnover}</dt>
+		<dd class="figures">{formatMoney(o.revenueTotal, t.locale)}</dd>
+	</div>
+	<div>
+		<dt>{y.costs}</dt>
+		<dd class="figures">{formatMoney(o.expenseTotal, t.locale)}</dd>
+	</div>
+	<div class="result">
+		<dt>{o.result < 0 ? y.loss : y.profit}</dt>
+		<dd class="figures">{formatMoney(Math.abs(o.result), t.locale)}</dd>
+	</div>
+</dl>
 
 <section>
 	<h2>{y.profitAndLoss}</h2>
@@ -147,6 +162,45 @@
 		color: var(--ink);
 		box-shadow: inset 0 0 0 1px var(--rule);
 	}
+	/* The year in three amounts, before the lines it is made of. */
+	.outcome {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 16px 32px;
+	}
+	.outcome dt {
+		color: var(--muted);
+	}
+	.outcome dd {
+		font-size: 1.375rem;
+		font-weight: 650;
+		line-height: 1.25;
+	}
+	.outcome .result {
+		grid-column: 1 / -1;
+		padding-top: 14px;
+		border-top: 1px solid var(--field-edge);
+	}
+	.outcome .result dd {
+		font-size: 2.25rem;
+		font-weight: 750;
+		letter-spacing: -0.025em;
+	}
+	@container page (min-width: 46rem) {
+		.outcome {
+			grid-template-columns: auto auto 1fr;
+			gap: 56px;
+			align-items: end;
+			padding: 20px 24px;
+		}
+		.outcome .result {
+			grid-column: auto;
+			justify-self: end;
+			padding: 0;
+			border: 0;
+			text-align: right;
+		}
+	}
 	.balance {
 		display: grid;
 		align-items: start;
@@ -173,8 +227,8 @@
 	}
 	th,
 	td {
-		height: var(--row);
-		padding: 6px 20px;
+		height: calc(var(--row) - 8px);
+		padding: 4px 20px;
 		text-align: left;
 		font-weight: 400;
 	}

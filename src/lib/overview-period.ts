@@ -7,14 +7,20 @@ import { parsePeriod, periodDates, periodOf, type Period } from './vat-period.ts
   address the way the VAT return writes its periods.
 */
 
-/** The period the address asks for, or this year when it names none there is data for. */
+/**
+ * The period the address asks for. When it names none there is data for, it is the year
+ * given as `usual`, or this year when there is no data for that one either.
+ */
 export function overviewPeriod(
 	asked: string | null,
 	today: IsoDate,
-	years: readonly number[]
+	years: readonly number[],
+	usual?: number
 ): Period {
 	const period = asked === null ? null : parsePeriod(asked);
-	return period && years.includes(period.year) ? period : periodOf(today, 'year');
+	if (period && years.includes(period.year)) return period;
+	if (usual !== undefined && years.includes(usual)) return { year: usual, unit: 'year', n: 1 };
+	return periodOf(today, 'year');
 }
 
 /**
