@@ -124,8 +124,7 @@
 		gap: 16px;
 		padding: 12px 20px;
 		padding-top: calc(12px + env(safe-area-inset-top));
-		background: var(--surface);
-		border-bottom: 1px solid var(--rule);
+		background: var(--paper);
 	}
 	.mark {
 		flex: none;
@@ -215,7 +214,7 @@
 		display: none;
 	}
 	nav a[aria-current] {
-		color: var(--ink);
+		color: var(--link);
 		font-weight: 700;
 	}
 	nav svg {
@@ -269,7 +268,7 @@
 			justify-content: flex-start;
 			gap: 4px;
 			border-top: 0;
-			border-right: 1px solid var(--rule);
+			background: none;
 			padding: 16px 12px;
 		}
 		nav a,
@@ -283,8 +282,12 @@
 			padding: 0 12px;
 			font-size: 1rem;
 		}
+		nav a:hover {
+			color: var(--ink);
+		}
 		nav a[aria-current] {
-			background: var(--paper);
+			background: var(--surface);
+			color: var(--link);
 		}
 		main {
 			padding: 28px 32px 56px;

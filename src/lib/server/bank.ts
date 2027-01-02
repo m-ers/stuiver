@@ -125,6 +125,10 @@ export function listBankLines(db: Database.Database): BankLine[] {
 	return rows.map((row) => toLine(row, payments.get(row.id)));
 }
 
+/** How many movements still have to be looked at. */
+export const countOpenLines = (db: Database.Database): number =>
+	db.prepare('SELECT COUNT(*) FROM bank_line WHERE kind IS NULL').pluck().get() as number;
+
 export function getBankLine(db: Database.Database, id: number): BankLine | undefined {
 	const row = db.prepare(`${SELECT} WHERE l.id = ?`).get(id) as LineRow | undefined;
 	return row && toLine(row, paymentsByLine(db, id).get(id));

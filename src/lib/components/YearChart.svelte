@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { chartTop } from '#lib/chart-scale.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import type { MonthAmounts } from '#lib/ledger/year.ts';
 	import { formatMoney } from '#lib/money.ts';
@@ -13,9 +14,9 @@
 	let { months, year, selected }: Props = $props();
 	const t = $derived(pageTexts());
 
-	const largest = $derived(Math.max(1, ...months.flatMap((m) => [m.revenue, m.expenses])));
+	const top = $derived(chartTop(Math.max(0, ...months.flatMap((m) => [m.revenue, m.expenses]))));
 	// A month below zero, after a credit note, draws no bar; its amount is in its name.
-	const height = (amount: number) => `${(Math.max(0, amount) / largest) * 100}%`;
+	const height = (amount: number) => `${(Math.max(0, amount) / top) * 100}%`;
 
 	const name = (month: number, length: 'short' | 'long') =>
 		new Intl.DateTimeFormat(t.locale, { month: length, timeZone: 'UTC' }).format(
@@ -34,6 +35,7 @@
 	<figcaption aria-hidden="true">
 		<span class="key revenue">{t.overview.turnover}</span>
 		<span class="key expenses">{t.overview.costs}</span>
+		<span class="top figures">{formatMoney(top, t.locale).replace(/,00$/, '')}</span>
 	</figcaption>
 	<div class="plot">
 		{#each months as month, i (i)}
@@ -62,7 +64,7 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		align-content: end;
-		gap: 12px;
+		gap: 6px;
 	}
 	figcaption {
 		display: flex;
@@ -81,6 +83,10 @@
 	}
 	.key.expenses::before {
 		background: var(--costs);
+	}
+	/* What the line at the top of the bars stands for. */
+	.top {
+		margin-left: auto;
 	}
 	.plot {
 		display: grid;
@@ -102,7 +108,7 @@
 		justify-content: center;
 		gap: 2px;
 		height: 130px;
-		border-bottom: 1px solid var(--rule);
+		border-block: 1px solid var(--rule);
 	}
 	.bars span {
 		width: min(38%, 18px);

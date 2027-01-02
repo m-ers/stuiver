@@ -5,6 +5,7 @@ import { partOfDay } from '#lib/greeting.ts';
 import { openAmount, outstandingOf } from '#lib/invoice.ts';
 import { ledgerYears, monthlyAmounts } from '#lib/ledger/year.ts';
 import { monthsOf, neighbour, otherLength, overviewPeriod } from '#lib/overview-period.ts';
+import { countOpenLines } from '#lib/server/bank.ts';
 import { getCompany, vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { countDrafts } from '#lib/server/cost-drafts.ts';
 import { listCosts } from '#lib/server/costs.ts';
@@ -28,7 +29,9 @@ export const load: PageServerLoad = ({ url }) => {
 	const next = nextToFile(returns);
 
 	const years = ledgerYears(bookings, yearOf(today));
-	const period = overviewPeriod(url.searchParams.get('period'), today, years);
+	// In January the year to look at is the one that still has to be closed.
+	const closing = next && next.state !== 'running' ? next.year : yearOf(today);
+	const period = overviewPeriod(url.searchParams.get('period'), today, years, closing);
 	const months = monthlyAmounts(bookings, period.year);
 	const { first, end } = monthsOf(period);
 	const shown = months.slice(first, end);
@@ -64,6 +67,8 @@ export const load: PageServerLoad = ({ url }) => {
 		// What is still to be paid to suppliers.
 		toPay: owedTo(listCosts(db), today),
 		drafts: countDrafts(db),
+		invoiceDrafts: invoices.filter((invoice) => invoice.status === 'draft').length,
+		bankLines: countOpenLines(db),
 		// Filed returns that were changed since and have to be corrected by hand.
 		toCorrect: returns
 			.filter((one) => one.outstanding && !one.outstanding.carriedTo)

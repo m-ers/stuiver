@@ -85,33 +85,56 @@
 {/if}
 
 <div class="columns">
-	<section class="card">
-		<table>
-			<thead>
-				<tr>
-					<th scope="col">{t.vat.box}</th>
-					<th scope="col" class="number">{t.vat.base}</th>
-					<th scope="col" class="number">{t.vat.tax}</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each rows as row (row.box)}
+	<div class="side">
+		<section class="card">
+			<table>
+				<thead>
 					<tr>
-						<th scope="row"><b>{row.box}</b> {t.vat.boxes[row.box]}</th>
-						<td class="number figures">{row.base === null ? '' : euros(row.base)}</td>
-						<td class="number figures">{row.vat === null ? '' : euros(row.vat)}</td>
+						<th scope="col">{t.vat.box}</th>
+						<th scope="col" class="number">{t.vat.base}</th>
+						<th scope="col" class="number">{t.vat.tax}</th>
 					</tr>
-				{/each}
-			</tbody>
-			<tfoot>
-				<tr>
-					<th scope="row">{figures.total < 0 ? t.vat.toReceive : t.vat.toPay}</th>
-					<td></td>
-					<td class="number figures">{euros(Math.abs(figures.total))}</td>
-				</tr>
-			</tfoot>
-		</table>
-	</section>
+				</thead>
+				<tbody>
+					{#each rows as row (row.box)}
+						<tr>
+							<th scope="row"><b>{row.box}</b> {t.vat.boxes[row.box]}</th>
+							<td class="number figures">{row.base === null ? '' : euros(row.base)}</td>
+							<td class="number figures">{row.vat === null ? '' : euros(row.vat)}</td>
+						</tr>
+					{/each}
+				</tbody>
+				<tfoot>
+					<tr>
+						<th scope="row">{figures.total < 0 ? t.vat.toReceive : t.vat.toPay}</th>
+						<td></td>
+						<td class="number figures"><span>{euros(Math.abs(figures.total))}</span></td>
+					</tr>
+				</tfoot>
+			</table>
+		</section>
+		{#if data.over && !quarter.filed && quarter.state !== 'none'}
+			<p class="muted">{t.vat.takeOver}</p>
+		{/if}
+		{#if data.over}
+			<form class="actions" method="POST">
+				<input type="hidden" name="seen" value={seen} />
+				<input type="hidden" name="separate" value={quarter.filed?.separate ?? 0} />
+				{#if !quarter.filed}
+					<button class="button" formaction="?/file">{t.vat.markFiled}</button>
+				{:else}
+					{#if outstanding && !outstanding.carriedTo}
+						<button class="button" formaction="?/correct">{t.vat.markCorrected}</button>
+					{/if}
+					{#if quarter.filed.correctedOn}
+						<button class="button quiet" formaction="?/uncorrect">{t.vat.unmarkCorrected}</button>
+					{:else if !quarter.filed.locked}
+						<button class="button quiet" formaction="?/unfile">{t.vat.unmarkFiled}</button>
+					{/if}
+				{/if}
+			</form>
+		{/if}
+	</div>
 
 	<div class="side">
 		<section class="card">
@@ -150,28 +173,6 @@
 		</section>
 	</div>
 </div>
-
-{#if data.over && !quarter.filed && quarter.state !== 'none'}
-	<p class="muted">{t.vat.takeOver}</p>
-{/if}
-{#if data.over}
-	<form class="actions" method="POST">
-		<input type="hidden" name="seen" value={seen} />
-		<input type="hidden" name="separate" value={quarter.filed?.separate ?? 0} />
-		{#if !quarter.filed}
-			<button class="button" formaction="?/file">{t.vat.markFiled}</button>
-		{:else}
-			{#if outstanding && !outstanding.carriedTo}
-				<button class="button" formaction="?/correct">{t.vat.markCorrected}</button>
-			{/if}
-			{#if quarter.filed.correctedOn}
-				<button class="button quiet" formaction="?/uncorrect">{t.vat.unmarkCorrected}</button>
-			{:else if !quarter.filed.locked}
-				<button class="button quiet" formaction="?/unfile">{t.vat.unmarkFiled}</button>
-			{/if}
-		{/if}
-	</form>
-{/if}
 
 <style>
 	header {
@@ -226,9 +227,24 @@
 	tfoot tr {
 		border-top: 1px solid var(--rule);
 	}
+	/* The outcome, closed off with a double line as in a cash book. */
 	tfoot th,
 	tfoot td {
+		padding-top: 14px;
 		font-weight: 700;
+		vertical-align: baseline;
+	}
+	tfoot tr {
+		border-top-color: var(--ink);
+	}
+	tfoot .number {
+		font-size: 1.75rem;
+		line-height: 1.2;
+		letter-spacing: -0.02em;
+	}
+	tfoot .number span {
+		padding-bottom: 3px;
+		border-bottom: 3px double var(--ink);
 	}
 	ul {
 		list-style: none;
