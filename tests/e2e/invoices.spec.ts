@@ -513,7 +513,7 @@ test('an invoice is paid, and a payment can be removed', async ({ page }) => {
 	await page.getByRole('button', { name: 'Volgende maand' }).click();
 	await expect(page.getByRole('group').getByRole('button', { name: /^1 / })).toBeDisabled();
 	await page.getByRole('button', { name: 'Vorige maand' }).click();
-	await page.getByRole('button', { name: todayInWords }).click();
+	await page.getByRole('button', { name: todayInWords, exact: true }).click();
 	await expect(page.getByLabel('Betaald op')).toHaveValue(today.split('-').reverse().join('-'));
 	await page.getByRole('button', { name: 'Betaling opslaan' }).click();
 	await expect(page.getByText(`Ontvangen op ${todayShort}`)).toBeVisible();
