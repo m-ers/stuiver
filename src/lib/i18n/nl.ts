@@ -12,6 +12,17 @@ export const nl = {
 	cancel: 'Annuleren',
 	/** Behind the label of a field that may stay empty. */
 	optional: '(optioneel)',
+	/** Saving got no answer. What was typed is still on the screen. */
+	notSent: 'Opslaan is niet gelukt. Controleer uw verbinding en probeer het opnieuw.',
+	/** On the button that sends the same photo once more. */
+	tryAgain: 'Opnieuw proberen',
+	/** Asked before a form that was filled in is left without saving. */
+	leave: {
+		title: 'Weggaan zonder opslaan?',
+		lost: 'Wat u hebt ingevuld, gaat dan verloren.',
+		stay: 'Verder invullen',
+		confirm: 'Ja, weggaan'
+	},
 	dates: {
 		/** How a date is typed: day, month, year. */
 		placeholder: 'dd-mm-jjjj',
@@ -869,7 +880,6 @@ export const nl = {
 		openAgain: 'Factuur opnieuw openen',
 		changedBeforeIssue:
 			'Deze factuur is intussen gewijzigd en nog niet aangemaakt. Controleer hem en maak hem daarna aan.',
-		notSent: 'Opslaan is niet gelukt. Controleer uw verbinding en probeer het opnieuw.',
 		earlierVersions: 'Eerdere versies',
 		earlierVersion: 'eerdere versie',
 		pdfOf: (moment: string) => `Pdf van ${moment}`,
@@ -986,6 +996,7 @@ export const nl = {
 		copy: 'Kopiëren',
 		checkFields: 'Controleer de gemarkeerde velden.',
 		added: 'De kosten zijn opgeslagen.',
+		view: 'Bekijken',
 		removed: 'De kosten zijn verwijderd.',
 		columns: {
 			date: 'Datum',
@@ -998,6 +1009,7 @@ export const nl = {
 		count: (count: number) => (count === 1 ? '1 post' : `${count} posten`),
 		date: 'Datum',
 		supplier: 'Leverancier',
+		supplierMeant: (name: string) => `Bedoelt u ${name}?`,
 		description: 'Omschrijving',
 		category: 'Categorie',
 		chooseCategory: 'Kies een categorie',

@@ -3,7 +3,7 @@ import {
 	copyCostForm,
 	costVatChoices,
 	emptyCostForm,
-	knownInvoices,
+	knownCosts,
 	MAX_RECEIPT_BYTES,
 	readCostForm
 } from '#lib/cost.ts';
@@ -48,7 +48,7 @@ export const load: PageServerLoad = ({ url, locals }) => {
 		back: source ? `/costs/${source.id}` : contact ? `/contacts/${contact.id}` : '/costs',
 		schemes,
 		suppliers,
-		invoices: knownInvoices(listCosts(db)),
+		known: knownCosts(listCosts(db)),
 		today
 	};
 };
@@ -82,7 +82,7 @@ export const actions: Actions = {
 			redirect(303, '/costs?done=draft');
 		}
 		if (!cost || typeof receipt === 'string') return fail(400, { values, errors });
-		createCost(db, cost, receipt, openedFor(db, url));
-		redirect(303, '/costs?done=added');
+		const id = createCost(db, cost, receipt, openedFor(db, url));
+		redirect(303, `/costs?done=added&id=${id}`);
 	}
 };

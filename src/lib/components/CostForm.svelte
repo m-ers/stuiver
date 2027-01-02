@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Camera, Trash2 } from '@lucide/svelte';
 	import { untrack, type Snippet } from 'svelte';
-	import { enhance } from '$app/forms';
 	import type { VatScheme } from '#lib/company.ts';
 	import {
 		burdenOf,
@@ -11,15 +10,17 @@
 		MAX_RECEIPT_BYTES,
 		PAID_WITH,
 		RECEIPT_TYPES,
+		hasDouble,
 		hasSameNumber,
 		isOwedHere,
 		needsFullInvoice,
+		supplierMeant,
 		vatOf,
 		type CostCategory,
 		type CostFormErrors,
 		type CostFormValues,
 		type CostVat,
-		type KnownInvoice,
+		type KnownCost,
 		type KnownSupplier,
 		type ReceiptType
 	} from '#lib/cost.ts';
@@ -27,16 +28,17 @@
 	import { isDepreciable, MAX_YEARS, MIN_YEARS } from '#lib/depreciation.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney, parseMoney } from '#lib/money.ts';
-	import { showOutcome } from '#lib/show-outcome.ts';
 	import { costScheme, schemeOn, type SchemeChange } from '#lib/vat-scheme.ts';
 	import { nameKey } from '#lib/plain-text.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { hasRules, RULE_YEARS, rulesFor } from '#lib/tax/rules/index.ts';
+	import { typedWork } from '#lib/typed-work.svelte.ts';
 	import DateField from './DateField.svelte';
 	import Field from './Field.svelte';
 	import ReceiptDrop from './ReceiptDrop.svelte';
 	import ReceiptView from './ReceiptView.svelte';
 	import SuggestField from './SuggestField.svelte';
+	import TypedWork from './TypedWork.svelte';
 
 	type Props = {
 		/** What is being entered or changed, as the title of the screen. */
@@ -65,8 +67,8 @@
 		fromBank?: boolean;
 		/** A movement on the bank says that it was paid. */
 		paidByBank?: boolean;
-		/** Invoices that are entered, to warn about one that is entered twice. */
-		invoices?: KnownInvoice[];
+		/** The costs that are entered, to warn about one that is entered twice. */
+		known?: KnownCost[];
 		/** The cost that is changed. */
 		costId?: number;
 		/** Offers to keep it unfinished. */
@@ -88,14 +90,14 @@
 		back,
 		fromBank = false,
 		paidByBank = false,
-		invoices = [],
+		known = [],
 		costId,
 		draftable = false,
 		discardable = false
 	}: Props = $props();
 	const t = $derived(pageTexts());
 	const id = $props.id();
-	let busy = $state(false);
+	const work = typedWork({ prepare: finishReceipt });
 
 	// What is in the fields the calculation under the amount depends on. They follow what
 	// is typed, and what the server sends back after saving with a mistake.
@@ -116,14 +118,34 @@
 	let supplier = $derived(values.supplier);
 	let invoiceNumber = $derived(values.invoiceNumber);
 	const isInvoice = $derived(kind === 'invoice');
-	const sameNumber = $derived(
-		isInvoice && hasSameNumber(supplier, invoiceNumber, invoices, costId)
-	);
+	const sameNumber = $derived(isInvoice && hasSameNumber(supplier, invoiceNumber, known, costId));
+	const double = $derived.by(() => {
+		const amount = parseMoney(total);
+		return amount !== null && hasDouble({ id: costId, supplier, date, total: amount }, known);
+	});
 
 	// The supplier: what is typed, and whether it was taken from the list.
 	const options = $derived(suppliers.map(({ name }) => ({ key: name, name })));
 	const knownAs = (name: string) => suppliers.find((one) => nameKey(one.name) === nameKey(name));
 	let chosenSupplier = $state(untrack(() => knownAs(values.supplier)?.name ?? ''));
+	/** While the name is typed the list says which ones are known; after that this does. */
+	let typingSupplier = $state(false);
+	let typed: ReturnType<typeof setTimeout> | undefined;
+	const meant = $derived(typingSupplier ? undefined : supplierMeant(supplier, suppliers));
+
+	function pickSupplier(name: string) {
+		supplier = chosenSupplier = name;
+		typingSupplier = false;
+		prefill(name);
+	}
+
+	function leaveSupplier() {
+		prefill(supplier);
+		// The question takes a line of its own. Were it there at once, the button that was pressed
+		// to leave the field would move away from under the finger and do nothing.
+		clearTimeout(typed);
+		typed = setTimeout(() => (typingSupplier = false), 300);
+	}
 
 	// A known supplier fills in what their last cost had, in fields that were not filled in.
 	// The VAT of an empty form stands at the high rate already, which nobody chose.
@@ -232,11 +254,17 @@
 	let fileError = $state('');
 	let input = $state<HTMLInputElement>();
 
-	async function choose() {
+	/** A photo that is being made smaller. */
+	let shrinking: Promise<void> | undefined;
+	const choose = () => (shrinking = receive());
+
+	async function receive() {
 		const file = input?.files?.[0];
 		forget();
 		if (!file) return;
 		const kept = await shrinkPhoto(file);
+		// Another one was picked in the meantime, or it was taken away.
+		if (input?.files?.[0] !== file) return;
 		// A dropped file has not been narrowed down by the file picker.
 		if (!RECEIPT_TYPES.some((one) => one === kept.type) && kept.type !== '') {
 			if (input) input.value = '';
@@ -253,6 +281,17 @@
 		const type = RECEIPT_TYPES.find((one) => one === kept.type);
 		if (type) picked = { name: file.name, type, url: URL.createObjectURL(kept) };
 		removed = false;
+	}
+
+	/**
+	 * Before the form is sent: the photo goes along as it was made smaller, also when saving was
+	 * faster than that. One that turns out to be no good holds the form back.
+	 */
+	async function finishReceipt(form: FormData) {
+		const sent = form.get('receipt');
+		await shrinking;
+		if (smaller) form.set('receipt', smaller, smaller.name);
+		return !(fileError && sent instanceof File && sent.size > 0);
 	}
 
 	function forget() {
@@ -278,7 +317,7 @@
 		const files = new DataTransfer();
 		files.items.add(file);
 		input.files = files.files;
-		void choose();
+		choose();
 	}
 
 	function dragged(event: DragEvent) {
@@ -313,21 +352,7 @@
 	);
 </script>
 
-<form
-	class="work"
-	method="POST"
-	enctype="multipart/form-data"
-	novalidate
-	{@attach enhance(({ formData }) => {
-		busy = true;
-		if (smaller) formData.set('receipt', smaller, smaller.name);
-		return async ({ result, update }) => {
-			await update({ reset: false });
-			if (result.type === 'failure') await showOutcome();
-			busy = false;
-		};
-	})}
->
+<form class="work" method="POST" enctype="multipart/form-data" novalidate {@attach work.form}>
 	{#if supplierWas !== undefined}
 		<input type="hidden" name="supplierWas" value={supplierWas} />
 	{/if}
@@ -335,7 +360,7 @@
 	{@render children?.()}
 
 	<!-- The receipt beside what is typed over from it; on a phone it comes first. -->
-	<div class="sheet">
+	<div class="sheet" inert={work.busy}>
 		<section
 			class={['tray', { over, empty: !shown && !receiptError }]}
 			aria-label={t.costs.receipt}
@@ -417,13 +442,17 @@
 				oninput={(text) => {
 					supplier = text;
 					chosenSupplier = '';
+					typingSupplier = true;
+					clearTimeout(typed);
 				}}
-				onchoose={(option) => {
-					supplier = chosenSupplier = option.name;
-					prefill(option.name);
-				}}
-				onleave={() => prefill(supplier)}
+				onchoose={(option) => pickSupplier(option.name)}
+				onleave={leaveSupplier}
 			/>
+			{#if meant}
+				<button type="button" class="meant" onclick={() => pickSupplier(meant)}>
+					{t.costs.supplierMeant(meant)}
+				</button>
+			{/if}
 			<DateField
 				label={t.costs.date}
 				name="date"
@@ -500,6 +529,7 @@
 				/>
 			{/if}
 			{#if worked}<p class="worked muted" aria-live="polite">{worked}</p>{/if}
+			{#if double}<p class="warning" role="status">{t.costs.possibleDouble}</p>{/if}
 			{#if deductsLarge}
 				{#if isInvoice}
 					<p class="worked muted">{t.costs.invoiceHint}</p>
@@ -614,20 +644,21 @@
 			/>
 		</div>
 	</div>
+	<TypedWork {work} />
 	<div class="ends">
-		<button class="button" disabled={busy}>{t.save}</button>
+		<button class="button" disabled={work.busy}>{t.save}</button>
 		{#if draftable}
-			<button class="button quiet" name="draft" value="1" disabled={busy}>
+			<button class="button quiet" name="draft" value="1" disabled={work.busy}>
 				{t.costs.saveDraft}
 			</button>
 		{/if}
-		<a class="button quiet" href={back}>{t.cancel}</a>
+		<a class="button quiet" href={back} {@attach work.cancels}>{t.cancel}</a>
 		{#if discardable}
 			<button
 				class="button danger bin"
 				name="discard"
 				value="1"
-				disabled={busy}
+				disabled={work.busy}
 				aria-label={t.costs.discardDraft}
 				title={t.costs.discardDraft}
 			>
@@ -803,18 +834,39 @@
 		accent-color: var(--action);
 	}
 	/* What belongs to the field above it stands right under it. */
-	.worked {
+	.worked,
+	.meant {
 		margin-top: -10px;
+	}
+	/* An answer as well as a question: it looks like a link and is as large as a button. */
+	.meant {
+		justify-self: start;
+		min-height: var(--tap);
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--link);
+		font: inherit;
+		text-align: left;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		overflow-wrap: anywhere;
+		cursor: pointer;
 	}
 	@container page (min-width: 40rem) {
 		.worked,
+		.meant,
 		.warning,
 		.facts-form > .check,
 		.facts-form > .muted {
 			margin-left: calc(var(--names) + 6px);
 		}
-		.worked {
+		.worked,
+		.meant {
 			margin-top: -4px;
+		}
+		.meant {
+			min-height: 0;
 		}
 	}
 	select {

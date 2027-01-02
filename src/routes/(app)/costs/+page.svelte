@@ -71,6 +71,13 @@
 		</p>
 	</Notice>
 {/if}
+{#if data.look}
+	<Notice kind="warn">
+		{#if data.look.double}<p>{t.costs.possibleDouble}</p>{/if}
+		{#if data.look.filed}<p>{t.vat.filedWarning}</p>{/if}
+		<p><a href="/costs/{data.look.id}">{t.costs.view}</a></p>
+	</Notice>
+{/if}
 
 {#if data.total === 0}
 	<p class="muted">{t.costs.none}</p>

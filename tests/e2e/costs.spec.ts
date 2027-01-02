@@ -398,3 +398,219 @@ test('in the small-business scheme VAT from abroad is still owed, also after a c
 	await page.getByLabel('Datum').fill(day(-1));
 	await expect(page.getByLabel('Bedrag', { exact: true })).toBeVisible();
 });
+
+test('a save that does not reach the server keeps the photo and what was typed', async ({
+	page
+}) => {
+	await signIn(page, '/costs/new');
+	await page.getByLabel('Foto of pdf kiezen').setInputFiles(photo);
+	await fill(page, { supplier: 'Shell', amount: '61,20', category: 'Reiskosten' });
+
+	// The connection drops, as on a train.
+	await page.route('**/costs/new**', (route) =>
+		route.request().method() === 'POST' ? route.abort() : route.continue()
+	);
+	await save(page);
+	const problem = page.getByText(
+		'Opslaan is niet gelukt. Controleer uw verbinding en probeer het opnieuw.'
+	);
+	await expect(problem).toBeInViewport();
+	await expect(page.getByLabel('Leverancier')).toHaveValue('Shell');
+	await expect(page.getByLabel('Categorie')).toHaveValue('travel');
+	await expect(page.getByRole('img', { name: 'Bon', exact: true })).toBeVisible();
+
+	// With the connection back, trying again saves it with the photo.
+	await page.unroute('**/costs/new**');
+	await save(page);
+	await expect(row(page, 'Shell').getByLabel('Met bon')).toBeVisible();
+
+	// On the page of a cost a file that is refused is not something to keep: nothing is asked.
+	await row(page, 'Hetzner').click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Hetzner' })).toBeVisible();
+	await page
+		.locator('input[name="receipt"]')
+		.setInputFiles({ name: 'bon.txt', mimeType: 'text/plain', buffer: Buffer.from('geen bon') });
+	await expect(page.getByText('Kies een foto (jpg, png of webp) of een pdf.')).toBeVisible();
+	await page.getByRole('link', { name: 'Wijzigen' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Kosten wijzigen' })).toBeVisible();
+
+	// A photo that is added there and does not arrive is kept, like the one in the form.
+	await page.getByRole('link', { name: 'Annuleren' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Hetzner' })).toBeVisible();
+	await page.route('**/costs/**', (route) =>
+		route.request().method() === 'POST' ? route.abort() : route.continue()
+	);
+	await page.locator('input[name="receipt"]').setInputFiles(photo);
+	await expect(problem).toBeVisible();
+	await page.unroute('**/costs/**');
+	await page.getByRole('button', { name: 'Opnieuw proberen' }).click();
+	await expect(page.getByRole('img', { name: 'Bon van Hetzner' })).toBeVisible();
+});
+
+test('a large photo that is saved at once is still made smaller first', async ({ page }) => {
+	await signIn(page);
+	// A telephone takes a moment for a photo of several megabytes.
+	await page.addInitScript(() => {
+		const make = window.createImageBitmap.bind(window);
+		window.createImageBitmap = (async (...args: Parameters<typeof make>) => {
+			await new Promise((done) => setTimeout(done, 800));
+			return make(...args);
+		}) as typeof make;
+	});
+	await page.goto('/costs/new');
+	const large = await page.evaluate(() => {
+		const canvas = document.createElement('canvas');
+		canvas.width = canvas.height = 700;
+		const context = canvas.getContext('2d')!;
+		const noise = context.createImageData(700, 700);
+		for (let i = 0; i < noise.data.length; i++) {
+			noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+		}
+		context.putImageData(noise, 0, 0);
+		return canvas.toDataURL('image/png').split(',')[1]!;
+	});
+	const buffer = Buffer.from(large, 'base64');
+	expect(buffer.length).toBeGreaterThan(600 * 1024);
+	await fill(page, { supplier: 'Fotozaak', amount: '9', category: 'Kantoorartikelen' });
+	await page
+		.getByLabel('Foto of pdf kiezen')
+		.setInputFiles({ name: 'groot.png', mimeType: 'image/png', buffer });
+	await save(page);
+	await row(page, 'Fotozaak').click();
+	await expect(page.getByRole('img', { name: 'Bon van Fotozaak' })).toBeVisible();
+	const kept = await page.request.get(`${pathOf(page)}/receipt`);
+	expect(kept.headers()['content-type']).toBe('image/jpeg');
+	expect((await kept.body()).length).toBeLessThan(buffer.length);
+});
+
+test('a half-filled form is not left by accident', async ({ page }) => {
+	await signIn(page, '/costs');
+	await page.getByRole('link', { name: 'Kosten toevoegen' }).click();
+	const menu = page.getByRole('navigation', { name: 'Hoofdmenu' }).getByText('Facturen');
+	const question = page.getByRole('dialog', { name: 'Weggaan zonder opslaan?' });
+	const supplier = page.getByRole('combobox', { name: 'Leverancier' });
+
+	// A photo alone is worth asking for.
+	await page.getByLabel('Foto of pdf kiezen').setInputFiles(photo);
+	await menu.click();
+	await question.getByRole('button', { name: 'Verder invullen' }).click();
+	await expect(page.getByText('bon bruna.png')).toBeVisible();
+
+	// Closing the tab or loading the page anew: the browser asks.
+	await supplier.click();
+	await supplier.fill('Praxis');
+	const asked = page.waitForEvent('dialog');
+	void page.evaluate(() => location.reload());
+	const dialog = await asked;
+	expect(dialog.type()).toBe('beforeunload');
+	await dialog.dismiss();
+	await expect(supplier).toHaveValue('Praxis');
+
+	await page.locator('a.back').click();
+	await question.getByRole('button', { name: 'Ja, weggaan' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Kosten', exact: true })).toBeVisible();
+
+	// "Annuleren" is an answer already.
+	await page.getByRole('link', { name: 'Kosten toevoegen' }).click();
+	await supplier.fill('Praxis');
+	await page.getByRole('link', { name: 'Annuleren' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Kosten', exact: true })).toBeVisible();
+	await expect(question).toHaveCount(0);
+
+	// While a slow save is on its way it can still fail, so leaving is asked. Once it is
+	// saved the question is gone.
+	await page.getByRole('link', { name: 'Kosten toevoegen' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Kosten toevoegen' })).toBeVisible();
+	await fill(page, { supplier: 'Traag', amount: '3', category: 'Overig' });
+	let arrived = () => {};
+	const waiting = new Promise<void>((done) => (arrived = done));
+	await page.route('**/costs/new**', async (route) => {
+		if (route.request().method() === 'POST') await waiting;
+		await route.continue();
+	});
+	await save(page);
+	// What is changed now would not go along, so the fields hold still.
+	await page.getByLabel('Omschrijving').focus();
+	await page.keyboard.type('te laat');
+	await expect(page.getByLabel('Omschrijving')).toHaveValue('');
+	await menu.click();
+	await expect(question).toBeVisible();
+	arrived();
+	await expect(page.getByText('De kosten zijn opgeslagen.')).toBeVisible();
+	await expect(question).toHaveCount(0);
+
+	// A form that was left while it was on its way does not come back for a mistake in it.
+	await page.getByRole('link', { name: 'Kosten toevoegen' }).click();
+	await supplier.fill('Toch niet');
+	const held = new Promise<void>((done) => (arrived = done));
+	await page.route('**/costs/new**', async (route) => {
+		if (route.request().method() === 'POST') await held;
+		await route.continue();
+	});
+	await save(page);
+	await menu.click();
+	await question.getByRole('button', { name: 'Ja, weggaan' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
+	const answer = page.waitForResponse((response) => response.request().method() === 'POST');
+	arrived();
+	await (await answer).finished();
+	await page.getByRole('link', { name: 'Kosten', exact: true }).first().click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Kosten', exact: true })).toBeVisible();
+	await expect(row(page, 'Toch niet')).toHaveCount(0);
+});
+
+test('a receipt that is entered twice is pointed out, before and after saving', async ({
+	page
+}) => {
+	await signIn(page, '/costs/new');
+	const double = page.getByText(/Is dit dezelfde bon\?$/);
+	await fill(page, { supplier: 'Shell', amount: '61,21', category: 'Reiskosten' });
+	await expect(page.getByText(/Waarvan/)).toBeVisible();
+	await expect(double).toHaveCount(0);
+	await fill(page, { amount: '61,20' });
+	await expect(double).toBeVisible();
+	await save(page);
+	await expect(page.getByText('De kosten zijn opgeslagen.')).toBeVisible();
+	await expect(double).toBeVisible();
+	await page.getByRole('link', { name: 'Bekijken' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Shell' })).toBeVisible();
+	await page.getByRole('button', { name: 'Kosten verwijderen' }).click();
+	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
+	await expect(page.getByText('De kosten zijn verwijderd.')).toBeVisible();
+	await expect(double).toHaveCount(0);
+});
+
+test('part of a known name is asked about, and Tab goes on to the next field', async ({
+	page,
+	baseURL
+}) => {
+	await signIn(page);
+	// Enough contacts for a list that scrolls.
+	for (const name of ['KPN Zakelijk', 'Adobe', 'Bol', 'Coolblue', 'Gamma', 'Ikea', 'Karwei']) {
+		await page.request.post('/contacts/new', { form: { name }, headers: { origin: baseURL! } });
+	}
+	await page.goto('/costs/new');
+	const supplier = page.getByRole('combobox', { name: 'Leverancier' });
+	const list = page.getByRole('listbox', { name: 'Leverancier' });
+	await supplier.focus();
+	await expect(list).toBeVisible();
+	expect(await list.evaluate((ul) => ul.scrollHeight > ul.clientHeight)).toBe(true);
+	await supplier.press('Tab');
+	await expect(page.getByLabel('Datum')).toBeFocused();
+
+	const meant = page.getByRole('button', { name: 'Bedoelt u KPN Zakelijk?' });
+	await supplier.fill('kpn');
+	await expect(meant).toHaveCount(0);
+	// The question does not move a button from under the mouse that leaves the field.
+	await supplier.press('Escape');
+	await page.getByRole('button', { name: 'Kalender' }).click({ delay: 80 });
+	await expect(page.locator('.calendar')).toBeVisible();
+	await meant.click();
+	await expect(supplier).toHaveValue('KPN Zakelijk');
+	await expect(meant).toHaveCount(0);
+
+	// A new name is nothing to ask about.
+	await supplier.fill('Zeeman');
+	await supplier.press('Tab');
+	await expect(page.getByRole('button', { name: /^Bedoelt u/ })).toHaveCount(0);
+});

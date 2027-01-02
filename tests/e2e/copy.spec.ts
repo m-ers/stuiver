@@ -98,7 +98,7 @@ test('a cost is copied into a form, and saved only when the user saves', async (
 		buffer: Buffer.from('%PDF-1.4\n%%EOF')
 	});
 	await save(page);
-	await page.waitForURL(/\/costs\?done=added$/);
+	await page.waitForURL(/\/costs\?done=added&id=\d+$/);
 
 	await page.goto('/costs/1');
 	await page.getByRole('link', { name: 'Kopiëren' }).click();
@@ -117,7 +117,7 @@ test('a cost is copied into a form, and saved only when the user saves', async (
 
 	await page.goto('/costs/new?copy=1');
 	await save(page);
-	await page.waitForURL(/\/costs\?done=added$/);
+	await page.waitForURL(/\/costs\?done=added&id=\d+$/);
 	await expect(page.getByRole('link', { name: /Bruna/ })).toHaveCount(2);
 	await page.goto('/costs/2');
 	await expect(page.getByRole('button', { name: /^Bon toevoegen/ })).toBeVisible();

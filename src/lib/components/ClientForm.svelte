@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import type { ClientFormErrors, ClientFormValues } from '#lib/client.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
-	import { showOutcome } from '#lib/show-outcome.ts';
+	import { typedWork } from '#lib/typed-work.svelte.ts';
 	import Field from './Field.svelte';
+	import TypedWork from './TypedWork.svelte';
 
 	type Props = {
 		values: ClientFormValues;
@@ -12,25 +12,13 @@
 		defaultPaymentTermDays: number;
 	};
 	let { values, errors, defaultPaymentTermDays }: Props = $props();
-	let busy = $state(false);
+	const work = typedWork();
 	const t = $derived(pageTexts());
 </script>
 
 <!-- These are someone else's details, so the browser should not offer your own. -->
-<form
-	class="form"
-	method="POST"
-	novalidate
-	{@attach enhance(() => {
-		busy = true;
-		return async ({ result, update }) => {
-			await update({ reset: false });
-			if (result.type === 'failure') await showOutcome();
-			busy = false;
-		};
-	})}
->
-	<fieldset class="group">
+<form class="form" method="POST" novalidate {@attach work.form}>
+	<fieldset class="group" inert={work.busy}>
 		<legend>{t.clients.client}</legend>
 		<Field
 			label={t.clients.name}
@@ -68,7 +56,7 @@
 		/>
 	</fieldset>
 
-	<fieldset class="group">
+	<fieldset class="group" inert={work.busy}>
 		<legend>{t.clients.addressGroup} <span class="note">{t.clients.forInvoices}</span></legend>
 		<Field
 			label={t.clients.address}
@@ -97,7 +85,7 @@
 		</div>
 	</fieldset>
 
-	<fieldset class="group">
+	<fieldset class="group" inert={work.busy}>
 		<legend>{t.clients.business}</legend>
 		<Field
 			label={t.clients.kvk}
@@ -130,7 +118,8 @@
 		/>
 	</fieldset>
 
-	<button class="button" disabled={busy}>{t.save}</button>
+	<TypedWork {work} />
+	<button class="button" disabled={work.busy}>{t.save}</button>
 </form>
 
 <style>

@@ -269,9 +269,18 @@ export function addReceipt(db: Database.Database, costId: number, receipt: NewRe
 	})();
 }
 
-/** Removes a cost and its receipt. Gives false when it was not there. */
+/**
+ * Removes a cost and its receipt, and the contact that was only made for it. Gives false when
+ * it was not there.
+ */
 export function deleteCost(db: Database.Database, id: number): boolean {
-	return db.prepare('DELETE FROM cost WHERE id = ?').run(id).changes === 1;
+	return db.transaction(() => {
+		const contactId = db.prepare('SELECT contact_id FROM cost WHERE id = ?').pluck().get(id) as
+			number | null | undefined;
+		if (db.prepare('DELETE FROM cost WHERE id = ?').run(id).changes !== 1) return false;
+		if (contactId) dropLeftOver(db, contactId);
+		return true;
+	})();
 }
 
 /** The file that was kept with a cost. */

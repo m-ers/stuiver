@@ -165,7 +165,11 @@ test('two contacts are merged after a clear question', async ({ page, browser })
 	const keep = await contactLink(page, 'Drukkerij Eén');
 	await page.goto(keep);
 	await page.getByRole('link', { name: 'Samenvoegen' }).click();
-	await page.getByLabel('Samenvoegen met Drukkerij Eén').selectOption('Drukkerij een BV');
+	// Without a choice, or with a name that can be several, it says what is missing.
+	await button(page, 'Verder').click();
+	await expect(page.getByText('Kies een contact.')).toBeVisible();
+	await page.getByPlaceholder('Zoek een contact').fill('een bv');
+	await page.getByRole('option', { name: 'Drukkerij een BV' }).click();
 	await button(page, 'Verder').click();
 	const question = page.getByRole('dialog');
 	await expect(question).toContainText('Drukkerij een BV samenvoegen met Drukkerij Eén?');
@@ -220,6 +224,41 @@ test('a form left open keeps its cost with a contact that was renamed since', as
 	await plain.context().close();
 	await other.goto('/contacts');
 	await expect(other.locator('main li a', { hasText: 'Praxsi' })).toHaveCount(0);
+});
+
+test('a contact that was only made for a cost goes with it', async ({ page }) => {
+	await signIn(page);
+	await addCost(page, 'Bol.cm', '5');
+	await row(page, 'Bol.cm').click();
+	await button(page, 'Kosten verwijderen').click();
+	await button(page, 'Ja, verwijderen').click();
+	await expect(page.getByText('De kosten zijn verwijderd.')).toBeVisible();
+	await page.goto('/contacts');
+	await expect(row(page, 'Praxis')).toHaveCount(1);
+	await expect(row(page, 'Bol.cm')).toHaveCount(0);
+});
+
+test('a contact that cannot be saved or is left by accident keeps what was typed', async ({
+	page
+}) => {
+	await signIn(page, '/contacts');
+	await page.getByRole('link', { name: 'Nieuw contact' }).click();
+	const name = page.getByLabel('Naam', { exact: true });
+	await name.fill('Slagerij Smit');
+	await page.route('**/contacts/new**', (route) =>
+		route.request().method() === 'POST' ? route.abort() : route.continue()
+	);
+	await save(page);
+	await expect(page.getByRole('alert')).toContainText('Opslaan is niet gelukt.');
+	await page.getByRole('link', { name: 'Contacten' }).first().click();
+	const question = page.getByRole('dialog', { name: 'Weggaan zonder opslaan?' });
+	await question.getByRole('button', { name: 'Verder invullen' }).click();
+	await expect(name).toHaveValue('Slagerij Smit');
+
+	await page.unroute('**/contacts/new**');
+	await save(page);
+	await expect(page.getByRole('heading', { level: 1, name: 'Slagerij Smit' })).toBeVisible();
+	await expect(question).toHaveCount(0);
 });
 
 test('the old addresses lead to the new ones', async ({ page }) => {

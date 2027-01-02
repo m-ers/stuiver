@@ -150,10 +150,12 @@
 			onkeydown={key}
 		/>
 		{#if shown}
-			<!-- The field keeps the keyboard, so the list stays while it is scrolled or tapped. -->
+			<!-- The field keeps the keyboard, so the list stays while it is scrolled or tapped. Some
+			     browsers stop at a list that scrolls on the way to the next field: not at this one. -->
 			<ul
 				id="{id}-list"
 				role="listbox"
+				tabindex="-1"
 				aria-label={label}
 				onpointerdown={(event) => event.preventDefault()}
 			>

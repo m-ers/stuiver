@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import {
-	knownInvoices,
+	knownCosts,
 	MAX_RECEIPT_BYTES,
 	readCostForm,
 	schemeForEdit,
@@ -45,7 +45,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		saved: savedScheme(cost),
 		suppliers: listSuppliers(getDb()),
 		paidByBank: bankLineOfCost(getDb(), cost.id) !== null,
-		invoices: knownInvoices(listCosts(getDb())),
+		known: knownCosts(listCosts(getDb())),
 		today: todayInTheNetherlands()
 	};
 };

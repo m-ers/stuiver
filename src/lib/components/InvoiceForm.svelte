@@ -3,7 +3,6 @@
 	import ClientPicker from '#lib/components/ClientPicker.svelte';
 	import { CalendarRange, GripVertical, Plus, Trash2 } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
-	import { enhance } from '$app/forms';
 	import {
 		addDays,
 		formatDateInput,
@@ -31,12 +30,12 @@
 	import { formatMoney, parseMoney } from '#lib/money.ts';
 	import { parseQuantity } from '#lib/quantity.ts';
 	import { hasRules, rulesFor } from '#lib/tax/rules/index.ts';
-	import { showOutcome } from '#lib/show-outcome.ts';
 	import { isSaleVat, vatRateOf } from '#lib/tax/vat.ts';
 	import { parsePeriod, periodDates, periodKey, periodOf, type Period } from '#lib/vat-period.ts';
+	import { typedWork } from '#lib/typed-work.svelte.ts';
 	import { schemeOn } from '#lib/vat-scheme.ts';
 	import Field from './Field.svelte';
-	import Notice from './Notice.svelte';
+	import TypedWork from './TypedWork.svelte';
 
 	type Props = {
 		/** What is being made or changed, as the title of the screen. */
@@ -52,6 +51,7 @@
 	let { title, children, values, errors, context, backHref }: Props = $props();
 	const t = $derived(pageTexts());
 	const id = $props.id();
+	const work = typedWork();
 
 	/*
 	  The form keeps its own copy of what is typed, so that lines can be added and the
@@ -81,14 +81,11 @@
 	let deliveryDate = $state(start().deliveryDate);
 	const latest = latestWithoutYear(todayInTheNetherlands());
 	let nextKey = lines.length;
-	let busy = $state(false);
 	/** For what only works with JavaScript. */
 	let scripted = $state(false);
 	$effect(() => {
 		scripted = true;
 	});
-	/** The form was sent but no answer came back. */
-	let notSent = $state(false);
 	let listElement: HTMLOListElement | undefined = $state();
 
 	/** The client the invoice is for, by id as text. */
@@ -342,25 +339,7 @@
 	}
 </script>
 
-<form
-	class="work"
-	method="POST"
-	novalidate
-	{@attach enhance(() => {
-		busy = true;
-		notSent = false;
-		return async ({ result, update }) => {
-			// No answer, or one that makes no sense, as on a train: everything that was typed
-			// stays where it is, to try again.
-			if (result.type === 'error') notSent = true;
-			else {
-				await update({ reset: false });
-				if (result.type === 'failure') await showOutcome();
-			}
-			busy = false;
-		};
-	})}
->
+<form class="work" method="POST" novalidate {@attach work.form}>
 	{#if context.revision !== null}
 		<input type="hidden" name="revision" value={context.revision} />
 	{/if}
@@ -368,7 +347,7 @@
 	{@render children?.()}
 
 	<!-- Laid out as the invoice itself: the client and the facts, the lines, the totals. -->
-	<div class="sheet">
+	<div class="sheet" inert={work.busy}>
 		<div class="parties">
 			<div class="client">
 				{#if context.isCreditNote}
@@ -660,12 +639,10 @@
 		</div>
 	</div>
 
-	{#if notSent}
-		<Notice kind="serious"><p>{t.invoices.notSent}</p></Notice>
-	{/if}
+	<TypedWork {work} />
 	<div class="ends">
-		<button class="button" disabled={busy}>{t.save}</button>
-		<a class="button quiet" href={backHref}>{t.cancel}</a>
+		<button class="button" disabled={work.busy}>{t.save}</button>
+		<a class="button quiet" href={backHref} {@attach work.cancels}>{t.cancel}</a>
 	</div>
 </form>
 

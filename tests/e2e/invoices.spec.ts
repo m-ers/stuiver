@@ -772,9 +772,13 @@ test('a screen that was left open cannot overwrite a newer invoice', async ({ pa
 	await fillLine(page, 1, { description: 'Iets heel anders' });
 	await save(page);
 	await expect(page.getByText(/^Deze factuur is intussen gewijzigd, /)).toBeVisible();
-	// What was typed is still there, and the way on is one tap away.
+	// What was typed is still there. The way on is right at hand, and says that it goes.
 	await expect(line(page, 1).getByLabel('Omschrijving')).toHaveValue('Iets heel anders');
 	await page.getByRole('link', { name: 'Factuur opnieuw openen' }).click();
+	await page
+		.getByRole('dialog', { name: 'Weggaan zonder opslaan?' })
+		.getByRole('button', { name: 'Ja, weggaan' })
+		.click();
 	await expect(paper(page)).toContainText('Logo en huisstijl');
 	await expect(paper(page)).toContainText('€ 750,00');
 	await other.close();
@@ -849,6 +853,48 @@ test('a save that does not reach the server keeps what was typed', async ({ page
 	await page.getByRole('button', { name: 'Concept verwijderen' }).click();
 	await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
+});
+
+test('leaving a half-filled invoice is asked, an untouched one is not', async ({ page }) => {
+	await signIn(page, '/invoices');
+	const costs = page.getByRole('navigation', { name: 'Hoofdmenu' }).getByText('Kosten');
+	const question = page.getByRole('dialog', { name: 'Weggaan zonder opslaan?' });
+	const start = async () => {
+		await page.goto('/invoices');
+		await page.getByRole('link', { name: 'Nieuwe factuur' }).click();
+		await expect(page.getByRole('heading', { level: 1, name: 'Nieuwe factuur' })).toBeVisible();
+	};
+
+	// Nothing was typed, also when it was sent like that: nothing is asked.
+	await start();
+	await save(page);
+	await expect(page.getByText('Controleer de gemarkeerde velden.')).toBeVisible();
+	await costs.click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Kosten' })).toBeVisible();
+
+	// What was typed is asked about, also when it came back with a mistake.
+	await start();
+	await fillLine(page, 1, { description: 'Niet kwijtraken', price: '10' });
+	await save(page);
+	await expect(page.getByText('Controleer de gemarkeerde velden.')).toBeVisible();
+	await costs.click();
+	await expect(question).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(question).toBeHidden();
+	await expect(line(page, 1).getByLabel('Omschrijving')).toHaveValue('Niet kwijtraken');
+
+	// The button of the browser to go back is no way around it.
+	await page.goBack();
+	await question.getByRole('button', { name: 'Ja, weggaan' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
+	expect(pathOf(page)).toBe('/invoices');
+
+	// "Annuleren" is an answer already.
+	await start();
+	await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+	await page.getByRole('link', { name: 'Annuleren' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Facturen' })).toBeVisible();
+	await expect(question).toHaveCount(0);
 });
 
 test('on a small phone nothing sticks out sideways', async ({ browser }) => {

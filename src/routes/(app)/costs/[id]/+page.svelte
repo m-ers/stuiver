@@ -6,11 +6,13 @@
 	import Question from '#lib/components/Question.svelte';
 	import ReceiptView from '#lib/components/ReceiptView.svelte';
 	import ReceiptDrop from '#lib/components/ReceiptDrop.svelte';
+	import TypedWork from '#lib/components/TypedWork.svelte';
 	import { costState, MAX_RECEIPT_BYTES, PAID_WITH, RECEIPT_TYPES } from '#lib/cost.ts';
 	import { shrinkPhoto } from '#lib/shrink-photo.ts';
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
+	import { typedWork } from '#lib/typed-work.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -23,6 +25,12 @@
 
 	let asking = $state(false);
 
+	// A file that was refused is not kept: there is nothing left of it to lose.
+	const receiptWork = typedWork({
+		refused: () => {
+			if (input) input.value = '';
+		}
+	});
 	let input = $state<HTMLInputElement>();
 	let tooLarge = $state('');
 	/** With scripts, choosing or dropping a file is all it takes. */
@@ -302,7 +310,7 @@
 					method="POST"
 					action="?/receipt"
 					enctype="multipart/form-data"
-					{@attach enhance()}
+					{@attach receiptWork.form}
 				>
 					{#if scripted}
 						<ReceiptDrop pick={() => input?.click()} drop={(file) => void attach(file)} />
@@ -325,6 +333,8 @@
 					/>
 					{#if !scripted}<button class="button">{t.save}</button>{/if}
 					{#if tooLarge}<p class="problem" role="alert">{tooLarge}</p>{/if}
+					<TypedWork work={receiptWork} />
+					{#if receiptWork.notSent}<button class="button">{t.tryAgain}</button>{/if}
 				</form>
 			{/if}
 		</div>
