@@ -4,6 +4,7 @@ import {
 	formatDate,
 	formatDateInput,
 	formatDateShort,
+	formatMoment,
 	isIsoDate,
 	parseDateInput,
 	todayInTheNetherlands,
@@ -73,6 +74,11 @@ describe('writing dates', () => {
 	it('writes a short date for lists', () => {
 		expect(formatDateShort('2027-01-03', 'nl-NL')).toBe('3 jan 2027');
 		expect(formatDateShort('2027-05-31', 'nl-NL')).toBe('31 mei 2027');
+	});
+
+	it('writes a moment with the time in the Netherlands', () => {
+		const moment = new Date('2027-01-03T23:05:00Z');
+		expect(formatMoment(moment, 'nl-NL')).toBe('4 januari 2027 om 00:05');
 	});
 });
 

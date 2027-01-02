@@ -165,14 +165,19 @@ Versleutel de kopie die de deur uit gaat, en probeer af en toe of terugzetten ec
 is gratis software zonder garantie.
 
 Stuiver zet in `data/backup/stuiver.db` een complete kopie van de database klaar: elk
-kwartier als er iets is veranderd, en bij het stoppen. Gebruik bij het terugzetten die
-kopie. Het bestand `data/stuiver.db` zelf verandert terwijl Stuiver draait en kan daardoor
-in een back-up onvolledig zijn. Staat er in `data/backup` al een kopie van een andere
-administratie, dan overschrijft Stuiver die niet, maar bewaart hem als
-`stuiver-kept-<datum>.db`. Ook terugzetten doet dat met de kopie die er al staat.
+kwartier als er iets is veranderd, en bij het stoppen. Lukt dat niet, bijvoorbeeld omdat de
+schijf vol is, dan staat dat op het overzicht. Gebruik bij het terugzetten die kopie. Het
+bestand `data/stuiver.db` zelf verandert terwijl Stuiver draait en kan daardoor in een
+back-up onvolledig zijn.
+
+Staat er bij het starten in `data/backup` een kopie met een andere inhoud dan de database, dan
+overschrijft Stuiver die niet, maar bewaart hem als `stuiver-kept-<datum>.db`. Dat gebeurt
+bijvoorbeeld als je een oude map hebt teruggezet, en soms na een stroomstoring. Ook
+terugzetten doet dat met de kopie die er al staat. Mis je niets, dan mag zo'n bestand weg.
 
 Voordat een nieuwe versie de database aanpast, bewaart Stuiver hem zoals hij was als
-`data/backup/stuiver-before-upgrade-<nummer>.db`. Gaat een update mis, zie dan
+`data/backup/stuiver-before-upgrade-<nummer>.db`. Doe je dezelfde update later opnieuw, dan
+komt daar een nieuwe kopie voor in de plaats. Gaat een update mis, zie dan
 [Terug naar de vorige versie](#terug-naar-de-vorige-versie).
 
 Je kunt ook zelf een back-up downloaden, onder **Instellingen > Exporteren en back-up**. Dat
@@ -220,9 +225,10 @@ back-up van je server.
 Mis je facturen of kosten, kijk dan of er in `data-oud/backup` een bestand
 `stuiver-kept-….db` staat en zet dat terug.
 
-Start Stuiver niet zomaar op een map `data` uit de back-up van je server. Het bestand
-`stuiver.db` daarin kan verouderd zijn en overschrijft dan de goede kopie in `data/backup`.
-Volg de stappen hierboven met `data/backup/stuiver.db`.
+Start Stuiver niet zomaar op een map `data` uit de back-up van je server: het bestand
+`stuiver.db` daarin kan verouderd zijn. Volg de stappen hierboven met
+`data/backup/stuiver.db`. Heb je Stuiver al gestart, gebruik dan het bestand
+`stuiver-kept-….db` dat daarbij in `data/backup` is gekomen: dat is de goede kopie.
 
 Zegt het commando dat de installatie niet leeg is, dan is er niets veranderd: begin opnieuw
 bij stap 2.

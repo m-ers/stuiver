@@ -15,7 +15,9 @@ RUN npm run build && npm prune --omit=dev
 FROM node:26-slim
 WORKDIR /app
 # BODY_SIZE_LIMIT: room for the photo or PDF of a receipt (at most 10 MB) with its form.
-ENV NODE_ENV=production DATA_DIR=/data PORT=3000 BODY_SIZE_LIMIT=12M
+# SHUTDOWN_TIMEOUT: seconds to wait for a connection that hangs when Stuiver is stopped. The
+# last copy for the backup is written after that, and Docker ends the program after ten.
+ENV NODE_ENV=production DATA_DIR=/data PORT=3000 BODY_SIZE_LIMIT=12M SHUTDOWN_TIMEOUT=5
 COPY --from=build /app/build build
 COPY --from=build /app/node_modules node_modules
 COPY package.json LICENSE ./

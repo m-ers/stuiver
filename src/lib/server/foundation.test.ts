@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +24,16 @@ import {
 import { refreshSnapshot, writeSnapshot } from './snapshot.ts';
 
 const memory = () => openDatabase(':memory:');
+
+describe('the database', () => {
+	it('has every change on the disk before it counts as saved', () => {
+		const db = openDatabase(join(mkdtempSync(join(tmpdir(), 'stuiver-open-')), 'stuiver.db'));
+		expect(db.pragma('journal_mode', { simple: true })).toBe('wal');
+		// 2 is FULL: also safe when the power goes.
+		expect(db.pragma('synchronous', { simple: true })).toBe(2);
+		db.close();
+	});
+});
 
 describe('migrations', () => {
 	it('creates the tables on an empty database', () => {
@@ -256,6 +266,23 @@ describe('sessions', () => {
 		expect(validateSession(db, laptop, now)).toBe('none');
 	});
 
+	it('does not keep anyone from reading when the disk takes nothing', () => {
+		const db = memory();
+		const token = createSession(db, now);
+		const expired = createSession(db, now - SESSION_LIFETIME_SECONDS);
+		db.pragma('query_only = ON');
+		expect(() => createSession(db, now)).toThrow(/readonly/);
+		// Not renewed, so the cookie is not renewed either; it stays valid for its thirty days.
+		const hour = 60 * 60;
+		expect(validateSession(db, token, now + 2 * hour)).toBe('valid');
+		expect(validateSession(db, expired, now)).toBe('none');
+		expect(() => deleteExpiredSessions(db, now)).not.toThrow();
+		expect(validateSession(db, token, now + SESSION_LIFETIME_SECONDS)).toBe('none');
+
+		db.pragma('query_only = OFF');
+		expect(validateSession(db, token, now + 2 * hour)).toBe('renewed');
+	});
+
 	it('clears out expired sessions', () => {
 		const db = memory();
 		createSession(db, now);
@@ -364,10 +391,23 @@ describe('copy for the backup', () => {
 		copy.close();
 		db.close();
 	});
+
+	it('is written again when it was taken away, also when nothing changed', () => {
+		const dir = folder();
+		const db = openDatabase(join(dir, 'stuiver.db'));
+		saveName(db, 'Sam');
+		refreshSnapshot(db, dir);
+		rmSync(join(dir, 'backup'), { recursive: true });
+		expect(refreshSnapshot(db, dir)).toBe(true);
+		expect(readdirSync(join(dir, 'backup'))).toEqual(['stuiver.db']);
+		expect(refreshSnapshot(db, dir)).toBe(false);
+		db.close();
+	});
 });
 
 describe('copy from before an upgrade', () => {
-	it('keeps the database as it was, and never writes over that', () => {
+	/** A data folder with the database of an older version of Stuiver. */
+	function olderInstallation() {
 		const dir = mkdtempSync(join(tmpdir(), 'stuiver-upgrade-'));
 		const file = join(dir, 'stuiver.db');
 		const old = new Database(file);
@@ -375,6 +415,11 @@ describe('copy from before an upgrade', () => {
 			old,
 			migrations.filter((migration) => migration.version <= 3)
 		);
+		return { dir, file, old };
+	}
+
+	it('keeps the database as it was', () => {
+		const { dir, file, old } = olderInstallation();
 		old.close();
 
 		openDatabase(file).close();
@@ -385,6 +430,30 @@ describe('copy from before an upgrade', () => {
 
 		// Up to date now: opening again copies nothing more.
 		openDatabase(file).close();
+		expect(readdirSync(join(dir, 'backup'))).toEqual(['stuiver-before-upgrade-3.db']);
+	});
+
+	it('holds what was added since an earlier try to upgrade', () => {
+		const { dir, file, old } = olderInstallation();
+		// An upgrade that failed, after which the older version was used for weeks.
+		const copy = join(dir, 'backup', 'stuiver-before-upgrade-3.db');
+		mkdirSync(join(dir, 'backup'));
+		old.prepare('VACUUM INTO ?').run(copy);
+		old
+			.prepare(
+				"INSERT INTO client (name, created_at, updated_at) VALUES ('Bakkerij De Korenbloem', 'x', 'x')"
+			)
+			.run();
+		old.close();
+
+		openDatabase(file).close();
+		const kept = new Database(copy, { readonly: true });
+		expect(kept.prepare('SELECT MAX(version) FROM schema_migrations').pluck().get()).toBe(3);
+		expect(kept.prepare('SELECT name FROM client').pluck().all()).toEqual([
+			'Bakkerij De Korenbloem'
+		]);
+		kept.close();
+		// One file per version, however often a failing upgrade is tried.
 		expect(readdirSync(join(dir, 'backup'))).toEqual(['stuiver-before-upgrade-3.db']);
 	});
 

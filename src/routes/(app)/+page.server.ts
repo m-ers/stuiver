@@ -9,7 +9,7 @@ import { countOpenLines } from '#lib/server/bank.ts';
 import { getCompany, vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { countDrafts } from '#lib/server/cost-drafts.ts';
 import { listCosts } from '#lib/server/costs.ts';
-import { getDb } from '#lib/server/db.ts';
+import { getDb, snapshotState } from '#lib/server/db.ts';
 import { listInvoices } from '#lib/server/invoices.ts';
 import { readBookings } from '#lib/server/ledger.ts';
 import { getName } from '#lib/server/profile.ts';
@@ -40,6 +40,8 @@ export const load: PageServerLoad = ({ url }) => {
 	return {
 		partOfDay: partOfDay(new Date()),
 		name: getName(db),
+		/** Why the copy for the backup could not be written; nothing when it is fine. */
+		copyProblem: snapshotState().problem,
 		companyMissing: missingForInvoices({ ...getCompany(db), vatScheme: vatSchemeOn(db, today) }),
 		/** Whether turnover and costs can be called amounts without VAT. */
 		deductsVat: standardWithin(

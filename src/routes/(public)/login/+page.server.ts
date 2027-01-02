@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { texts } from '#lib/i18n/index.ts';
 import { checkAdminPassword } from '#lib/server/admin.ts';
 import { getDb } from '#lib/server/db.ts';
+import { askedDiskProblem } from '#lib/server/disk.ts';
 import { loginThrottle, senderOf, waitMessage } from '#lib/server/login-throttle.ts';
 import { oidcConfig } from '#lib/server/oidc.ts';
 import { MAX_PASSWORD_LENGTH } from '#lib/server/password.ts';
@@ -19,7 +20,8 @@ export const load: PageServerLoad = ({ url }) => {
 		pocketId: oidcConfig()
 			? `/auth/pocket-id?next=${encodeURIComponent(safeReturnPath(url.searchParams.get('next')))}`
 			: undefined,
-		pocketIdProblem: PROBLEMS.find((known) => known === problem)
+		pocketIdProblem: PROBLEMS.find((known) => known === problem),
+		diskProblem: askedDiskProblem(url)
 	};
 };
 

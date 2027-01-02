@@ -67,6 +67,15 @@ export function formatDateShort(date: IsoDate, locale: string): string {
 		.replace('.', '');
 }
 
+/** A moment with its time in the Netherlands: "3 januari 2027 om 14:32" in Dutch. */
+export function formatMoment(moment: Date, locale: string): string {
+	return new Intl.DateTimeFormat(locale, {
+		dateStyle: 'long',
+		timeStyle: 'short',
+		timeZone: 'Europe/Amsterdam'
+	}).format(moment);
+}
+
 /** A date as it is typed into a field: "31-01-2027". */
 export function formatDateInput(date: IsoDate): string {
 	const [year, month, day] = date.split('-');

@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { spawnSync } from 'node:child_process';
 import {
+	copyFileSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -18,6 +19,8 @@ import { createAdmin, checkAdminPassword } from './admin.ts';
 import { backupFile, removeUnfinishedBackups } from './backup.ts';
 import { createCost, getReceipt, listCosts } from './costs.ts';
 import { openDatabase } from './db.ts';
+import { migrate } from './migrate.ts';
+import { migrations } from './migrations/index.ts';
 import { getName, saveName } from './profile.ts';
 import { createSession } from './sessions.ts';
 import { refreshSnapshot, writeSnapshot } from './snapshot.ts';
@@ -254,6 +257,102 @@ describe('a copy for the backup that is already there', () => {
 		writeSnapshot(again, dir);
 		expect(keptIn(dir)).toEqual([]);
 		again.close();
+	});
+});
+
+describe('a data folder put back from a backup of its files', () => {
+	const names = (file: string) => {
+		const db = new Database(file, { readonly: true });
+		const found = db.prepare('SELECT name FROM client ORDER BY id').pluck().all();
+		db.close();
+		return found;
+	};
+	const addClient = (db: Database.Database, name: string) =>
+		db.prepare("INSERT INTO client (name, created_at, updated_at) VALUES (?, 'x', 'x')").run(name);
+
+	/** A folder whose stuiver.db was caught before the newest changes, and a copy that has them. */
+	function putBack(upTo = Infinity) {
+		const dir = folder();
+		const db = new Database(join(dir, 'stuiver.db'));
+		db.pragma('journal_mode = WAL');
+		migrate(
+			db,
+			migrations.filter((migration) => migration.version <= upTo)
+		);
+		addClient(db, 'Oud');
+		db.pragma('wal_checkpoint(TRUNCATE)');
+		// From here the changes stand in the -wal file, which the backup does not hold.
+		for (let n = 1; n <= 40; n++) addClient(db, `Nieuw ${n}`);
+		const target = folder();
+		mkdirSync(join(target, 'backup'));
+		copyFileSync(join(dir, 'stuiver.db'), join(target, 'stuiver.db'));
+		copyFileSync(writeSnapshot(db, dir), join(target, 'backup', 'stuiver.db'));
+		db.close();
+		return target;
+	}
+	/** Starts Stuiver on a folder, with or without changing something, and stops it again. */
+	function start(dir: string, change?: (db: Database.Database) => void) {
+		const db = openDatabase(join(dir, 'stuiver.db'));
+		refreshSnapshot(db, dir);
+		change?.(db);
+		refreshSnapshot(db, dir);
+		db.close();
+	}
+
+	it('never costs the good copy, however often Stuiver is started on it', () => {
+		const dir = putBack();
+		expect(names(join(dir, 'stuiver.db'))).toEqual(['Oud']);
+		start(dir);
+		start(dir, (db) => addClient(db, 'Later'));
+		start(dir);
+		expect(keptIn(dir)).toHaveLength(1);
+		expect(names(join(dir, 'backup', keptIn(dir)[0]!))).toHaveLength(41);
+		expect(names(join(dir, 'backup', 'stuiver.db'))).toEqual(['Oud', 'Later']);
+	});
+
+	it('also keeps it when the same start upgrades the database', () => {
+		const dir = putBack(18);
+		start(dir);
+		expect(keptIn(dir)).toHaveLength(1);
+		expect(names(join(dir, 'backup', keptIn(dir)[0]!))).toHaveLength(41);
+	});
+
+	it('keeps a copy that is damaged, or that only lacks what was removed', () => {
+		const damaged = putBack();
+		writeFileSync(join(damaged, 'backup', 'stuiver.db'), 'geen database');
+		start(damaged);
+		expect(keptIn(damaged)).toHaveLength(1);
+
+		const dir = folder();
+		start(dir, (db) => addClient(db, 'Weg'));
+		const copy = new Database(join(dir, 'backup', 'stuiver.db'));
+		copy.prepare('DELETE FROM client').run();
+		copy.close();
+		start(dir);
+		expect(keptIn(dir)).toHaveLength(1);
+	});
+
+	it('keeps nothing after an ordinary stop, whoever signed in meanwhile', () => {
+		const dir = folder();
+		start(dir, (db) => addClient(db, 'Eerste'));
+		const db = openDatabase(join(dir, 'stuiver.db'));
+		createSession(db, 1_800_000_000);
+		db.close();
+		start(dir, (again) => addClient(again, 'Tweede'));
+		start(dir);
+		expect(keptIn(dir)).toEqual([]);
+		expect(names(join(dir, 'backup', 'stuiver.db'))).toEqual(['Eerste', 'Tweede']);
+	});
+
+	it('holds a recent stuiver.db too, also without the -wal', () => {
+		const dir = folder();
+		const db = openDatabase(join(dir, 'stuiver.db'));
+		addClient(db, 'Eerste');
+		refreshSnapshot(db, dir);
+		const alone = join(folder(), 'stuiver.db');
+		copyFileSync(join(dir, 'stuiver.db'), alone);
+		expect(names(alone)).toEqual(['Eerste']);
+		db.close();
 	});
 });
 
