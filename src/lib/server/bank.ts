@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import type { CostDetails } from '../cost.ts';
 import { nearEnough, pairedTransfers, type TransferSide } from '../bank/transfer.ts';
 import {
+	likelyCosts,
 	matchCombination,
 	matchCosts,
 	matchInvoices,
@@ -11,6 +12,7 @@ import {
 	type InvoiceCandidate,
 	type Reason
 } from '../bank/match.ts';
+import { propose, type Proposal } from '../bank/propose.ts';
 import type {
 	Statement,
 	StatementBalance,
@@ -439,9 +441,12 @@ export type Suggestions = {
 	combination: InvoiceCandidate[] | null;
 	/** The payments entered by hand that this movement can be, alone or with others. */
 	recorded: InvoiceCandidate[];
+	/** The costs of this amount that there is a further reason for, the likeliest first. */
 	costs: CostCandidate[];
 	/** The filed VAT returns of exactly this amount. */
 	returns: Period[];
+	/** The other costs of this amount. */
+	otherCosts: CostCandidate[];
 	/** The account of the business this movement went to or came from, when that shows. */
 	transfer: BankAccount | null;
 };
@@ -517,44 +522,120 @@ export function candidates(db: Database.Database) {
 			supplier: cost.supplier,
 			description: cost.description,
 			total: cost.total,
-			date: cost.date
+			date: cost.date,
+			...(cost.invoice && {
+				number: cost.invoice.number,
+				until: cost.invoice.paidDate ?? cost.invoice.dueDate,
+				open: cost.invoice.paidDate === null
+			})
 		}));
 	const accounts = listAccounts(db);
 	const returns = returnsWithoutBank(db);
 	return { standing, recorded, costs, returns, accounts, waiting: waitingTransfers(db) };
 }
 
-export function suggest(line: BankLine, from: ReturnType<typeof candidates>): Suggestions {
-	const incoming = line.amount > 0;
-	// Money in pays what is open; money out gives back what a client paid too much.
-	const possible: InvoiceCandidate[] = from.standing.flatMap(({ open, back, ...one }) => {
-		const amount = incoming ? open : -back;
-		return amount !== 0 ? [{ ...one, amount }] : [];
-	});
-	const recorded = from.recorded.filter(
-		(payment) => Math.sign(payment.amount) === Math.sign(line.amount)
+type Candidates = ReturnType<typeof candidates>;
+
+/** What is open on invoices above zero, what is owed back on them below it. */
+const amountsOf = ({ standing }: Candidates): InvoiceCandidate[] =>
+	standing.flatMap(({ open, back, ...one }) => [
+		...(open > 0 ? [{ ...one, amount: open }] : []),
+		...(back > 0 ? [{ ...one, amount: -back }] : [])
+	]);
+
+/** What a movement most likely is. */
+export type LineProposal =
+	| Proposal
+	| { kind: 'transfer'; account: BankAccount; certain: false }
+	| { kind: 'vat'; period: Period; certain: false };
+
+/** What each open movement most likely is, worked out for all of them together. */
+export function proposalsFor(
+	lines: readonly BankLine[],
+	from: Candidates
+): Map<number, LineProposal> {
+	const found = new Map<number, LineProposal>();
+	const open = lines.filter((line) => line.kind === null);
+	for (const line of open) {
+		const account = transferOf(line, from.accounts, from.waiting);
+		if (account) found.set(line.id, { kind: 'transfer', account, certain: false });
+	}
+	const proposed = propose(
+		open.filter((line) => !found.has(line.id)),
+		{
+			invoices: [...amountsOf(from), ...from.recorded],
+			costs: from.costs,
+			numbers: from.standing.map((one) => one.number)
+		}
 	);
+	for (const [id, proposal] of proposed) found.set(id, proposal);
+	// A VAT return comes last: a round amount can be that of a return by chance, and a name or
+	// a number says more. What one movement paid is not proposed for the next.
+	const returns = [...from.returns];
+	for (const line of open.toSorted((a, b) => a.date.localeCompare(b.date) || a.id - b.id)) {
+		const other = found.get(line.id);
+		const guess = other?.kind === 'cost' && matchCosts(line, [other.cost])[0]?.reasons.length === 0;
+		if (other && !guess) continue;
+		const [period] = matchReturns(line, returns);
+		if (!period) continue;
+		returns.splice(returns.indexOf(period), 1);
+		found.set(line.id, { kind: 'vat', period, certain: false });
+	}
+	return found;
+}
+
+/** When none is certain: more costs than this that are as likely go with the others. */
+const MOST_COSTS = 3;
+
+/** `proposal` is what the movement most likely is among all that are open: it goes first. */
+export function suggest(line: BankLine, from: Candidates, proposal?: LineProposal): Suggestions {
+	const sameWay = (one: InvoiceCandidate) => Math.sign(one.amount) === Math.sign(line.amount);
+	// Money in pays what is open; money out gives back what a client paid too much.
+	const possible = amountsOf(from).filter(sameWay);
+	const recorded = from.recorded.filter(sameWay);
+	const first = <T>(list: readonly T[], is: (one: T) => boolean) => [
+		...list.filter(is),
+		...list.filter((one) => !is(one))
+	];
+	const found = matchCosts(line, from.costs);
+	const isProposed = (cost: CostCandidate) =>
+		proposal?.kind === 'cost' && proposal.cost.costId === cost.costId;
+	// Next to what is certain the others are no choice. One that only has about the day may
+	// be what another movement paid, so that one is here only when it is proposed.
+	const likely = proposal?.certain
+		? []
+		: likelyCosts(found).filter((one) => one.reasons.length > 0);
+	const costs = first(
+		found.filter((one) => isProposed(one) || likely.includes(one)),
+		isProposed
+	).slice(0, MOST_COSTS);
 	return {
-		invoices: matchInvoices(line, [...possible, ...recorded]),
+		invoices: first(
+			matchInvoices(line, [...possible, ...recorded]),
+			(one) =>
+				proposal?.kind === 'invoice' &&
+				proposal.invoice.invoiceId === one.invoiceId &&
+				proposal.invoice.paymentId === one.paymentId
+		),
 		otherInvoices: possible,
-		combination: matchCombination(line, [...possible, ...recorded]),
+		combination:
+			proposal?.kind === 'invoices'
+				? proposal.invoices
+				: matchCombination(line, [...possible, ...recorded]),
 		recorded: recorded.filter((payment) => Math.abs(payment.amount) <= Math.abs(line.amount)),
-		costs: matchCosts(line, from.costs),
+		costs,
 		returns: matchReturns(line, from.returns),
+		otherCosts: found.filter((cost) => !costs.includes(cost)),
 		transfer: transferOf(line, from.accounts, from.waiting)
 	};
 }
 
-/** What the list says of a movement: the likeliest of the suggestions, or null without one. */
-export function likeliest(line: BankLine, found: Suggestions) {
-	const [cost] = found.costs;
-	const [vat] = found.returns;
-	if (found.transfer) return { transfer: true };
-	if (found.combination) return { invoices: found.combination.map((one) => one.number) };
-	if (found.invoices[0]) return { invoice: found.invoices[0].number };
-	// A round amount can be that of a return by chance: the name of a supplier says more.
-	if (vat && !(cost && namesAlike(line.name, cost.supplier))) return { vat };
-	return cost ? { cost: cost.supplier } : null;
+/** What an open movement can be, with first what the list says of it. */
+export function suggestionsFor(db: Database.Database, line: BankLine) {
+	const from = candidates(db);
+	// The other open movements count as well: what one of those paid is not proposed here.
+	const proposal = proposalsFor(listBankLines(db), from).get(line.id);
+	return { proposal, found: suggest(line, from, proposal) };
 }
 
 // ---------------------------------------------------------------------------
@@ -744,6 +825,24 @@ export function decide(db: Database.Database, lineId: number, choice: Choice): D
 		if (error instanceof Refused) return error.result;
 		throw error;
 	}
+}
+
+/**
+ * Books several choices in one go. One that is not possible any more is left open, and
+ * does not stop the others.
+ */
+export function decideAll(
+	db: Database.Database,
+	choices: ReadonlyMap<number, Choice>
+): { booked: number; refused: number[] } {
+	return db
+		.transaction(() => {
+			const refused = [...choices]
+				.filter(([lineId, choice]) => !decide(db, lineId, choice).ok)
+				.map(([lineId]) => lineId);
+			return { booked: choices.size - refused.length, refused };
+		})
+		.immediate();
 }
 
 /** Enters a new cost that this movement paid. Its amount is that of the movement. */

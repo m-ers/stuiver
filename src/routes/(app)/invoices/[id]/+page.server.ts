@@ -20,6 +20,7 @@ import {
 	type Invoice
 } from '#lib/invoice.ts';
 import { formatAmountInput, formatMoney, parseMoney } from '#lib/money.ts';
+import { candidates, decide, listBankLines, proposalsFor } from '#lib/server/bank.ts';
 import { getDb } from '#lib/server/db.ts';
 import { invoicePdf } from '#lib/server/invoice-files.ts';
 import { explainBlocker } from '#lib/server/invoice-form.ts';
@@ -52,6 +53,25 @@ import type { Actions, PageServerLoad } from './$types';
 function invoiceFrom(param: string): Invoice {
 	const id = parseId(param);
 	return (id !== null && getInvoice(getDb(), id)) || error(404);
+}
+
+/**
+ * The movements on the bank that are most likely payments of an invoice, or money back to
+ * its client, while nothing was said of them yet.
+ */
+function waitingOnBank(db: ReturnType<typeof getDb>, invoiceId: number) {
+	const open = listBankLines(db).filter((line) => line.kind === null);
+	if (open.length === 0) return [];
+	const proposals = proposalsFor(open, candidates(db));
+	return open.flatMap(({ id, date, name, amount }) => {
+		const proposal = proposals.get(id);
+		const alone = proposal?.kind === 'invoice' && proposal.invoice.invoiceId === invoiceId;
+		const shared =
+			proposal?.kind === 'invoices' && proposal.invoices.some((one) => one.invoiceId === invoiceId);
+		if (!shared && !(alone && proposal.invoice.paymentId === null)) return [];
+		// One that pays more invoices is divided on its own screen.
+		return [{ id, date, name, amount, shared }];
+	});
 }
 
 const DONE = [
@@ -162,6 +182,10 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 		open: openAmount(standing),
 		dueDate: invoice.dueDate,
 		owedBack: owedBack(standing),
+		onBank:
+			invoice.number && !isCreditNote && openAmount(standing) + owedBack(standing) > 0
+				? waitingOnBank(db, invoice.id)
+				: [],
 		payments: invoice.payments,
 		seen: paymentsSeen(invoice.payments),
 		// What the payment form starts with: all that is open, or all that goes back.
@@ -284,6 +308,17 @@ export const actions: Actions = {
 			return fail(400, { ...back, amountError: t.invoices.invalid.refundTooLarge(most) });
 		}
 		redirect(303, `/invoices/${invoice.id}`);
+	},
+
+	/** The same as choosing this invoice on the bank screen, with the same checks. */
+	link: async ({ params, request, locals }) => {
+		const invoice = invoiceFrom(params.id);
+		const line = parseId(String((await request.formData()).get('line') ?? ''));
+		const result = line && decide(getDb(), line, { kind: 'invoice', invoiceId: invoice.id });
+		if (result && result.ok) redirect(303, `/invoices/${invoice.id}`);
+		// More than is open is asked there.
+		if (result && result.reason === 'more-than-open') redirect(303, `/bank/${line}`);
+		return fail(400, { linkError: texts(locals.language).costs.linkFailed });
 	},
 
 	removePayment: async ({ params, request }) => {

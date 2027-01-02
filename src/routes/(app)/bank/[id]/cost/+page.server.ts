@@ -5,6 +5,7 @@ import { todayInTheNetherlands } from '#lib/dates.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { formatAmountInput, formatMoney } from '#lib/money.ts';
 import { nameKey } from '#lib/plain-text.ts';
+import { listAfter } from '#lib/server/bank-form.ts';
 import { decideNewCost, getBankLine, type BankLine } from '#lib/server/bank.ts';
 import { vatSchemeOn, vatSchemes } from '#lib/server/company.ts';
 import { listCosts, listSuppliers, readReceipt } from '#lib/server/costs.ts';
@@ -28,6 +29,9 @@ export const load: PageServerLoad = ({ params, locals }) => {
 	const before = listCosts(db).find((cost) => nameKey(cost.supplier) === nameKey(line.name));
 	const values = {
 		...emptyCostForm(line.date < today ? line.date : today),
+		// There is often no receipt at hand here, and banks and insurers charge no VAT: a rate
+		// that nobody chose would have VAT deducted that was never paid.
+		vat: '',
 		supplier: line.name.slice(0, MAX_TEXT_LENGTH),
 		description: line.description.slice(0, 200),
 		total: formatAmountInput(-line.amount, texts(locals.language).locale),
@@ -66,6 +70,6 @@ export const actions: Actions = {
 			return fail(400, { values, errors });
 		}
 		if (!decideNewCost(db, line.id, cost, receipt).ok) redirect(303, `/bank/${line.id}`);
-		redirect(303, `/bank?done=saved&line=${line.id}`);
+		redirect(303, listAfter(line.id));
 	}
 };

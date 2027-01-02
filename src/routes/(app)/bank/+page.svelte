@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Trash2, Upload } from '@lucide/svelte';
+	import { Check, ChevronDown, Trash2, Upload } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -19,7 +19,8 @@
 	const today = todayInTheNetherlands();
 
 	let busy = $state(false);
-	let chosen = $state(0);
+	let input = $state<HTMLInputElement>();
+	let yes = $state<HTMLButtonElement>();
 	let removing = $state<{ id: number; fileName: string } | null>(null);
 	let unknown = $derived(form?.unknown ?? null);
 	/** Which account a line or file is of only needs saying once there is more than one. */
@@ -29,6 +30,44 @@
 		const account = data.accounts.find((one) => one.iban === iban);
 		return account ? label(account) : iban;
 	};
+
+	/** Whether the bank says another balance than Stuiver, once all lines up to then are done. */
+	const differs = $derived(
+		data.accounts.some(
+			({ statement }) => statement?.stuiver != null && statement.stuiver !== statement.amount
+		)
+	);
+
+	/** Choosing or dropping a file is all it takes. */
+	const send = () => input?.files?.length && input.form!.requestSubmit();
+	/** Without this the same file could not be chosen again. */
+	const forget = () => {
+		if (input) input.value = '';
+	};
+	function refuse() {
+		unknown = null;
+		forget();
+	}
+
+	// A file can be dropped anywhere on the page.
+	let over = $state(false);
+	function dragged(event: DragEvent) {
+		if (!event.dataTransfer?.types.includes('Files')) return;
+		event.preventDefault();
+		over = !busy && !unknown;
+	}
+	function left(event: DragEvent) {
+		if (!event.relatedTarget) over = false;
+	}
+	function dropped(event: DragEvent) {
+		if (!event.dataTransfer?.types.includes('Files')) return;
+		event.preventDefault();
+		if (over && input) {
+			input.files = event.dataTransfer.files;
+			send();
+		}
+		over = false;
+	}
 
 	type Line = (typeof data.lines)[number];
 	function said(line: Line) {
@@ -68,11 +107,53 @@
 	<title>{t.bank.title} – Stuiver</title>
 </svelte:head>
 
-<h1>{t.bank.title}</h1>
+<svelte:window ondragover={dragged} ondragleave={left} ondrop={dropped} />
+
+{#snippet upload()}
+	<form
+		id="upload"
+		class="upload"
+		method="POST"
+		action="?/import"
+		enctype="multipart/form-data"
+		{@attach enhance(() => {
+			busy = true;
+			return async ({ update, result }) => {
+				await update();
+				busy = false;
+				// After a question the files stay chosen, to be sent again with the answer.
+				if (result.type !== 'failure' || !result.data?.unknown) forget();
+			};
+		})}
+	>
+		<label class={data.any ? ['button', { quiet: data.certain > 1 }] : 'place'}>
+			<Upload size={data.any ? 18 : 22} aria-hidden="true" />
+			<span>{busy ? t.bank.reading : t.bank.import}</span>
+			<input
+				bind:this={input}
+				class="sr"
+				type="file"
+				name="file"
+				multiple
+				accept=".xml,.csv,text/xml,application/xml,text/csv"
+				onchange={send}
+			/>
+			{#if !data.any}<span class="muted small">{t.bank.formats}</span>{/if}
+		</label>
+		<noscript><button class="button quiet">{t.bank.read}</button></noscript>
+	</form>
+{/snippet}
+
+{#if over}<p class="drop">{t.bank.drop}</p>{/if}
+
+<div class="page-head">
+	<h1>{t.bank.title}</h1>
+	{#if data.any}{@render upload()}{/if}
+</div>
 
 {#if form?.error}
 	<Notice kind="serious"><p>{form.error}</p></Notice>
-{:else if data.done === 'imported'}
+{:else if data.imported}
 	<Notice kind="good">
 		<p>
 			{t.bank.imported(data.result.added)}
@@ -81,52 +162,42 @@
 			{#if data.result.transfers}{t.bank.transfersFound(data.result.transfers)}{/if}
 		</p>
 	</Notice>
-{:else if data.done === 'saved'}
-	<Notice kind="good">
-		<p>
-			{t.bank.saved}
-			{#if data.line}<a href="/bank/{data.line}">{t.bank.view}</a>{/if}
-		</p>
-	</Notice>
-{:else if data.done === 'undone'}
-	<Notice kind="good"><p>{t.bank.undone}</p></Notice>
+{:else if data.confirmed}
+	{#if data.confirmed.booked > 0}
+		<Notice kind="good"><p>{t.bank.confirmed(data.confirmed.booked)}</p></Notice>
+	{/if}
+	{#if data.confirmed.refused.length > 0}
+		<Notice kind="warn">
+			<p>
+				{t.bank.refused(
+					data.confirmed.refused
+						.map((line) => `${line.name || t.bank.noName} (${day(line.date)})`)
+						.join(', ')
+				)}
+			</p>
+		</Notice>
+	{/if}
 {/if}
 
-<form
-	id="upload"
-	class="card upload"
-	method="POST"
-	action="?/import"
-	enctype="multipart/form-data"
-	{@attach enhance(() => {
-		busy = true;
-		return async ({ update, result }) => {
-			await update();
-			busy = false;
-			// After a question the files stay chosen, to be sent again with the answer.
-			if (result.type !== 'failure') chosen = 0;
-		};
-	})}
->
-	<label for="bank-file">{t.bank.chooseFiles}</label>
-	<input
-		id="bank-file"
-		type="file"
-		name="file"
-		multiple
-		accept=".xml,.csv,text/xml,application/xml,text/csv"
-		aria-describedby="bank-formats"
-		onchange={(event) => (chosen = event.currentTarget.files?.length ?? 0)}
-	/>
-	<button class={['button', { quiet: chosen === 0 }]} disabled={busy}>
-		<Upload size={20} aria-hidden="true" />
-		{t.bank.read}
-	</button>
-	<p class="muted small" id="bank-formats">{t.bank.formats}</p>
-</form>
+{#snippet justDone({ id, undone, undoable, decidedAt }: NonNullable<typeof data.said>)}
+	<div class="said" id="here" role="status">
+		<Check size={18} aria-hidden="true" />
+		<p>
+			{undone ? t.bank.undone : t.bank.saved}
+			{#if data.openCount > 0}{t.bank.leftToDo(data.openCount)}{/if}
+		</p>
+		{#if !undone}<a href="/bank/{id}">{t.bank.view}</a>{/if}
+		{#if undoable}
+			<form method="POST" action="/bank/{id}?/undo">
+				<input type="hidden" name="seen" value={decidedAt} />
+				<button>{t.bank.undo}</button>
+			</form>
+		{/if}
+	</div>
+{/snippet}
 
 {#if unknown}
-	<Question tone="caution" title={t.bank.unknownTitle} onclose={() => (unknown = null)}>
+	<Question tone="caution" title={t.bank.unknownTitle} onclose={refuse}>
 		<p>
 			{unknown.length > 1 ? t.bank.unknownSeveral : t.bank.unknownQuestion(formatIban(unknown[0]!))}
 		</p>
@@ -146,17 +217,30 @@
 				maxlength={MAX_ACCOUNT_NAME}
 				autocomplete="off"
 				form="upload"
+				onkeydown={(event) => {
+					// Who types a name means yes. The browser would press the first button: no.
+					if (event.key !== 'Enter' || !yes) return;
+					event.preventDefault();
+					yes.form!.requestSubmit(yes);
+				}}
 			/>
 		{/each}
 		<div class="answers">
-			<button type="button" class="button quiet instead" onclick={() => (unknown = null)}>
+			<button type="button" class="button quiet instead" onclick={refuse}>
 				{t.cancel}
 			</button>
 			{#if unknown.length > 1}
 				<button class="button" form="upload" disabled={busy}>{t.bank.readChosen}</button>
 			{:else}
 				<button class="button quiet" form="upload" disabled={busy}>{t.bank.noBusiness}</button>
-				<button class="button" form="upload" name="business" value={unknown[0]} disabled={busy}>
+				<button
+					bind:this={yes}
+					class="button"
+					form="upload"
+					name="business"
+					value={unknown[0]}
+					disabled={busy}
+				>
 					{t.bank.yesBusiness}
 				</button>
 			{/if}
@@ -166,15 +250,24 @@
 
 {#if !data.any}
 	<p class="muted">{t.bank.none}</p>
+	{@render upload()}
 {:else}
-	{#if several}
-		<section>
-			<h2>{t.bank.accounts}</h2>
-			<ul class="card accounts">
-				{#each data.accounts as account (account.id)}
-					<li>
-						<a href="/bank/opening?account={account.id}">
-							<span class="account">{label(account)}</span>
+	<!-- On a phone one line with the total, so that what has to be done is in sight. -->
+	<details class="accounts">
+		<summary>
+			<span>
+				{several ? t.bank.accounts : t.bank.balance}
+				{#if differs}<span class="differs small">{t.bank.differs}</span>{/if}
+			</span>
+			<span class="figures big">{money(data.total)}</span>
+			<ChevronDown size={18} aria-hidden="true" />
+		</summary>
+		<div class="inside">
+			{#if several}
+				<ul>
+					{#each data.accounts as account (account.id)}
+						<li>
+							<a href="/bank/opening?account={account.id}">{label(account)}</a>
 							<span class="figures sum">{money(account.balance)}</span>
 							{#if account.statement}
 								<span class="muted small wide">
@@ -186,66 +279,69 @@
 									</span>
 								{/if}
 							{/if}
-						</a>
-					</li>
-				{/each}
-				{#if data.onTheWay !== 0}
-					<li class="row">
-						<span>{t.bank.onTheWay}</span>
-						<span class="figures sum">{money(data.onTheWay)}</span>
-					</li>
-				{/if}
-				<li class="row total">
-					<span>{t.bank.total}</span>
-					<span class="figures big">{money(data.total)}</span>
-				</li>
-			</ul>
-			<p><a href="/bank/accounts/new">{t.bank.addAccount}</a></p>
-		</section>
-	{:else}
-		{#each data.accounts as account (account.id)}
-			<dl class="card balances">
-				<div>
-					<dt>{t.bank.balanceStuiver}</dt>
-					<dd class="figures big">{money(account.balance)}</dd>
-				</div>
-				{#if account.statement}
-					<div>
-						<dt>{t.bank.balanceBank(day(account.statement.date))}</dt>
-						<dd class="figures">{money(account.statement.amount)}</dd>
-					</div>
-					{#if account.statement.stuiver !== null && account.statement.stuiver !== account.statement.amount}
-						<div>
-							<dt>{t.bank.balanceThen}</dt>
-							<dd class="figures differs">{money(account.statement.stuiver)}</dd>
-						</div>
+						</li>
+					{/each}
+					{#if data.onTheWay !== 0}
+						<li>
+							<span class="muted">{t.bank.onTheWay}</span>
+							<span class="figures sum">{money(data.onTheWay)}</span>
+						</li>
 					{/if}
-				{/if}
-				<div>
-					<dt>{t.bank.opening}</dt>
-					<dd>
-						<a href="/bank/opening">
-							{account.opening
-								? `${money(account.opening.amount)} (${day(account.opening.date)})`
-								: t.bank.setOpening}
-						</a>
-					</dd>
-				</div>
-			</dl>
-		{/each}
-		<p class="small"><a href="/bank/accounts/new">{t.bank.addAccount}</a></p>
-	{/if}
+					<li>
+						<span class="muted">{t.bank.total}</span>
+						<span class="figures sum big">{money(data.total)}</span>
+					</li>
+				</ul>
+			{:else}
+				{#each data.accounts as account (account.id)}
+					<ul>
+						<li>
+							<span class="muted">{t.bank.balanceStuiver}</span>
+							<span class="figures sum big">{money(account.balance)}</span>
+						</li>
+						{#if account.statement}
+							<li>
+								<span class="muted">{t.bank.balanceBank(day(account.statement.date))}</span>
+								<span class="figures sum">{money(account.statement.amount)}</span>
+							</li>
+							{#if account.statement.stuiver !== null && account.statement.stuiver !== account.statement.amount}
+								<li>
+									<span class="muted">{t.bank.balanceThen}</span>
+									<span class="figures sum differs">{money(account.statement.stuiver)}</span>
+								</li>
+							{/if}
+						{/if}
+						<li>
+							<span class="muted">{t.bank.opening}</span>
+							<a href="/bank/opening">
+								{account.opening
+									? `${money(account.opening.amount)} (${day(account.opening.date)})`
+									: t.bank.setOpening}
+							</a>
+						</li>
+					</ul>
+				{/each}
+			{/if}
+			<a class="small" href="/bank/accounts/new">{t.bank.addAccount}</a>
+		</div>
+	</details>
 
-	<nav class="tabs" aria-label={t.bank.show}>
-		<a href="/bank" aria-current={data.show === 'open' ? 'page' : undefined}>
-			{t.bank.open(data.openCount)}
-		</a>
-		<a href="/bank?show=done" aria-current={data.show === 'done' ? 'page' : undefined}>
-			{t.bank.done}
-		</a>
-	</nav>
+	<div class="list-bar">
+		<nav class="tabs" aria-label={t.bank.show}>
+			<a href="/bank" aria-current={data.show === 'open' ? 'page' : undefined}>
+				{t.bank.open(data.openCount)}
+			</a>
+			<a href="/bank?show=done" aria-current={data.show === 'done' ? 'page' : undefined}>
+				{t.bank.done}
+			</a>
+		</nav>
+		{#if data.certain > 1}
+			<a class="button check-all" href="/bank/confirm">{t.bank.check(data.certain)}</a>
+		{/if}
+	</div>
 
 	{#if data.lines.length === 0}
+		{#if data.said}{@render justDone(data.said)}{/if}
 		<p class="muted">{data.show === 'open' ? t.bank.nothingOpen : t.bank.nothingDone}</p>
 	{:else}
 		<div class="table">
@@ -256,7 +352,8 @@
 				<span class="right">{t.bank.columns.amount}</span>
 			</div>
 			<ul>
-				{#each data.lines as line (line.id)}
+				{#each data.lines as line, index (line.id)}
+					{#if data.said?.before === index}<li>{@render justDone(data.said)}</li>{/if}
 					<li>
 						<a href="/bank/{line.id}">
 							<span class="date muted">{day(line.date)}</span>
@@ -276,12 +373,14 @@
 						</a>
 					</li>
 				{/each}
+				{#if data.said?.before === -1}<li>{@render justDone(data.said)}</li>{/if}
 			</ul>
 		</div>
 	{/if}
 
 	<section>
 		<h2>{t.bank.files}</h2>
+		<p class="muted small">{t.bank.formats}</p>
 		<ul class="card files">
 			{#each data.imports as file (file.id)}
 				<li>
@@ -326,32 +425,51 @@
 {/if}
 
 <style>
-	.upload {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px 16px;
+	/* Beside the title, also on a phone, where the button of a form is as wide as the page. */
+	.upload .button {
+		width: auto;
+	}
+	.upload :is(.button, .place):focus-within {
+		outline: 2px solid var(--link);
+		outline-offset: 2px;
 	}
 	.upload label {
-		font-weight: 600;
+		position: relative;
 	}
-	.upload input {
-		flex: 1 1 16rem;
-		min-width: 0;
-		font: inherit;
-		color: var(--ink);
-	}
-	.upload input::file-selector-button {
-		min-height: var(--tap);
-		margin-right: 12px;
-		padding: 0 14px;
-		border: 1px solid var(--field-edge);
-		border-radius: var(--radius);
+	.place {
+		display: grid;
+		place-content: center;
+		justify-items: center;
+		gap: 4px;
+		min-height: 12rem;
+		padding: 20px;
+		border: 1px dashed var(--field-edge);
+		border-radius: var(--radius-card);
 		background: var(--surface);
-		color: var(--ink);
-		font: inherit;
 		font-weight: 650;
+		text-align: center;
 		cursor: pointer;
+	}
+	.place .muted {
+		font-weight: 400;
+	}
+	.place:hover {
+		border-color: var(--link);
+		background: var(--good-wash);
+	}
+	.drop {
+		position: fixed;
+		inset: 12px;
+		z-index: 20;
+		display: grid;
+		place-content: center;
+		border: 2px dashed var(--link);
+		border-radius: var(--radius-card);
+		background: color-mix(in srgb, var(--good-wash) 92%, transparent);
+		color: var(--link);
+		font-size: 1.1875rem;
+		font-weight: 650;
+		pointer-events: none;
 	}
 	.check {
 		display: flex;
@@ -361,20 +479,7 @@
 		font-weight: 600;
 		overflow-wrap: anywhere;
 	}
-	.upload p {
-		flex-basis: 100%;
-	}
 	.small {
-		font-size: 0.9375rem;
-	}
-	.balances {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 14px 40px;
-		margin: 0;
-	}
-	.balances dt {
-		color: var(--muted);
 		font-size: 0.9375rem;
 	}
 	.big {
@@ -384,6 +489,140 @@
 	.differs {
 		color: var(--warn);
 		font-weight: 650;
+	}
+	.accounts {
+		border: 1px solid var(--rule);
+		border-radius: var(--radius-card);
+		background: var(--surface);
+	}
+	summary {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: var(--row);
+		padding: 8px 16px;
+		cursor: pointer;
+		list-style: none;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary > :first-child {
+		display: grid;
+		margin-right: auto;
+	}
+	summary :global(svg) {
+		flex: none;
+		color: var(--muted);
+	}
+	.accounts[open] summary :global(svg) {
+		rotate: 180deg;
+	}
+	.inside {
+		display: grid;
+		gap: 12px;
+		padding: 0 16px 14px;
+	}
+	.inside li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: baseline;
+		gap: 2px 12px;
+		padding: 10px 0;
+		border-top: 1px solid var(--rule);
+		overflow-wrap: anywhere;
+	}
+	.sum {
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.sum.big {
+		font-weight: 700;
+	}
+	.wide {
+		grid-column: 1 / -1;
+	}
+	/* With room for it the balances stand beside each other, always open. A browser that
+	   cannot open them from here keeps the line to press. */
+	@container page (min-width: 48rem) {
+		@supports selector(::details-content) {
+			summary {
+				display: none;
+			}
+			.accounts::details-content {
+				content-visibility: visible;
+			}
+			.inside {
+				padding-top: 16px;
+			}
+		}
+		.inside {
+			display: flex;
+			align-items: start;
+			gap: 20px 40px;
+			padding-inline: 20px;
+		}
+		.inside ul {
+			display: flex;
+			flex: 1;
+			flex-wrap: wrap;
+			gap: 14px 40px;
+		}
+		.inside li {
+			grid-template-columns: minmax(0, 1fr);
+			align-content: start;
+			gap: 0;
+			padding: 0;
+			border: 0;
+		}
+		.inside .big {
+			line-height: 1.2;
+		}
+	}
+	@media (max-width: 599px) {
+		.check-all {
+			width: 100%;
+		}
+	}
+	/* Stands where the line stood that was just done, above the next one. */
+	.said {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 16px;
+		min-height: var(--row);
+		padding: 2px 16px;
+		background: var(--good-wash);
+		color: var(--good);
+		scroll-margin-top: 35vh;
+	}
+	.said > :global(svg) {
+		flex: none;
+		margin-right: -8px;
+	}
+	/* On a phone the text has a line of its own, with both links under it. */
+	.said p {
+		flex: 1 1 16rem;
+	}
+	@media (max-width: 599px) {
+		.said {
+			padding-block: 8px 2px;
+			font-size: 0.9375rem;
+		}
+	}
+	.said :is(a, button) {
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--tap);
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		font-weight: 600;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		cursor: pointer;
 	}
 	.table {
 		background: var(--surface);
@@ -401,7 +640,7 @@
 	.head {
 		display: none;
 	}
-	.table li a {
+	.table li > a {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		grid-template-areas: 'who amount' 'date amount' 'state state';
@@ -410,7 +649,7 @@
 		color: var(--ink);
 		text-decoration: none;
 	}
-	.table li a:hover {
+	.table li > a:hover {
 		background: var(--paper);
 	}
 	.date {
@@ -454,7 +693,7 @@
 	}
 	@container page (min-width: 48rem) {
 		.head,
-		.table li a {
+		.table li > a {
 			display: grid;
 			grid-template-columns: 7.5rem minmax(0, 1.4fr) minmax(0, 1fr) 8rem;
 			grid-template-areas: 'date who state amount';
@@ -484,40 +723,6 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: 10px;
-	}
-	.accounts {
-		padding: 0 20px;
-	}
-	.accounts a,
-	.accounts .row {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas: none;
-		align-items: baseline;
-		gap: 2px 12px;
-		padding: 12px 0;
-		color: var(--ink);
-		text-decoration: none;
-	}
-	.accounts a:hover {
-		background: none;
-	}
-	.accounts a:hover .account {
-		text-decoration: underline;
-	}
-	.account {
-		font-weight: 600;
-		overflow-wrap: anywhere;
-	}
-	.sum {
-		font-weight: 600;
-		white-space: nowrap;
-	}
-	.wide {
-		grid-column: 1 / -1;
-	}
-	.total {
-		font-weight: 650;
 	}
 	.files {
 		padding: 0 20px;

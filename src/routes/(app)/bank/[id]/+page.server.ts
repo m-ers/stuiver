@@ -1,15 +1,14 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { texts } from '#lib/i18n/index.ts';
 import {
-	candidates,
 	decide,
 	getBankLine,
-	suggest,
+	suggestionsFor,
 	undo,
 	type BankLine,
 	type Choice
 } from '#lib/server/bank.ts';
-import { partsFrom, partsValue } from '#lib/server/bank-form.ts';
+import { choiceValue, listAfter, partsFrom, partsValue } from '#lib/server/bank-form.ts';
 import { listAccounts } from '#lib/server/bank-accounts.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
@@ -21,14 +20,17 @@ function lineFrom(param: string): BankLine {
 }
 
 export const load: PageServerLoad = ({ params }) => {
+	const db = getDb();
 	const line = lineFrom(params.id);
-	const suggestions = line.kind === null ? suggest(line, candidates(getDb())) : null;
-	const combination = suggestions?.combination;
+	const { found, proposal } = line.kind === null ? suggestionsFor(db, line) : {};
+	const combination = found?.combination;
 	return {
 		line,
-		suggestions,
+		suggestions: found ?? null,
+		/** The choice that is proposed: its button is the main one. */
+		proposed: choiceValue(proposal),
 		combinationValue: combination ? `split:${partsValue(combination)}` : null,
-		accounts: listAccounts(getDb())
+		accounts: listAccounts(db)
 	};
 };
 
@@ -74,7 +76,7 @@ export const actions: Actions = {
 				error: result.reason === 'changed-meanwhile' ? t.bank.changedMeanwhile : t.bank.notPossible
 			});
 		}
-		redirect(303, `/bank?done=saved&line=${line.id}`);
+		redirect(303, listAfter(line.id));
 	},
 
 	undo: async ({ params, request, locals }) => {
@@ -83,6 +85,6 @@ export const actions: Actions = {
 		if (!undo(getDb(), line.id, seen)) {
 			return fail(400, { error: texts(locals.language).bank.changedMeanwhile });
 		}
-		redirect(303, '/bank?done=undone');
+		redirect(303, listAfter(line.id, 'undone'));
 	}
 };
