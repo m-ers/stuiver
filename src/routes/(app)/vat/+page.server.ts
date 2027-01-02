@@ -20,6 +20,7 @@ export const load: PageServerLoad = () => {
 	const year = yearOf(today);
 	const kor = vatSchemeOn(db, today) === 'kor' && hasRules(year);
 	return {
+		today,
 		periods: listReturns(db, today).map((period) => ({
 			key: periodKey(period),
 			year: period.year,
@@ -27,6 +28,8 @@ export const load: PageServerLoad = () => {
 			n: period.n,
 			state: period.state,
 			total: period.figures.total,
+			filed: period.filed !== null,
+			payment: period.filed?.payment ?? null,
 			due: periodDueDate(period)
 		})),
 		kor: kor ? { year, ...meter(db, year) } : null

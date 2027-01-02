@@ -86,9 +86,9 @@
 {/each}
 
 <!-- What has to be done stands first; how it is going comes after that. -->
-<div class={{ first: true, both: data.vat && !data.empty }}>
-	{#if data.vat}
-		<NextReturn vat={data.vat} />
+<div class={{ first: true, both: data.vat.length > 0 && !data.empty }}>
+	{#if data.vat.length > 0}
+		<NextReturn returns={data.vat} />
 	{/if}
 	{#if !data.empty}
 		<section class="card todo">

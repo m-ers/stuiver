@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { VatPeriod } from '../company.ts';
-import type { IsoDate } from '../dates.ts';
+import { isIsoDate, type IsoDate } from '../dates.ts';
 import { toPurchase } from '../cost.ts';
 import { supplyDates } from '../invoice.ts';
 import { vatParts } from '../ledger/turnover.ts';
@@ -19,11 +19,13 @@ import {
 	periodsBetween,
 	periodState,
 	sameFigures,
+	unitIn,
 	type Period,
 	type PeriodState
 } from '../vat-period.ts';
 import { standardWithin, type SchemeChange } from '../vat-scheme.ts';
-import { getCompany, vatSchemes } from './company.ts';
+import { vatPeriods, vatSchemes } from './company.ts';
+import { listDrafts } from './cost-drafts.ts';
 import { listCosts } from './costs.ts';
 import { getInvoice } from './invoices.ts';
 import { ledgerInvoices } from './ledger.ts';
@@ -60,6 +62,19 @@ export type PurchaseDocument = {
 	vat: Cents;
 };
 
+/**
+ * What a filed return came to, in whole euros: to be paid, or below zero to come back. A
+ * separate correction is no part of it: the Belastingdienst sends an assessment for that.
+ */
+export type ReturnPayment = {
+	amount: number;
+	/** 'unknown' for a return from before this was kept. Nothing is asked for it. */
+	state: 'open' | 'paid' | 'unknown';
+	on: IsoDate | null;
+	/** The movement on the bank that says so. */
+	bankLineId: number | null;
+};
+
 /** A difference in an earlier, filed period that goes into another return. */
 export type Correction = { period: Period; total: number };
 
@@ -76,6 +91,8 @@ export type PeriodReturn = Period & {
 		separate: number;
 		/** A later return put something of this period right, so it stays filed. */
 		locked: boolean;
+		/** Null when the return came to nothing and nothing was recorded for it. */
+		payment: ReturnPayment | null;
 	} | null;
 	/** The corrections of earlier periods that are part of `figures`. */
 	corrections: Correction[];
@@ -95,12 +112,20 @@ export type PeriodReturn = Period & {
 	purchases: PurchaseDocument[];
 	/** Invoices dated in the period that were not issued yet, so are not counted. */
 	drafts: number;
+	/** Costs dated in the period that were not finished, so are not counted either. */
+	costDrafts: number;
+	/** Movements on the bank in the period that nothing was said about yet. */
+	bankLines: number;
 };
 
 type Supplement = { on: IsoDate; difference: VatReturn };
 
 const total = (figures: VatReturn, parts: VatReturn[]) =>
 	parts.reduce((sum, part) => combine(sum, part), figures);
+
+/** What had to be paid with a return: its own figures, and the corrections that went along. */
+const cameTo = (figures: VatReturn, included: Record<string, VatReturn>) =>
+	total(figures, Object.values(included)).total;
 
 /** Everything the returns are worked out from, read once. */
 function read(db: Database.Database) {
@@ -140,21 +165,34 @@ function read(db: Database.Database) {
 			invoiceVatDate({ invoiceDate, deliveryDate: supplied, isCreditNote })
 		);
 	});
+	const costDrafts = listDrafts(db)
+		.map((draft) => draft.values.date)
+		.filter(isIsoDate);
+	const bankLines = db
+		.prepare('SELECT booked_on FROM bank_line WHERE kind IS NULL')
+		.pluck()
+		.all() as IsoDate[];
 	const returns = db
-		.prepare('SELECT period, filed_on, figures, included, supplements FROM vat_return')
+		.prepare(
+			`SELECT r.period, r.filed_on, r.figures, r.included, r.supplements,
+				COALESCE(l.booked_on, r.paid_on) AS paid_on, l.id AS line_id
+			 FROM vat_return r LEFT JOIN bank_line l ON l.vat_period = r.period`
+		)
 		.all() as {
 		period: string;
 		filed_on: IsoDate;
 		figures: string;
 		included: string;
 		supplements: string;
+		paid_on: IsoDate | '' | null;
+		line_id: number | null;
 	}[];
-	const company = getCompany(db);
+	const choices = vatPeriods(db);
 	const schemes = vatSchemes(db);
 	// The choice of period is for whoever files periodically in that year. Otherwise
 	// quarters are used.
 	const chosen = (year: number) =>
-		standardWithin(schemes, `${year}-01-01`, `${year}-12-31`) ? company.vatPeriod : 'quarter';
+		standardWithin(schemes, `${year}-01-01`, `${year}-12-31`) ? unitIn(choices, year) : 'quarter';
 	const units = new Map(
 		returns.map(({ period }) => {
 			const { year, unit } = parsePeriod(period)!;
@@ -168,16 +206,30 @@ function read(db: Database.Database) {
 		invoices,
 		costs: listCosts(db).reverse(),
 		drafts,
+		costDrafts,
+		bankLines,
 		records: new Map(
-			returns.map((row) => [
-				row.period,
-				{
-					on: row.filed_on,
-					figures: JSON.parse(row.figures) as VatReturn,
-					included: JSON.parse(row.included) as Record<string, VatReturn>,
-					supplements: JSON.parse(row.supplements) as Supplement[]
-				}
-			])
+			returns.map((row) => {
+				const figures = JSON.parse(row.figures) as VatReturn;
+				const included = JSON.parse(row.included) as Record<string, VatReturn>;
+				const amount = cameTo(figures, included);
+				const payment: ReturnPayment = {
+					amount,
+					state: row.paid_on === null ? 'open' : row.paid_on === '' ? 'unknown' : 'paid',
+					on: row.paid_on || null,
+					bankLineId: row.line_id
+				};
+				return [
+					row.period,
+					{
+						on: row.filed_on,
+						figures,
+						included,
+						supplements: JSON.parse(row.supplements) as Supplement[],
+						payment: amount === 0 && !row.paid_on ? null : payment
+					}
+				];
+			})
 		)
 	};
 }
@@ -216,6 +268,8 @@ function own(data: ReturnType<typeof read>, period: Period) {
 		invoices,
 		costs,
 		drafts: data.drafts.filter((dates) => dates.some(within)).length,
+		costDrafts: data.costDrafts.filter(within).length,
+		bankLines: data.bankLines.filter(within).length,
 		figures: vatReturn(
 			invoices.flatMap((invoice) => invoice.sales),
 			costs.map(toPurchase)
@@ -293,7 +347,7 @@ function build(data: ReturnType<typeof read>, today: IsoDate, also?: Period): Pe
 		});
 	}
 
-	return all.reverse().map(({ period, invoices, costs, drafts, figures }) => {
+	return all.reverse().map(({ period, invoices, costs, figures, ...waiting }) => {
 		const key = periodKey(period);
 		const record = data.records.get(key) ?? null;
 		const parts = record ? record.included : (carried.get(key) ?? {});
@@ -318,7 +372,8 @@ function build(data: ReturnType<typeof read>, today: IsoDate, also?: Period): Pe
 				figures: onReturn,
 				correctedOn: record.supplements.at(-1)?.on ?? null,
 				separate: record.supplements.length,
-				locked: locked.has(key)
+				locked: locked.has(key),
+				payment: record.payment
 			},
 			state: record
 				? open
@@ -346,7 +401,7 @@ function build(data: ReturnType<typeof read>, today: IsoDate, also?: Period): Pe
 					total: cost.total,
 					vat: cost.deductibleVat
 				})),
-			drafts
+			...waiting
 		};
 	});
 }
@@ -401,6 +456,67 @@ export function markFiled(
 }
 
 /**
+ * Records that what changed in a filed period was on the return already, as with documents
+ * entered after a return that was made elsewhere. The figures of the return become those of
+ * now, and nothing is left to correct. `seen` is the difference the screen showed.
+ */
+export function markDeclared(
+	db: Database.Database,
+	period: Period,
+	today: IsoDate,
+	seen?: VatReturn
+): FileResult {
+	return db
+		.transaction((): FileResult => {
+			const difference = getReturn(db, period, today)?.outstanding?.difference;
+			if (!difference) return 'no';
+			if (seen && !sameFigures(seen, difference)) return 'stale';
+			const { figures } = read(db).records.get(periodKey(period))!;
+			db.prepare('UPDATE vat_return SET figures = ? WHERE period = ?').run(
+				JSON.stringify(combine(figures, difference)),
+				periodKey(period)
+			);
+			return 'ok';
+		})
+		.immediate();
+}
+
+/**
+ * Says on which day a filed return was paid, or came back, and with null that it still has
+ * to be. Gives false when it was not filed, or when the bank says it.
+ */
+export function setReturnPaid(
+	db: Database.Database,
+	period: Period,
+	date: IsoDate | null
+): boolean {
+	return (
+		db
+			.prepare(
+				`UPDATE vat_return SET paid_on = @date WHERE period = @key
+					AND NOT EXISTS (SELECT 1 FROM bank_line WHERE vat_period = @key)`
+			)
+			.run({ key: periodKey(period), date }).changes === 1
+	);
+}
+
+/** The filed returns no movement on the bank is tied to, with what they came to. */
+export function returnsWithoutBank(
+	db: Database.Database
+): (Period & Pick<ReturnPayment, 'amount'>)[] {
+	const rows = db
+		.prepare(
+			`SELECT period, figures, included FROM vat_return
+			 WHERE period NOT IN (SELECT vat_period FROM bank_line WHERE vat_period IS NOT NULL)`
+		)
+		.all() as { period: string; figures: string; included: string }[];
+	return rows.map(({ period, figures, included }) => ({
+		...parsePeriod(period)!,
+		amount: cameTo(JSON.parse(figures), JSON.parse(included))
+	}));
+}
+
+/**
  * Records that the difference of a filed period was corrected separately with the
  * Belastingdienst. `seen` is the corrected return the screen showed.
  */
@@ -440,16 +556,18 @@ export function unmarkCorrected(db: Database.Database, period: Period, seen?: nu
 
 /**
  * Takes back the record of filing. Not when a later return corrected this period, and not
- * while a separate correction is recorded, which would be lost with it.
+ * while a separate correction or a payment is recorded, which would be lost with it.
  */
 export function unmarkFiled(db: Database.Database, period: Period): void {
 	const used = db
 		.prepare('SELECT 1 FROM vat_return, json_each(vat_return.included) WHERE json_each.key = ?')
 		.get(periodKey(period));
 	if (!used)
-		db.prepare("DELETE FROM vat_return WHERE period = ? AND supplements = '[]'").run(
-			periodKey(period)
-		);
+		db.prepare(
+			`DELETE FROM vat_return WHERE period = @key AND supplements = '[]'
+				AND COALESCE(paid_on, '') = ''
+				AND NOT EXISTS (SELECT 1 FROM bank_line WHERE vat_period = @key)`
+		).run({ key: periodKey(period) });
 }
 
 /** Whether the return of the period a date falls in was filed. */

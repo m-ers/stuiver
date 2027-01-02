@@ -13,12 +13,39 @@ import { getDb, snapshotState } from '#lib/server/db.ts';
 import { listInvoices } from '#lib/server/invoices.ts';
 import { readBookings } from '#lib/server/ledger.ts';
 import { getName } from '#lib/server/profile.ts';
-import { listReturns } from '#lib/server/vat-returns.ts';
+import { listReturns, type PeriodReturn } from '#lib/server/vat-returns.ts';
 import { nextToFile, periodDates, periodDueDate, periodKey, type Period } from '#lib/vat-period.ts';
 import { standardWithin } from '#lib/vat-scheme.ts';
 import type { PageServerLoad } from './$types';
 
 const UNITS = ['year', 'quarter', 'month'] as const;
+
+/**
+ * The return to think of now, and the filed ones that are not paid yet: what is due first
+ * comes first. Money that comes back asks for nothing, so it comes last.
+ */
+function vatToDo(returns: PeriodReturn[], next: PeriodReturn | null, today: string) {
+	const unpaid = returns.filter((one) => one.filed?.payment?.state === 'open');
+	return [...(next ? [next] : []), ...unpaid]
+		.map((one) => {
+			const due = periodDueDate(one);
+			return {
+				key: periodKey(one),
+				year: one.year,
+				unit: one.unit,
+				n: one.n,
+				state: one.state,
+				filedOn: one.filed?.on ?? null,
+				total: one.filed?.payment?.amount ?? one.figures.total,
+				due,
+				daysLeft: daysBetween(today, due)
+			};
+		})
+		.sort((a, b) => {
+			const comesBack = (one: typeof a) => Number(one.filedOn !== null && one.total < 0);
+			return comesBack(a) - comesBack(b) || a.due.localeCompare(b.due);
+		});
+}
 
 export const load: PageServerLoad = ({ url }) => {
 	const db = getDb();
@@ -75,15 +102,6 @@ export const load: PageServerLoad = ({ url }) => {
 		toCorrect: returns
 			.filter((one) => one.outstanding && !one.outstanding.carriedTo)
 			.map((one) => ({ key: periodKey(one), year: one.year, unit: one.unit, n: one.n })),
-		vat: next && {
-			key: periodKey(next),
-			year: next.year,
-			unit: next.unit,
-			n: next.n,
-			state: next.state,
-			total: next.figures.total,
-			due: periodDueDate(next),
-			daysLeft: daysBetween(today, periodDueDate(next))
-		}
+		vat: vatToDo(returns, next, today)
 	};
 };

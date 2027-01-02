@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { IsoDate } from '../dates.ts';
+import type { PeriodChoice } from '../vat-period.ts';
 import { ALWAYS, schemeOn, type SchemeChange } from '../vat-scheme.ts';
 import { emptyCompany, type Company, type VatPeriod, type VatScheme } from '../company.ts';
 
@@ -63,13 +64,42 @@ function recordScheme(db: Database.Database, scheme: VatScheme, since: IsoDate):
 	);
 }
 
+/** From which year on the return is filed per month, quarter or year, the oldest first. */
+export function vatPeriods(db: Database.Database): PeriodChoice[] {
+	const saved = db
+		.prepare('SELECT since, period FROM vat_period ORDER BY since')
+		.all() as PeriodChoice[];
+	return saved.length > 0 ? saved : [{ since: 0, period: getCompany(db).vatPeriod }];
+}
+
+/**
+ * Records how the return is filed from the year `since` on. What was recorded from that year
+ * on gives way; the years before it stay as they were.
+ */
+function recordPeriod(db: Database.Database, period: VatPeriod, since: number): void {
+	const history = vatPeriods(db);
+	if (history.at(-1)!.period === period) return;
+	const kept = history.filter((choice) => choice.since < since);
+	if (kept.at(-1)?.period !== period) kept.push({ since: kept.length > 0 ? since : 0, period });
+	db.prepare('DELETE FROM vat_period').run();
+	const add = db.prepare('INSERT INTO vat_period (since, period) VALUES (@since, @period)');
+	for (const choice of kept) add.run(choice);
+}
+
 /**
  * Saves the business details. `company.vatScheme` is the scheme chosen last; `since` says
- * from which day a changed one applies, and without it the change counts for every date.
+ * from which day a changed one applies, and without it the change counts for every date. In
+ * the same way `periodSince` is the first year of a changed `company.vatPeriod`.
  */
-export function saveCompany(db: Database.Database, company: Company, since = ALWAYS): void {
+export function saveCompany(
+	db: Database.Database,
+	company: Company,
+	since = ALWAYS,
+	periodSince = 0
+): void {
 	db.transaction(() => {
 		recordScheme(db, company.vatScheme, since);
+		recordPeriod(db, company.vatPeriod, periodSince);
 		writeCompany(db, company);
 	})();
 }

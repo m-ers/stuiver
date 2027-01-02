@@ -66,6 +66,7 @@ describe('migrations', () => {
 			'session',
 			// SQLite keeps the last id of the payments here.
 			'sqlite_sequence',
+			'vat_period',
 			'vat_return',
 			'vat_scheme'
 		]);

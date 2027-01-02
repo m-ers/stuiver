@@ -5,6 +5,7 @@
 	import { VAT_PERIODS, VAT_SCHEMES } from '#lib/company.ts';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { showOutcome } from '#lib/show-outcome.ts';
 	import type { PageProps } from './$types';
@@ -22,6 +23,15 @@
 	// Asked only for another scheme than the one that was saved.
 	const changed = $derived(data.savedScheme !== null && vatScheme !== data.savedScheme);
 
+	let vatPeriod = $derived(values.vatPeriod);
+	const periodChanged = $derived(vatPeriod !== data.values.vatPeriod);
+
+	// Right after a change all of it is said. Later only the costs still wait.
+	const left = $derived(
+		form?.left ?? (data.left && data.left.costs > 0 ? { ...data.left, withoutVat: 0 } : null)
+	);
+	const back = $derived(data.back ? `&back=${encodeURIComponent(data.back)}` : '');
+
 	const vatSchemes = $derived(
 		VAT_SCHEMES.map((scheme) => ({ value: scheme, ...t.vatSchemes[scheme] }))
 	);
@@ -35,14 +45,43 @@
 <h1>{t.company.vat}</h1>
 
 {#if form?.saved}
-	<Notice kind="good"><p>{t.company.saved}</p></Notice>
+	<Notice kind="good">
+		<p>
+			{t.company.saved}
+			{#if data.back}<a href={data.back}>{t.company.backToInvoice}</a>{/if}
+		</p>
+	</Notice>
 {:else if hasErrors}
 	<Notice kind="serious"><p>{t.company.checkFields}</p></Notice>
+{:else if data.broughtAlong}
+	<Notice kind="good"><p>{t.company.costsBroughtAlong}</p></Notice>
+{/if}
+{#if left}
+	<Notice kind="warn">
+		<form class="left" method="POST" action="?/costs{back}">
+			{#if left.costs > 0}
+				<p>{t.company.costsLeftBehind(left.costs, formatDate(left.since, t.locale))}</p>
+			{/if}
+			{#if left.invoices.length > 0}
+				<p>
+					{t.company.invoicesLeftBehind(new Intl.ListFormat(t.locale).format(left.invoices))}
+				</p>
+			{/if}
+			{#if left.withoutVat > 0}
+				<p>{t.company.costsWithoutVat(left.withoutVat, formatDate(left.since, t.locale))}</p>
+			{/if}
+			{#if left.costs > 0}
+				<input type="hidden" name="since" value={left.since} />
+				<button class="button quiet">{t.company.bringCostsAlong}</button>
+			{/if}
+		</form>
+	</Notice>
 {/if}
 
 <form
 	class="form"
 	method="POST"
+	action="?/save{back}"
 	novalidate
 	{@attach enhance(() => {
 		busy = true;
@@ -77,12 +116,20 @@
 		<!-- Hidden and not left out: the choice is kept for when VAT is charged again. -->
 		<div class={['period', { off: vatScheme !== 'standard' }]}>
 			<label for="vat-period">{t.company.vatPeriod}</label>
-			<select id="vat-period" name="vatPeriod" value={values.vatPeriod}>
+			<select id="vat-period" name="vatPeriod" bind:value={vatPeriod}>
 				{#each VAT_PERIODS as period (period)}
 					<option value={period}>{t.company.vatPeriods[period]}</option>
 				{/each}
 			</select>
-			<p class="muted">{t.company.vatPeriodHint}</p>
+			{#if periodChanged}
+				<label for="vat-period-since">{t.company.vatPeriodSince}</label>
+				<select id="vat-period-since" name="vatPeriodSince" value={values.vatPeriodSince}>
+					{#each data.years as year (year)}
+						<option value={String(year)}>{year}</option>
+					{/each}
+				</select>
+				<p class="muted">{t.company.vatPeriodSinceHint}</p>
+			{/if}
 		</div>
 		<Field
 			label={t.company.vatId}
@@ -99,6 +146,11 @@
 </form>
 
 <style>
+	.left {
+		display: grid;
+		gap: 10px;
+		justify-items: start;
+	}
 	.since {
 		display: grid;
 		gap: 6px;
@@ -113,6 +165,9 @@
 	}
 	label {
 		font-weight: 600;
+	}
+	select + label {
+		margin-top: 10px;
 	}
 	select {
 		min-height: var(--tap);

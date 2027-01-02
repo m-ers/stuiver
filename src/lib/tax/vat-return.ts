@@ -12,7 +12,9 @@ import { isReversed, type SaleVat } from './vat.ts';
  *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/uiterste-aangifte-en-betaaldatums
  *
  * Left out, because Stuiver does not record them: box 1c (other rates), 1d (private
- * use), 3a, 3b and 3c (supplies to other countries).
+ * use), 3a, 3b and 3c (supplies to other countries). The README says so. Of these only 1d
+ * concerns nearly everyone, so the screen names it with the last return of the year: "Vul
+ * deze vraag alleen in de laatste aangifte van het jaar in."
  *
  * Stuiver follows the invoice method (factuurstelsel) for sales to businesses:
  * - Sales: "De datum van de factuur bepaalt in welk tijdvak u de btw moet aangeven." An
@@ -37,6 +39,14 @@ import { isReversed, type SaleVat } from './vat.ts';
  * https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/btw_aangifte_doen_en_betalen/bereken_het_bedrag/hoe_berekent_u_het_btw_bedrag/factuurstelsel
  * and, for the services from another EU country, box 4b in the first source.
  */
+
+/**
+ * Where the Belastingdienst explains how a filed return is corrected: with the form
+ * "Suppletie btw" above € 1.000, "binnen 8 weken nadat u de fout ontdekte". What is still
+ * owed then is paid on an assessment (naheffingsaanslag), not before. Read 2 January 2027.
+ */
+export const CORRECTION_PAGE =
+	'https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/btw_aangifte_doen_en_betalen/aangifte_corrigeren/aangifte_corrigeren';
 
 /** A sale in the period: the amount without VAT and the VAT that was charged. */
 export type Sale = { vat: SaleVat; base: Cents; vatAmount: Cents };

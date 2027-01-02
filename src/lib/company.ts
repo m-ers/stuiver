@@ -4,8 +4,10 @@ import {
 	isIsoDate,
 	parseDateInput,
 	todayInTheNetherlands,
+	yearOf,
 	type IsoDate
 } from './dates.ts';
+import { RULE_YEARS } from './tax/rules/index.ts';
 import {
 	checkDays,
 	checkEmail,
@@ -32,12 +34,20 @@ export type VatScheme = (typeof VAT_SCHEMES)[number];
 
 /**
  * How often the VAT return is filed. A quarter is the usual period; a month or a year is
- * on request, and a year only for small amounts.
+ * on request, and a year only for small amounts. "De wijziging gaat in bij de start van het
+ * nieuwe aangiftetijdvak": what was before it is still filed the old way.
  * Source: Belastingdienst, "Aangiftetijdvak voor de btw: per kwartaal, per maand of per
- * jaar?" (read 23 December 2026, as summarised by a search engine).
+ * jaar?" (read 2 January 2027),
+ * https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/wijziging-aangiftetijdvak-btw
  */
 export const VAT_PERIODS = ['month', 'quarter', 'year'] as const;
 export type VatPeriod = (typeof VAT_PERIODS)[number];
+
+/** The years another period can start in: next year, or back to the first one Stuiver knows. */
+export function vatPeriodYears(today: IsoDate): number[] {
+	const last = yearOf(today) + 1;
+	return Array.from({ length: last - RULE_YEARS[0]! + 1 }, (_, back) => last - back);
+}
 
 /** The details of your own business, as they will appear on invoices. */
 export type Company = {
@@ -77,7 +87,7 @@ export const emptyCompany: Company = {
 const MAX_TEXT_LENGTH = 200;
 
 /** What the form holds while it is being edited: everything is still text. */
-export type CompanyFormValues = Record<CompanyField | 'vatSchemeSince', string>;
+export type CompanyFormValues = Record<CompanyField | 'vatSchemeSince' | 'vatPeriodSince', string>;
 export type CompanyFormErrors = Partial<CompanyFormValues>;
 
 export function toFormValues(
@@ -87,7 +97,8 @@ export function toFormValues(
 	return {
 		...company,
 		paymentTermDays: String(company.paymentTermDays),
-		vatSchemeSince: nearestQuarterStart(today)
+		vatSchemeSince: nearestQuarterStart(today),
+		vatPeriodSince: String(yearOf(today))
 	};
 }
 
@@ -98,7 +109,7 @@ const isVatScheme = (value: string): value is VatScheme =>
  * Reads the business details form. Only the business name is required to save:
  * the rest may follow later, but whatever is filled in has to be valid. `savedScheme` is the
  * scheme chosen before, when there is one: with another one comes the day it applies from,
- * given as `since`.
+ * given as `since`. `periodSince` is the year from which the filing period counts.
  */
 export function readCompanyForm(
 	form: FormData,
@@ -110,11 +121,13 @@ export function readCompanyForm(
 	errors: CompanyFormErrors;
 	company?: Company;
 	since?: IsoDate;
+	periodSince?: number;
 } {
 	const text = (field: keyof CompanyFormValues) => {
 		const raw = form.get(field);
 		return typeof raw === 'string' ? raw.trim() : '';
 	};
+	const years = vatPeriodYears(today).map(String);
 	const values: CompanyFormValues = {
 		name: text('name'),
 		address: text('address'),
@@ -126,6 +139,7 @@ export function readCompanyForm(
 			parseDateInput(text('vatSchemeSince'), today) ??
 			(text('vatSchemeSince') || nearestQuarterStart(today)),
 		vatPeriod: text('vatPeriod') || 'quarter',
+		vatPeriodSince: years.find((year) => year === text('vatPeriodSince')) ?? String(yearOf(today)),
 		vatId: text('vatId'),
 		iban: text('iban'),
 		accountHolder: text('accountHolder'),
@@ -171,19 +185,20 @@ export function readCompanyForm(
 	if (Object.keys(errors).length > 0 || !isVatScheme(vatScheme) || !vatPeriod) {
 		return { values, errors, since };
 	}
-	const { vatSchemeSince: _since, ...details } = values;
+	const { vatSchemeSince: _since, vatPeriodSince, ...details } = values;
 	return {
 		values,
 		errors,
 		company: { ...details, vatScheme, vatPeriod, paymentTermDays: Number(values.paymentTermDays) },
-		since
+		since,
+		periodSince: Number(vatPeriodSince)
 	};
 }
 
 /** The settings are filled in a form per subject; these are their fields. */
 export const COMPANY_SECTIONS = {
 	business: ['name', 'address', 'postcode', 'city', 'kvk', 'email', 'phone'],
-	vat: ['vatScheme', 'vatSchemeSince', 'vatPeriod', 'vatId'],
+	vat: ['vatScheme', 'vatSchemeSince', 'vatPeriod', 'vatPeriodSince', 'vatId'],
 	payment: ['iban', 'accountHolder', 'paymentTermDays']
 } as const satisfies Record<string, readonly (keyof CompanyFormValues)[]>;
 export type CompanySection = keyof typeof COMPANY_SECTIONS;
@@ -199,11 +214,11 @@ export function readCompanySection(
 	t: Texts,
 	savedScheme?: VatScheme,
 	today: IsoDate = todayInTheNetherlands()
-): { values: CompanyFormValues; errors: CompanyFormErrors; company?: Company; since?: IsoDate } {
+): ReturnType<typeof readCompanyForm> {
 	const fields: readonly (keyof CompanyFormValues)[] = COMPANY_SECTIONS[section];
 	const whole = new FormData();
 	for (const [name, value] of Object.entries(toFormValues(current, today))) {
-		if (name !== 'vatSchemeSince') whole.set(name, value);
+		if (name !== 'vatSchemeSince' && name !== 'vatPeriodSince') whole.set(name, value);
 	}
 	for (const field of fields) whole.set(field, form.get(field) ?? '');
 	const read = readCompanyForm(whole, t, savedScheme, today);
@@ -213,12 +228,18 @@ export function readCompanySection(
 	if (Object.keys(errors).length > 0) return { values: read.values, errors };
 	const company: Company = { ...current };
 	for (const field of fields) {
-		if (field === 'vatSchemeSince') continue;
+		if (field === 'vatSchemeSince' || field === 'vatPeriodSince') continue;
 		Object.assign(company, {
 			[field]: field === 'paymentTermDays' ? Number(read.values[field]) : read.values[field]
 		});
 	}
-	return { values: read.values, errors, company, since: read.since };
+	return {
+		values: read.values,
+		errors,
+		company,
+		since: read.since,
+		periodSince: Number(read.values.vatPeriodSince)
+	};
 }
 
 /** The form where the first of the missing details is filled in. */

@@ -1,17 +1,27 @@
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
+import { bytes, camt, OWN } from '../bank/samples.ts';
+import { readStatement } from '../bank/read.ts';
 import { emptyCompany, type VatPeriod } from '../company.ts';
-import { parsePeriod, periodDueDate, periodsBetween } from '../vat-period.ts';
+import { emptyCostForm } from '../cost.ts';
+import { parsePeriod, periodDueDate, periodKey, periodsBetween } from '../vat-period.ts';
+import { importStatements } from './bank.ts';
 import { createClient } from './clients.ts';
-import { getCompany, saveCompany } from './company.ts';
+import { getCompany, saveCompany, vatPeriods } from './company.ts';
+import { saveDraft } from './cost-drafts.ts';
 import { createCost, deleteCost } from './costs.ts';
 import { openDatabase } from './db.ts';
+import { migrate } from './migrate.ts';
+import { migrations } from './migrations/index.ts';
 import { createCreditDraft, createDraft, issueInvoice } from './invoices.ts';
 import {
 	getReturn,
 	isFiled,
 	listReturns,
 	markCorrected,
+	markDeclared,
 	markFiled,
+	setReturnPaid,
 	unmarkCorrected,
 	unmarkFiled
 } from './vat-returns.ts';
@@ -280,9 +290,193 @@ describe('corrections', () => {
 	});
 });
 
+describe('what was on the return already', () => {
+	const q1 = { year: 2027, unit: 'quarter', n: 1 } as const;
+	const today = '2027-01-10';
+
+	it('is not declared a second time', () => {
+		const { db, invoice, cost } = setup();
+		cost('2026-10-05');
+		markFiled(db, q4, today);
+		// The return was made elsewhere, and this invoice was on it.
+		invoice('2026-12-10');
+		const changed = getQuarter(db, q4, today);
+		expect(changed.outstanding).toMatchObject({ total: 210, carriedTo: q1 });
+		expect(getQuarter(db, q1, today).figures.total).toBe(210);
+
+		const { difference } = changed.outstanding!;
+		expect(markDeclared(db, q4, today, { ...difference, total: 1 })).toBe('stale');
+		expect(markDeclared(db, q4, today, difference)).toBe('ok');
+		expect(getQuarter(db, q4, today)).toMatchObject({
+			state: 'filed',
+			outstanding: null,
+			figures: { '1a': { base: 1000, vat: 210 }, total: 189 },
+			filed: { payment: { amount: 189, state: 'open' } }
+		});
+		expect(getQuarter(db, q1, today)).toMatchObject({ corrections: [], figures: { total: 0 } });
+		expect(markDeclared(db, q4, today)).toBe('no');
+	});
+
+	it('leaves what a later return and a separate correction declared', () => {
+		const { db, invoice } = setup();
+		const q3 = { year: 2026, unit: 'quarter', n: 3 } as const;
+		invoice('2026-08-01');
+		markFiled(db, q3, '2026-10-02');
+		invoice('2026-09-01');
+		markFiled(db, q4, today);
+		for (let i = 0; i < 5; i++) invoice('2026-09-02');
+		markCorrected(db, q3, today);
+		invoice('2026-09-03');
+		expect(getQuarter(db, q3, today).outstanding?.total).toBe(210);
+		markDeclared(db, q3, today);
+		// € 210 filed first and € 210 by mistake left out of it; € 1.050 went separately.
+		expect(getQuarter(db, q3, today)).toMatchObject({
+			outstanding: null,
+			filed: { figures: { total: 1470 }, payment: { amount: 420 } }
+		});
+		expect(getQuarter(db, q4, today)).toMatchObject({ state: 'filed', figures: { total: 210 } });
+	});
+});
+
+describe('paying a filed return', () => {
+	const today = '2027-01-10';
+	const payment = (db: ReturnType<typeof setup>['db'], period = q4) =>
+		getQuarter(db, period, today).filed?.payment;
+
+	it('is open until a day is given, and keeps the return filed from then on', () => {
+		const { db, invoice } = setup();
+		invoice('2026-10-05');
+		expect(setReturnPaid(db, q4, '2027-01-12')).toBe(false);
+		markFiled(db, q4, today);
+		expect(payment(db)).toEqual({ amount: 210, state: 'open', on: null, bankLineId: null });
+		expect(setReturnPaid(db, q4, '2027-01-12')).toBe(true);
+		expect(payment(db)).toMatchObject({ state: 'paid', on: '2027-01-12' });
+		unmarkFiled(db, q4);
+		expect(payment(db)).toMatchObject({ state: 'paid' });
+		setReturnPaid(db, q4, null);
+		expect(payment(db)).toMatchObject({ state: 'open' });
+		unmarkFiled(db, q4);
+		expect(getQuarter(db, q4, today).filed).toBeNull();
+	});
+
+	it('is about what was filed, not about what changed later', () => {
+		const { db, invoice, cost } = setup();
+		invoice('2026-10-05');
+		markFiled(db, q4, today);
+		for (let i = 0; i < 6; i++) invoice('2026-11-05');
+		expect(payment(db)?.amount).toBe(210);
+		markCorrected(db, q4, today);
+		expect(payment(db)?.amount).toBe(210);
+
+		// A small correction does go along, and is paid with the return that holds it.
+		cost('2026-12-05');
+		const q1 = { year: 2027, unit: 'quarter', n: 1 } as const;
+		markFiled(db, q1, '2027-04-02');
+		expect(getQuarter(db, q1, '2027-04-02').filed?.payment?.amount).toBe(-21);
+	});
+
+	it('is not asked for a return that came to nothing', () => {
+		const { db, cost } = setup();
+		cost('2026-10-05', { vat: 'none', vatAmount: 0, deductibleVat: 0 });
+		markFiled(db, q4, today);
+		expect(getQuarter(db, q4, today).filed).toMatchObject({ payment: null });
+	});
+
+	it('can be taken back after the return turned out to come to nothing', () => {
+		const { db, cost } = setup();
+		cost('2026-10-05');
+		markFiled(db, q4, today);
+		setReturnPaid(db, q4, '2027-01-12');
+		cost('2026-10-06', { total: -12_100, vatAmount: -2100, deductibleVat: -2100 });
+		markDeclared(db, q4, today);
+		// A recorded payment keeps the return filed, so it has to stay in sight.
+		expect(payment(db)).toMatchObject({ amount: 0, state: 'paid', on: '2027-01-12' });
+		setReturnPaid(db, q4, null);
+		expect(payment(db)).toBeNull();
+		unmarkFiled(db, q4);
+		expect(getQuarter(db, q4, today).filed).toBeNull();
+	});
+
+	it('is taken as settled for returns from before it was kept, when they were due', () => {
+		const old = new Database(':memory:');
+		migrate(
+			old,
+			migrations.filter((one) => one.version < 20)
+		);
+		const now = new Date();
+		const [from, to] = [-2, 1].map((years) => `${now.getUTCFullYear() + years}-01-01`);
+		const periods = (['month', 'quarter', 'year'] as const).flatMap((unit) =>
+			periodsBetween(from!, to!, () => unit)
+		);
+		const add = old.prepare(
+			"INSERT INTO vat_return (period, filed_on, figures) VALUES (?, ?, '{}')"
+		);
+		for (const period of periods) add.run(periodKey(period), from);
+		migrate(old, migrations);
+		const paidOn = old.prepare('SELECT paid_on FROM vat_return WHERE period = ?').pluck();
+		for (const period of periods) {
+			const settled = periodDueDate(period) < now.toISOString().slice(0, 10);
+			expect([periodKey(period), paidOn.get(periodKey(period))]).toEqual([
+				periodKey(period),
+				settled ? '' : null
+			]);
+		}
+	});
+});
+
+describe('what still has to be worked on in a period', () => {
+	it('counts unfinished costs and bank lines by their own day', () => {
+		const { db, cost } = setup();
+		cost('2026-10-05');
+		const draft = (date: string) =>
+			saveDraft(db, null, { ...emptyCostForm('2027-01-02'), supplier: 'Gamma', date }, 'keep');
+		draft('2026-12-30');
+		draft('2027-01-02');
+		draft('');
+		const entry = { amount: '10.00', way: 'DBIT', name: 'Gamma' } as const;
+		const statement = readStatement(
+			bytes(
+				camt([
+					{ ...entry, ref: '1', date: '2026-12-30' },
+					{ ...entry, ref: '2', date: '2027-01-02' }
+				])
+			)
+		);
+		importStatements(db, [{ name: 'a.xml', statement }], new Map([[OWN, { business: true }]]));
+		expect(getQuarter(db, q4, '2027-01-10')).toMatchObject({ costDrafts: 1, bankLines: 1 });
+	});
+});
+
 describe('monthly and yearly returns', () => {
-	const chooses = (db: ReturnType<typeof setup>['db'], vatPeriod: VatPeriod) =>
-		saveCompany(db, { ...getCompany(db), vatPeriod });
+	const chooses = (db: ReturnType<typeof setup>['db'], vatPeriod: VatPeriod, since?: number) =>
+		saveCompany(db, { ...getCompany(db), vatPeriod }, undefined, since);
+
+	it('start in the year that was chosen, and leave the years before it', () => {
+		const { db, invoice } = setup();
+		invoice('2026-11-05');
+		invoice('2027-01-05');
+		chooses(db, 'year', 2027);
+		const open = listReturns(db, '2027-01-10').map((one) => [
+			periodKey(one),
+			one.state,
+			periodDueDate(one)
+		]);
+		expect(open).toEqual([
+			['2027-y', 'running', '2028-03-31'],
+			['2026-4', 'open', '2027-01-31']
+		]);
+		// Whoever did file 2026 per year says so.
+		chooses(db, 'quarter', 2027);
+		expect(vatPeriods(db)).toEqual([{ since: 0, period: 'quarter' }]);
+		chooses(db, 'year', 2026);
+		expect(listReturns(db, '2027-01-10').map(periodKey)).toEqual(['2027-y', '2026-y']);
+		chooses(db, 'month', 2028);
+		expect(vatPeriods(db)).toEqual([
+			{ since: 0, period: 'quarter' },
+			{ since: 2026, period: 'year' },
+			{ since: 2028, period: 'month' }
+		]);
+	});
 
 	it('count what falls in the month or the year', () => {
 		const { db, invoice } = setup();
