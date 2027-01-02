@@ -270,6 +270,8 @@ onder Instellingen komt uit git.
 
 ## Meedoen
 
+Wat er op de planning staat, lees je in [ROADMAP.md](ROADMAP.md).
+
 Een beveiligingsprobleem meld je niet in een issue, maar zoals in [SECURITY.md](SECURITY.md)
 staat. Een andere fout gevonden of een idee? Maak een
 [issue](https://github.com/m-ers/stuiver/issues) aan.
