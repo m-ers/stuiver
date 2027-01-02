@@ -21,6 +21,13 @@ export function parsePeriod(text: string): Period | null {
 	return { year, unit: 'year', n: 1 };
 }
 
+/** How the return is filed from the year `since` on, until the next choice. */
+export type PeriodChoice = { since: number; period: VatPeriod };
+
+/** How a year is divided. `choices` runs from the oldest to the newest. */
+export const unitIn = (choices: readonly PeriodChoice[], year: number): VatPeriod =>
+	(choices.findLast((choice) => choice.since <= year) ?? choices[0])?.period ?? 'quarter';
+
 const MONTHS: Record<VatPeriod, number> = { month: 1, quarter: 3, year: 12 };
 
 const iso = (year: number, month: number, day: number) =>

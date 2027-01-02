@@ -1,5 +1,6 @@
 import type { IsoDate } from '../dates.ts';
 import type { Cents } from '../money.ts';
+import { periodDates, periodDueDate, type Period } from '../vat-period.ts';
 
 /*
   Which invoice or cost a movement on the bank may belong to. These are only suggestions:
@@ -107,6 +108,22 @@ export function matchCosts(movement: Movement, costs: readonly CostCandidate[]):
 	return costs
 		.filter((cost) => cost.total === -movement.amount)
 		.sort((a, b) => score(a) - score(b));
+}
+
+/**
+ * The filed VAT returns that came to exactly this amount, in whole euros, the one that was
+ * due nearest to the movement first. Nobody pays a period before it is over.
+ */
+export function matchReturns<R extends Period & { amount: number }>(
+	movement: Pick<Movement, 'date' | 'amount'>,
+	returns: readonly R[]
+): R[] {
+	return returns
+		.filter((one) => one.amount * 100 === -movement.amount && movement.date > periodDates(one).to)
+		.sort(
+			(a, b) =>
+				daysApart(periodDueDate(a), movement.date) - daysApart(periodDueDate(b), movement.date)
+		);
 }
 
 /** The movements that can have paid a cost, the likeliest first. */

@@ -9,6 +9,29 @@
 	const t = $derived(pageTexts());
 	// The return is in whole euros.
 	const euros = (amount: number) => formatMoney(amount * 100, t.locale).replace(/,00$/, '');
+
+	type Row = (typeof data.periods)[number];
+	/** What was filed is paid, or still to be paid; before that it is what the return comes to. */
+	const amount = ({ payment, total }: Row) => payment?.amount ?? total;
+	function label(period: Row) {
+		const { state, filed, payment } = period;
+		if (state === 'none' || payment?.state === 'paid') return '';
+		const back = amount(period) < 0;
+		if (payment?.state === 'open') return back ? t.vat.stillToCome : t.vat.stillToPay;
+		if (filed) return back ? t.vat.claimed : t.vat.declared;
+		return back ? t.vat.toReceive : t.vat.toPay;
+	}
+	function day({ state, filed, payment, due }: Row) {
+		if (payment?.on) {
+			return (payment.amount < 0 ? t.vat.receivedOn : t.vat.paidOn)(
+				formatDateShort(payment.on, t.locale)
+			);
+		}
+		const waits = filed ? payment?.state === 'open' && payment.amount > 0 : state !== 'none';
+		return waits ? t.vat.due(formatDateShort(due, t.locale)) : '';
+	}
+	const late = ({ payment, due }: Row) =>
+		payment?.state === 'open' && payment.amount > 0 && due < data.today;
 </script>
 
 <svelte:head>
@@ -33,6 +56,7 @@
 			{data.kor.exceeded
 				? t.vat.korExceeded
 				: t.vat.korRemaining(formatMoney(data.kor.remaining, t.locale))}
+			{#if data.kor.exceeded}<a href="/settings/vat">{t.invoices.changeVatScheme}</a>{/if}
 		</p>
 	</section>
 {/if}
@@ -42,15 +66,11 @@
 		<li>
 			<a href="/vat/{period.key}">
 				<span class="name">{t.vat.periodName(period)}</span>
-				<span class="muted due">
-					{period.state === 'none' ? '' : t.vat.due(formatDateShort(period.due, t.locale))}
-				</span>
+				<span class={['day', late(period) ? 'late' : 'muted']}>{day(period)}</span>
 				<span><PeriodBadge state={period.state} /></span>
 				<span class="amount figures">
-					{#if period.state !== 'none'}
-						<span class="muted label">{period.total < 0 ? t.vat.toReceive : t.vat.toPay}</span>
-					{/if}
-					{euros(Math.abs(period.total))}
+					<span class="muted label">{label(period)}</span>
+					{euros(Math.abs(amount(period)))}
 				</span>
 			</a>
 		</li>
@@ -68,8 +88,10 @@
 	}
 	a {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		gap: 4px 16px;
+		/* Both sides give way on a small screen, so that nothing is printed over the other. */
+		grid-template-columns: auto auto;
+		justify-content: space-between;
+		gap: 4px 12px;
 		align-items: center;
 		min-height: var(--row);
 		padding: 10px 20px;
@@ -79,18 +101,25 @@
 	.name {
 		font-weight: 650;
 	}
+	.late {
+		color: var(--serious);
+	}
+	.day,
 	.amount {
 		justify-self: end;
+		text-align: right;
+	}
+	.amount {
 		font-weight: 600;
 	}
 	@container page (min-width: 46rem) {
 		a {
-			grid-template-columns: 1.2fr 1.6fr 1fr auto;
+			grid-template-columns: 1.2fr 1.6fr 1fr 12rem;
 			padding-block: 0;
 		}
-		.amount {
-			min-width: 7rem;
-			text-align: right;
+		.day {
+			justify-self: start;
+			text-align: left;
 		}
 	}
 	.label {

@@ -269,6 +269,24 @@ export function addReceipt(db: Database.Database, costId: number, receipt: NewRe
 	})();
 }
 
+/** Gives costs other VAT, as when they turn out to fall under another VAT scheme. */
+export function setVat(
+	db: Database.Database,
+	costs: readonly ({ id: number } & Pick<CostDetails, 'vat' | 'vatAmount' | 'deductibleVat'>)[]
+): void {
+	const change = db.prepare(
+		`UPDATE cost SET vat_kind = @vat, vat_amount = @vatAmount, deductible_vat = @deductibleVat,
+			updated_at = @now
+		 WHERE id = @id`
+	);
+	const now = new Date().toISOString();
+	db.transaction(() => {
+		for (const { id, vat, vatAmount, deductibleVat } of costs) {
+			change.run({ id, vat, vatAmount, deductibleVat, now });
+		}
+	})();
+}
+
 /**
  * Removes a cost and its receipt, and the contact that was only made for it. Gives false when
  * it was not there.

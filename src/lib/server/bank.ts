@@ -5,6 +5,8 @@ import {
 	matchCombination,
 	matchCosts,
 	matchInvoices,
+	matchReturns,
+	namesAlike,
 	type CostCandidate,
 	type InvoiceCandidate,
 	type Reason
@@ -18,6 +20,7 @@ import type {
 import type { IsoDate } from '../dates.ts';
 import { openAmount, owedBack, type Over } from '../invoice.ts';
 import type { Cents } from '../money.ts';
+import { periodKey, type Period } from '../vat-period.ts';
 import {
 	companyIban,
 	ensureAccount,
@@ -31,6 +34,7 @@ import {
 import { createCost, getCost, listCosts, deleteCost, type NewReceipt } from './costs.ts';
 import { getInvoice, listInvoices, standingOf } from './invoices.ts';
 import { addPayment, removePayment } from './payments.ts';
+import { returnsWithoutBank } from './vat-returns.ts';
 
 export type BankKind = 'payment' | 'cost' | 'vat' | 'private' | 'transfer' | 'ignore';
 
@@ -59,6 +63,8 @@ export type BankLine = {
 	costId: number | null;
 	/** The other account of a transfer between accounts of the business. */
 	transferAccountId: number | null;
+	/** The VAT return it paid, or that it is the refund of: "2026-4". */
+	vatPeriod: string | null;
 	/** Whether a payment or the cost was made from this line. */
 	made: boolean;
 	decidedAt: string | null;
@@ -73,7 +79,7 @@ type LineRow = Omit<BankLine, 'made' | 'payments' | 'cost'> & {
 
 const SELECT = `SELECT l.id, l.iban, l.booked_on AS date, l.amount, l.name,
 		l.counter_iban AS counterIban, l.description, l.kind, l.cost_id AS costId, l.made,
-		l.transfer_account_id AS transferAccountId,
+		l.transfer_account_id AS transferAccountId, l.vat_period AS vatPeriod,
 		l.decided_at AS decidedAt, COALESCE(ct.name, c.supplier) AS supplier,
 		EXISTS (SELECT 1 FROM cost_receipt r WHERE r.cost_id = l.cost_id) AS hasReceipt
 	FROM bank_line l
@@ -434,6 +440,8 @@ export type Suggestions = {
 	/** The payments entered by hand that this movement can be, alone or with others. */
 	recorded: InvoiceCandidate[];
 	costs: CostCandidate[];
+	/** The filed VAT returns of exactly this amount. */
+	returns: Period[];
 	/** The account of the business this movement went to or came from, when that shows. */
 	transfer: BankAccount | null;
 };
@@ -512,7 +520,8 @@ export function candidates(db: Database.Database) {
 			date: cost.date
 		}));
 	const accounts = listAccounts(db);
-	return { standing, recorded, costs, accounts, waiting: waitingTransfers(db) };
+	const returns = returnsWithoutBank(db);
+	return { standing, recorded, costs, returns, accounts, waiting: waitingTransfers(db) };
 }
 
 export function suggest(line: BankLine, from: ReturnType<typeof candidates>): Suggestions {
@@ -531,8 +540,21 @@ export function suggest(line: BankLine, from: ReturnType<typeof candidates>): Su
 		combination: matchCombination(line, [...possible, ...recorded]),
 		recorded: recorded.filter((payment) => Math.abs(payment.amount) <= Math.abs(line.amount)),
 		costs: matchCosts(line, from.costs),
+		returns: matchReturns(line, from.returns),
 		transfer: transferOf(line, from.accounts, from.waiting)
 	};
+}
+
+/** What the list says of a movement: the likeliest of the suggestions, or null without one. */
+export function likeliest(line: BankLine, found: Suggestions) {
+	const [cost] = found.costs;
+	const [vat] = found.returns;
+	if (found.transfer) return { transfer: true };
+	if (found.combination) return { invoices: found.combination.map((one) => one.number) };
+	if (found.invoices[0]) return { invoice: found.invoices[0].number };
+	// A round amount can be that of a return by chance: the name of a supplier says more.
+	if (vat && !(cost && namesAlike(line.name, cost.supplier))) return { vat };
+	return cost ? { cost: cost.supplier } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -564,23 +586,27 @@ export type Choice =
 	| { kind: 'cost'; costId: number }
 	/** Money to or from another account of the business. */
 	| { kind: 'transfer'; accountId: number }
-	| { kind: 'vat' | 'private' | 'ignore' };
+	/** VAT paid or received; with the return it was for, when that is known. */
+	| { kind: 'vat'; period?: string }
+	| { kind: 'private' | 'ignore' };
 
 const settle = (
 	db: Database.Database,
 	lineId: number,
 	kind: BankKind,
-	links: { costId?: number; transferAccountId?: number; made?: boolean } = {}
+	links: { costId?: number; transferAccountId?: number; vatPeriod?: string; made?: boolean } = {}
 ) => {
 	db.prepare(
 		`UPDATE bank_line SET kind = @kind, cost_id = @costId,
-			transfer_account_id = @transferAccountId, made = @made, decided_at = @now
+			transfer_account_id = @transferAccountId, vat_period = @vatPeriod, made = @made,
+			decided_at = @now
 		 WHERE id = @lineId`
 	).run({
 		lineId,
 		kind,
 		costId: links.costId ?? null,
 		transferAccountId: links.transferAccountId ?? null,
+		vatPeriod: links.vatPeriod ?? null,
 		made: links.made ? 1 : 0,
 		now: new Date().toISOString()
 	});
@@ -698,6 +724,15 @@ export function decide(db: Database.Database, lineId: number, choice: Choice): D
 				settle(db, lineId, 'transfer', { transferAccountId: account.id });
 				break;
 			}
+			case 'vat': {
+				const { period } = choice;
+				const fits = matchReturns(line, returnsWithoutBank(db)).some(
+					(one) => periodKey(one) === period
+				);
+				if (period !== undefined && !fits) return no;
+				settle(db, lineId, 'vat', { vatPeriod: period });
+				break;
+			}
 			default:
 				settle(db, lineId, choice.kind);
 		}
@@ -742,8 +777,8 @@ export function undo(db: Database.Database, lineId: number, seen: string): boole
 			const line = getBankLine(db, lineId);
 			if (!line || line.kind === null || line.decidedAt !== seen) return false;
 			db.prepare(
-				`UPDATE bank_line SET kind = NULL, cost_id = NULL, transfer_account_id = NULL, made = 0,
-					decided_at = NULL
+				`UPDATE bank_line SET kind = NULL, cost_id = NULL, transfer_account_id = NULL,
+					vat_period = NULL, made = 0, decided_at = NULL
 				 WHERE id = ?`
 			).run(lineId);
 			// Untied first, so that removing a payment says nothing about the line any more.

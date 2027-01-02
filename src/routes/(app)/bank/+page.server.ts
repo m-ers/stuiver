@@ -5,6 +5,7 @@ import { texts } from '#lib/i18n/index.ts';
 import {
 	candidates,
 	importStatements,
+	likeliest,
 	listBankLines,
 	listImports,
 	removeImport,
@@ -32,17 +33,7 @@ export const load: PageServerLoad = ({ url }) => {
 	const from = show === 'open' && open.length > 0 ? candidates(db) : null;
 	const lines = (show === 'open' ? open : all.filter((line) => line.kind !== null)).map((line) => {
 		if (!from) return { ...line, hint: null };
-		const found = suggest(line, from);
-		const hint = found.transfer
-			? { transfer: true }
-			: found.combination
-				? { invoices: found.combination.map((one) => one.number) }
-				: found.invoices[0]
-					? { invoice: found.invoices[0].number }
-					: found.costs[0]
-						? { cost: found.costs[0].supplier }
-						: null;
-		return { ...line, hint };
+		return { ...line, hint: likeliest(line, suggest(line, from)) };
 	});
 
 	const bookings = readBookings(db);

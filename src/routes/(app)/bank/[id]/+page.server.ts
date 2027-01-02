@@ -32,7 +32,7 @@ export const load: PageServerLoad = ({ params }) => {
 	};
 };
 
-/** Reads which button was pressed: "invoice:12", "cost:3", "vat". */
+/** Reads which button was pressed: "invoice:12", "cost:3", "vat", "vat:2026-4". */
 function choiceFrom(form: FormData): Choice | null {
 	const [kind, given] = String(form.get('choice') ?? '').split(':');
 	const over = String(form.get('over') ?? '');
@@ -40,7 +40,8 @@ function choiceFrom(form: FormData): Choice | null {
 		const parts = partsFrom(given ?? '');
 		return parts && { kind, parts, over };
 	}
-	if (kind === 'vat' || kind === 'private' || kind === 'ignore') return { kind };
+	if (kind === 'vat') return { kind, period: given };
+	if (kind === 'private' || kind === 'ignore') return { kind };
 	// An invoice picked from the list comes in its own field.
 	const id = parseId(kind === 'other' ? String(form.get('invoice') ?? '') : (given ?? null));
 	if (id === null) return null;

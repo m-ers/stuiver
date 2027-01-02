@@ -194,7 +194,10 @@
 	</section>
 {/if}
 {#if ready && data.draft?.korWarning}
-	<Notice kind="warn"><p>{data.draft.korWarning}</p></Notice>
+	<Notice kind="warn">
+		<p>{data.draft.korWarning}</p>
+		<p><a href="/settings/vat?back=/invoices/{data.id}">{t.invoices.changeVatScheme}</a></p>
+	</Notice>
 {/if}
 
 <!-- On a wide screen the invoice is on the left and what goes with it on the right: where

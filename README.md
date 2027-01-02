@@ -30,7 +30,11 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
 - **Afschrijven**: een aankoop vanaf € 450 (zonder de btw die je terugvraagt) die langer dan een
   jaar meegaat, verdeel je over meerdere jaren.
 - **Btw-aangifte** per maand, kwartaal of jaar: de bedragen per rubriek, die je zelf overneemt
-  bij de Belastingdienst. Ook met de kleineondernemersregeling (KOR) of vrijstelling.
+  bij de Belastingdienst. Daarna blijft in beeld wat je nog moet betalen. Ook met de
+  kleineondernemersregeling (KOR) of vrijstelling. De rubrieken 1c, 1d (privégebruik) en 3a tot
+  en met 3c rekent Stuiver niet uit: vul die zelf in als ze voor je gelden. De btw telt op de
+  factuurdatum. Voor particuliere klanten telt de dag van het werk, dus dateer hun factuur op
+  die dag.
 - **Bank**: lees een CAMT.053-bestand in, of csv van ING of Rabobank, en bevestig per regel wat
   het was. Eén betaling mag over meerdere facturen verdeeld worden. Je kunt meerdere zakelijke
   rekeningen hebben, bijvoorbeeld een spaarrekening voor de btw: overboekingen daartussen
@@ -92,7 +96,9 @@ getal onder `ports` en het getal in `ORIGIN`.
    onbekende rekening vraagt Stuiver eerst of die zakelijk is. Lees geen privérekening in.
 
 Begin je halverwege het jaar, zet dan bij Instellingen het volgende factuurnummer goed, en
-markeer in het menu **Btw** de aangiftes die je al elders hebt gedaan als ingediend.
+markeer in het menu **Btw** de aangiftes die je al elders hebt gedaan als ingediend en betaald.
+Voer eerst de facturen en kosten van die periode in en markeer daarna: wat je later invoert,
+ziet Stuiver als een correctie.
 
 ### Bijwerken
 

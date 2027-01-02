@@ -6,59 +6,92 @@
 	import { periodKey, type Period, type PeriodState } from '#lib/vat-period.ts';
 	import PeriodBadge from './PeriodBadge.svelte';
 
-	/* The next VAT return: what it comes to and until when, leading to the return itself. */
-	type Props = {
-		vat: Period & {
-			state: PeriodState;
-			/** Whole euros; below zero is money to get back. */
-			total: number;
-			due: IsoDate;
-			daysLeft: number;
-		};
+	/*
+	  The VAT to think of: what it comes to and until when, leading to the return itself. The
+	  first one is shown large. A filed return stays here until it is paid.
+	*/
+	type Return = Period & {
+		state: PeriodState;
+		/** The day it was filed; null while that still has to be done. */
+		filedOn: IsoDate | null;
+		/** Whole euros; below zero is money to get back. */
+		total: number;
+		due: IsoDate;
+		daysLeft: number;
 	};
-	let { vat }: Props = $props();
+	let { returns }: { returns: Return[] } = $props();
 	const t = $derived(pageTexts());
 	const o = $derived(t.overview);
+	const vat = $derived(returns[0]!);
 
-	const running = $derived(vat.state === 'running');
-	const label = $derived(
-		vat.total < 0
-			? running
-				? o.toReceiveSoFar
-				: t.vat.toReceive
-			: running
-				? o.toPaySoFar
-				: t.vat.toPay
-	);
-	const amount = $derived(formatMoney(Math.abs(vat.total) * 100, t.locale).replace(/,00$/, ''));
+	const title = ({ filedOn, total }: Return) =>
+		filedOn === null ? o.nextReturn : total < 0 ? o.vatToCome : o.vatToPay;
+	function label({ filedOn, state, total }: Return) {
+		const back = total < 0;
+		if (filedOn !== null) return back ? t.vat.stillToCome : t.vat.stillToPay;
+		if (state === 'running') return back ? o.toReceiveSoFar : o.toPaySoFar;
+		return back ? t.vat.toReceive : t.vat.toPay;
+	}
+	const amount = ({ total }: Return) =>
+		formatMoney(Math.abs(total) * 100, t.locale).replace(/,00$/, '');
+	/** Nothing has to be done for a refund, so it has no last day. */
+	const day = ({ filedOn, total, due }: Return) =>
+		filedOn !== null && total < 0
+			? t.vat.filedOn(formatDate(filedOn, t.locale))
+			: t.vat.due(formatDate(due, t.locale));
+	const hasDue = ({ filedOn, total }: Return) => filedOn === null || total > 0;
 </script>
 
-<a class="card" href="/vat/{periodKey(vat)}">
-	<span class="head">
-		<span class="title">{o.nextReturn}</span>
-		<ChevronRight size={18} aria-hidden="true" />
-	</span>
-	<span class="period">{t.vat.periodName(vat)}</span>
-	<span class="sum">
-		<span class="muted">{label}</span>
-		<span class="amount figures">{amount}</span>
-	</span>
-	<span class="foot">
-		<span>{t.vat.due(formatDate(vat.due, t.locale))}</span>
-		{#if vat.daysLeft >= 0}
-			<span class="muted">{o.daysLeft(vat.daysLeft)}</span>
-		{:else}
-			<PeriodBadge state={vat.state} />
-		{/if}
-	</span>
-</a>
+<div class="card">
+	<a class="main" href="/vat/{periodKey(vat)}">
+		<span class="head">
+			<span class="title">{title(vat)}</span>
+			<ChevronRight size={18} aria-hidden="true" />
+		</span>
+		<span class="period">{t.vat.periodName(vat)}</span>
+		<span class="sum">
+			<span class="muted">{label(vat)}</span>
+			<span class="amount figures">{amount(vat)}</span>
+		</span>
+		<span class="foot">
+			<span>{day(vat)}</span>
+			{#if !hasDue(vat)}
+				<!-- It comes by itself. -->
+			{:else if vat.daysLeft >= 0}
+				<span class="muted">{o.daysLeft(vat.daysLeft)}</span>
+			{:else}
+				<PeriodBadge state="late" />
+			{/if}
+		</span>
+	</a>
+	{#each returns.slice(1) as one (periodKey(one))}
+		<a class="other" href="/vat/{periodKey(one)}">
+			<span class="what">
+				<span class="name">{title(one)}</span>
+				<span class="muted">{t.vat.periodName(one)}</span>
+				<span class={hasDue(one) && one.daysLeft < 0 ? 'late' : 'muted'}>{day(one)}</span>
+			</span>
+			<span class="what right">
+				<span class="muted">{label(one)}</span>
+				<span class="name figures">{amount(one)}</span>
+			</span>
+		</a>
+	{/each}
+</div>
 
 <style>
-	a {
+	.card {
 		display: flex;
 		flex-direction: column;
+	}
+	a {
 		color: var(--ink);
 		text-decoration: none;
+	}
+	.main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
 	}
 	.head {
 		display: flex;
@@ -75,7 +108,8 @@
 		font-weight: 650;
 		line-height: 1.3;
 	}
-	a:hover .title {
+	.main:hover .title,
+	.other:hover .what:first-child .name {
 		text-decoration: underline;
 		text-underline-offset: 3px;
 	}
@@ -102,5 +136,29 @@
 		gap: 2px 16px;
 		padding-top: 12px;
 		border-top: 1px solid var(--rule);
+	}
+	/* What comes after it is a line under it, not a second card. */
+	.other {
+		display: flex;
+		justify-content: space-between;
+		gap: 16px;
+		margin-top: 12px;
+		padding-top: 12px;
+		border-top: 1px solid var(--rule);
+		font-size: 0.9375rem;
+	}
+	.what {
+		display: grid;
+		align-content: start;
+	}
+	.right {
+		text-align: right;
+	}
+	.name {
+		font-size: 1.0625rem;
+		font-weight: 650;
+	}
+	.late {
+		color: var(--serious);
 	}
 </style>

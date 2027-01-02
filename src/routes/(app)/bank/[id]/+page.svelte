@@ -7,6 +7,7 @@
 	import { formatDate } from '#lib/dates.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
+	import { parsePeriod, periodKey } from '#lib/vat-period.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -90,6 +91,10 @@
 				<a href="/costs/{line.cost!.id}">{t.bank.booked.cost(line.cost!.supplier)}</a>
 			{:else if line.kind === 'transfer'}
 				{transferText(data.accounts.find((one) => one.id === line.transferAccountId)!)}
+			{:else if line.vatPeriod}
+				<a href="/vat/{line.vatPeriod}">
+					{t.bank.booked.vat(t.vat.periodName(parsePeriod(line.vatPeriod)!))}
+				</a>
 			{:else if line.kind === 'vat'}
 				{incoming ? t.bank.vatReceived : t.bank.vatPaid}
 			{:else if line.kind === 'private'}
@@ -220,6 +225,22 @@
 									: incoming
 										? t.bank.bookPayment
 										: t.bank.bookRefund}
+							</button>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
+		{#if found.returns.length > 0}
+			<section class="card">
+				<h3>{t.vat.title}</h3>
+				<ul>
+					{#each found.returns as one (periodKey(one))}
+						<li>
+							<p class="strong">{t.bank.booked.vat(t.vat.periodName(one))}</p>
+							<button class="button" name="choice" value="vat:{periodKey(one)}">
+								{incoming ? t.vat.markReceived : t.vat.markPaid}
 							</button>
 						</li>
 					{/each}

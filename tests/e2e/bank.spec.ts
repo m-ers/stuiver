@@ -142,6 +142,22 @@ test('a new cost is filled in from the line; private money and VAT', async ({ pa
 	await expect(page.getByRole('link', { name: /Betaald via de bank/ })).toBeVisible();
 });
 
+test('a payment of VAT is tied to the return that was filed', async ({ page }) => {
+	await signIn(page, '/vat/2026-1');
+	await button(page, 'Markeren als ingediend').click();
+	await expect(page.getByText(/^Ingediend op/)).toBeVisible();
+	await page.goto('/bank?show=done');
+	await line(page, 'Belastingdienst').click();
+	await button(page, 'Ongedaan maken').click();
+	await expect(page.getByText('Past bij de btw over 1e kwartaal 2026')).toBeVisible();
+	await line(page, 'Belastingdienst').click();
+	await button(page, 'Betaald vastleggen').click();
+	await expect(page.getByText('De regel is verwerkt.')).toBeVisible();
+	await page.goto('/vat/2026-1');
+	await page.getByRole('link', { name: 'Betaald op 2 april 2026' }).click();
+	await expect(page.getByRole('link', { name: 'Btw over 1e kwartaal 2026' })).toBeVisible();
+});
+
 test('the opening balance makes the balance equal to that of the bank', async ({ page }) => {
 	await signIn(page, '/bank');
 	await page.getByRole('link', { name: 'Beginsaldo invullen' }).click();

@@ -14,6 +14,7 @@ import {
 	decideNewCost,
 	getBankLine,
 	importStatements,
+	likeliest,
 	listBankLines,
 	listImports,
 	removeImport,
@@ -36,6 +37,7 @@ import { openDatabase } from './db.ts';
 import { createDraft, deleteInvoice, getInvoice, issueInvoice, standingOf } from './invoices.ts';
 import { readBalances, readBookings } from './ledger.ts';
 import { addPayment, removePayment } from './payments.ts';
+import { getReturn, markFiled, setReturnPaid, unmarkFiled } from './vat-returns.ts';
 
 let db: Database.Database;
 beforeEach(() => {
@@ -358,6 +360,74 @@ describe('saying what a movement is', () => {
 		expect(balanceOf('vat-settled')).toBe(10_000);
 		expect(balanceOf('private')).toBe(-3000);
 		expect(balanceOf('bank')).toBe(-7000);
+	});
+
+	it('pays the filed return of exactly that amount, until that is undone', () => {
+		issued(); // € 21,00 VAT in the first quarter.
+		const q1 = { year: 2026, unit: 'quarter', n: 1 } as const;
+		const payment = () => getReturn(db, q1, '2026-04-20')!.filed!.payment;
+		const vat = { amount: '21.00', way: 'DBIT', name: 'Belastingdienst' } as const;
+		load(
+			{ ...vat, ref: '1', date: '2026-03-30' },
+			{ ...vat, ref: '2', date: '2026-04-18' },
+			{ ...vat, ref: '3', date: '2026-04-19', amount: '20.00' }
+		);
+		const [early, line, other] = lines();
+		const found = (one = line) => suggest(one!, candidates(db)).returns;
+		expect(found()).toEqual([]);
+		markFiled(db, q1, '2026-04-10');
+		expect(found()).toMatchObject([q1]);
+		// Not before the quarter is over, and not for another amount.
+		expect([found(early), found(other)]).toEqual([[], []]);
+		expect(decide(db, other!.id, { kind: 'vat', period: '2026-1' })).toMatchObject({ ok: false });
+
+		expect(decide(db, line!.id, { kind: 'vat', period: '2026-1' }).ok).toBe(true);
+		expect(payment()).toEqual({
+			amount: 21,
+			state: 'paid',
+			on: '2026-04-18',
+			bankLineId: line!.id
+		});
+		expect(balanceOf('vat-settled')).toBe(2100);
+		// The bank says it: that is not taken back from the side of the return.
+		expect(setReturnPaid(db, q1, null)).toBe(false);
+		unmarkFiled(db, q1);
+		expect(payment()).toMatchObject({ state: 'paid' });
+		expect(found()).toEqual([]);
+
+		undo(db, line!.id, getBankLine(db, line!.id)!.decidedAt!);
+		expect(payment()).toMatchObject({ state: 'open', on: null });
+		expect(found()).toMatchObject([q1]);
+	});
+
+	it('does not take a payment to a known supplier for that of a return', () => {
+		issued();
+		markFiled(db, { year: 2026, unit: 'quarter', n: 1 }, '2026-04-10');
+		const entry = { amount: '21.00', way: 'DBIT', date: '2026-05-15' } as const;
+		load({ ...entry, ref: '1', name: 'KPN B.V.' }, { ...entry, ref: '2', name: 'Belastingdienst' });
+		createCost(
+			db,
+			{
+				date: '2026-05-14',
+				supplier: 'KPN Zakelijk',
+				description: '',
+				category: 'phone',
+				total: 2100,
+				vat: 'none',
+				vatAmount: 0,
+				deductibleVat: 0,
+				paidWith: 'business'
+			},
+			null
+		);
+		const hints = lines().map((line) => [
+			line.name,
+			likeliest(line, suggest(line, candidates(db)))
+		]);
+		expect(Object.fromEntries(hints)).toMatchObject({
+			'KPN B.V.': { cost: 'KPN Zakelijk' },
+			Belastingdienst: { vat: { year: 2026, unit: 'quarter', n: 1 } }
+		});
 	});
 
 	it('refuses to undo what an old screen shows', () => {

@@ -9,6 +9,7 @@
 	import { formatIban } from '#lib/validation.ts';
 	import { pageTexts } from '#lib/i18n/page.ts';
 	import { formatMoney } from '#lib/money.ts';
+	import { parsePeriod } from '#lib/vat-period.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -45,6 +46,7 @@
 			const other = data.accounts.find((one) => one.id === line.transferAccountId)!;
 			return (line.amount > 0 ? t.bank.transferFrom : t.bank.transferTo)(label(other));
 		}
+		if (line.vatPeriod) return b.vat(t.vat.periodName(parsePeriod(line.vatPeriod)!));
 		if (line.kind === 'vat') return line.amount > 0 ? t.bank.vatReceived : t.bank.vatPaid;
 		if (line.kind === 'private') return line.amount > 0 ? t.bank.deposit : t.bank.withdrawal;
 		return b.ignore;
@@ -57,7 +59,9 @@
 				? t.bank.suggestion.invoices(listed(hint.invoices!))
 				: 'invoice' in hint
 					? t.bank.suggestion.invoice(hint.invoice!)
-					: t.bank.suggestion.cost(hint.cost);
+					: 'vat' in hint
+						? t.bank.suggestion.vat(t.vat.periodName(hint.vat!))
+						: t.bank.suggestion.cost(hint.cost);
 </script>
 
 <svelte:head>

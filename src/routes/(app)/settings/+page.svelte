@@ -35,11 +35,14 @@
 					href: '/settings/vat',
 					label: t.company.vat,
 					value: vat,
-					note: data.planned
-						.map((change) =>
+					note: [
+						...data.planned.map((change) =>
 							s.vatSchemeFrom(formatDate(change.since, t.locale), t.vatSchemes[change.scheme].label)
+						),
+						...data.plannedPeriods.map((choice) =>
+							s.vatSchemeFrom(String(choice.since), s.perPeriod[choice.period])
 						)
-						.join(', ')
+					].join(', ')
 				}
 			]
 		},

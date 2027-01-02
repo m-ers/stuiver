@@ -124,6 +124,7 @@ export const nl = {
 			invoice: (number: string) => `Past bij factuur ${number}`,
 			invoices: (numbers: string) => `Past bij facturen ${numbers}`,
 			cost: (supplier: string) => `Past bij kosten van ${supplier}`,
+			vat: (period: string) => `Past bij de btw over ${period}`,
 			transfer: 'Past bij een overboeking tussen uw rekeningen'
 		},
 		imported: (added: number) =>
@@ -271,6 +272,7 @@ export const nl = {
 			payments: (numbers: string) => `Betaling van facturen ${numbers}`,
 			refunds: (numbers: string) => `Terugbetaling bij facturen ${numbers}`,
 			cost: (supplier: string) => `Kosten van ${supplier}`,
+			vat: (period: string) => `Btw over ${period}`,
 			ignore: 'Genegeerd'
 		},
 		view: 'Bekijken',
@@ -315,6 +317,8 @@ export const nl = {
 			`${month}: omzet ${turnover}, kosten ${costs}`,
 		yearLink: 'Jaaroverzicht',
 		nextReturn: 'Volgende btw-aangifte',
+		vatToPay: 'Btw betalen',
+		vatToCome: 'Btw-teruggaaf',
 		toPaySoFar: 'Te betalen tot nu toe',
 		toReceiveSoFar: 'Terug te vragen tot nu toe',
 		openInvoices: 'Openstaande facturen',
@@ -614,6 +618,21 @@ export const nl = {
 		vatSchemeSinceHint: 'Wat van vóór deze dag is, houdt de oude regeling.',
 		vatSchemeSinceMissing: 'Vul in vanaf welke dag de nieuwe regeling geldt.',
 		vatSchemeSinceInvalid: 'Vul een datum in vanaf 2000, hooguit een jaar vooruit.',
+		/** Entered under the scheme before, and dated after the change. */
+		costsLeftBehind: (count: number, date: string) =>
+			count === 1
+				? `1 kostenpost vanaf ${date} volgt nog de oude btw-regeling.`
+				: `${count} kostenposten vanaf ${date} volgen nog de oude btw-regeling.`,
+		invoicesLeftBehind: (numbers: string) =>
+			`Al aangemaakte facturen met de oude btw-regeling veranderen niet: ${numbers}.`,
+		/** Entered while VAT was not deducted, so it was not asked for. */
+		costsWithoutVat: (count: number, date: string) =>
+			count === 1
+				? `1 kostenpost vanaf ${date} staat zonder btw. Vul de btw daar in als die op de bon staat.`
+				: `${count} kostenposten vanaf ${date} staan zonder btw. Vul de btw daar in als die op de bon staat.`,
+		bringCostsAlong: 'Btw van deze kosten aanpassen',
+		backToInvoice: 'Terug naar de factuur',
+		costsBroughtAlong: 'De btw van de kosten is aangepast.',
 		/** How a detail is named in the sentence that lists what is still missing. */
 		missing: {
 			name: 'bedrijfsnaam',
@@ -626,7 +645,8 @@ export const nl = {
 		},
 		vatPeriod: 'Aangifte per',
 		vatPeriods: { month: 'Maand', quarter: 'Kwartaal', year: 'Jaar' },
-		vatPeriodHint: 'Geldt voor jaren waarin u nog niets hebt ingediend.',
+		vatPeriodSince: 'Vanaf jaar',
+		vatPeriodSinceHint: 'Een jaar waarin u al aangifte deed, verandert niet.',
 		vatPeriodMissing: 'Kies een aangifteperiode.'
 	},
 
@@ -941,7 +961,8 @@ export const nl = {
 				'De regels vallen onder verschillende btw-regelingen. Maak per regeling een aparte factuur.'
 		},
 		korLimit: (limit: string) =>
-			`Met deze factuur komt u dit jaar boven ${limit} omzet. Dan vervalt de kleineondernemersregeling en moet u over deze factuur btw berekenen. Meld u af voor de KOR bij de Belastingdienst en pas daarna uw btw-regeling aan bij de bedrijfsgegevens.`,
+			`Met deze factuur komt u dit jaar boven ${limit} omzet. Dan vervalt de kleineondernemersregeling en moet u over deze factuur btw berekenen. Meld u af voor de KOR bij de Belastingdienst en pas daarna uw btw-regeling aan bij Instellingen > Btw.`,
+		changeVatScheme: 'Btw-regeling wijzigen',
 
 		payments: 'Betalingen',
 		received: (date: string) => `Ontvangen op ${date}`,
@@ -1095,7 +1116,7 @@ export const nl = {
 		receivedDate: 'Ontvangen op',
 		markUnpaid: 'Toch niet betaald',
 		paidOn: (date: string) => `Betaald op ${date}`,
-		dueOn: (date: string) => `Te betalen vóór ${date}`,
+		dueOn: (date: string) => `Te betalen uiterlijk ${date}`,
 		lateSince: (date: string) => `Te laat: vervaldatum was ${date}`,
 		paidWith: 'Betaald met',
 		paidWithChoices: { business: 'Zakelijke rekening', private: 'Privé' },
@@ -1132,7 +1153,7 @@ export const nl = {
 		possibleDouble:
 			'Er staan nog kosten van deze leverancier met dezelfde datum en hetzelfde bedrag. Is dit dezelfde bon?',
 		longUseNote: (threshold: string, withoutVat: boolean) =>
-			`Iets van ${threshold} of meer${withoutVat ? ' zonder btw' : ''} dat langer dan een jaar meegaat, schrijft u over meerdere jaren af. Zonder vinkje telt alles dit jaar mee.`,
+			`Iets van ${threshold} of meer${withoutVat ? ' zonder btw' : ''} dat langer dan een jaar meegaat, schrijft u over meerdere jaren af. Zonder vinkje telt het hele bedrag mee in het jaar van aankoop.`,
 		usefulYears: 'Aantal jaren in gebruik',
 		residualValue: 'Restwaarde',
 		residualValueNote: 'Wat het na die jaren nog waard is.',
@@ -1264,10 +1285,31 @@ export const nl = {
 		},
 		toPay: 'Te betalen',
 		toReceive: 'Terug te vragen',
+		stillToPay: 'Nog te betalen',
+		stillToCome: 'Nog te ontvangen',
+		/** Of a filed return, without saying whether it was paid. */
+		declared: 'Aangegeven',
+		claimed: 'Teruggevraagd',
+		payBy: (date: string) => `Te betalen uiterlijk ${date}`,
+		payLate: (date: string) => `Te laat: te betalen uiterlijk ${date}`,
+		paidOn: (date: string) => `Betaald op ${date}`,
+		receivedOn: (date: string) => `Ontvangen op ${date}`,
+		paidDate: 'Betaald op',
+		receivedDate: 'Ontvangen op',
+		markPaid: 'Betaald vastleggen',
+		markReceived: 'Ontvangst vastleggen',
+		unmarkPaid: 'Toch niet betaald',
+		unmarkReceived: 'Toch niet ontvangen',
+		/** Of a return nobody said anything about. */
+		notPaid: 'Nog niet betaald',
+		notReceived: 'Nog niet ontvangen',
 		costs: 'Kosten met btw',
 		nothing: 'Geen in deze periode.',
 		short: 'btw',
 		takeOver: 'Neem deze bedragen over bij de Belastingdienst.',
+		/** With the last return of a year. */
+		privateUse:
+			'Gebruikt u iets van de zaak ook privé, zoals telefoon, energie of auto? Vul dan zelf rubriek 1d in. Die zit niet in het bedrag hierboven.',
 		markFiled: 'Markeren als ingediend',
 		unmarkFiled: 'Toch niet ingediend',
 		filedOn: (date: string) => `Ingediend op ${date}`,
@@ -1276,23 +1318,31 @@ export const nl = {
 		correctNext: (period: string) => `Dit verschil is verwerkt in de aangifte over ${period}.`,
 		includes: (period: string, amount: string) =>
 			`Inclusief een correctie over ${period}: ${amount}.`,
-		correctYourself: 'Corrigeer dit apart bij de Belastingdienst.',
-		correctedAmounts: (filed: string) =>
-			`Hieronder staan de bedragen na correctie. Eerder ingediend: ${filed}.`,
+		correctYourself:
+			'Corrigeer dit met het formulier Suppletie btw in Mijn Belastingdienst Zakelijk, binnen 8 weken nadat u de fout ontdekte.',
+		correctPayLater: 'Betaal het verschil pas als u daarvoor een naheffingsaanslag krijgt.',
+		correctExplained: 'Uitleg van de Belastingdienst',
+		correctedAmounts: 'Hieronder staan de bedragen na correctie.',
+		correctedTotal: 'Totaal na correctie',
+		filedBefore: 'Eerder ingediend',
+		moreToPay: 'Bij te betalen',
+		moneyBack: 'Terug te krijgen',
+		declaredAlready: 'Dit stond al in mijn aangifte',
+		declaredQuestion: (period: string, difference: string) =>
+			`De opgeslagen aangifte over ${period} krijgt de cijfers van nu. Het verschil van ${difference} wordt dan nergens meer gecorrigeerd.`,
+		declaredConfirm: 'Ja, dit stond erin',
 		markCorrected: 'Apart gecorrigeerd',
 		unmarkCorrected: 'Correctie toch niet ingediend',
 		correctedOn: (date: string) => `Correctie ingediend op ${date}`,
 		stale: 'De cijfers zijn intussen gewijzigd. Controleer ze opnieuw.',
-		drafts: (count: number) =>
-			count === 1
-				? 'Er is 1 conceptfactuur in deze periode. Die telt nog niet mee.'
-				: `Er zijn ${count} conceptfacturen in deze periode. Die tellen nog niet mee.`,
+		waiting: 'In deze periode is nog niet verwerkt:',
 		/** On an invoice or cost of a period that was filed. */
 		filedWarning: 'De btw-aangifte over deze periode is al ingediend.',
 		korTurnover: (year: number, turnover: string, limit: string) =>
 			`Omzet ${year} voor de KOR: ${turnover} van ${limit}`,
 		korRemaining: (amount: string) => `Nog ${amount} binnen de regeling.`,
-		korExceeded: 'De grens is overschreden. Meld u af voor de KOR.'
+		korExceeded:
+			'De grens is overschreden. Meld u af voor de KOR en pas daarna uw btw-regeling aan.'
 	},
 
 	/** What to change when something typed into a form cannot be used. */

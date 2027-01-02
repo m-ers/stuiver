@@ -42,12 +42,14 @@ const cost: CostDetails = {
 describe('a draft of a cost', () => {
 	it('counts nowhere', () => {
 		const db = openDatabase(':memory:');
-		const before = JSON.stringify(listReturns(db, '2026-06-01'));
+		const before = listReturns(db, '2026-06-01');
 		saveDraft(db, null, values, photo);
 		expect(countDrafts(db)).toBe(1);
 		expect(listCosts(db)).toEqual([]);
 		expect(readBookings(db)).toEqual([]);
-		expect(JSON.stringify(listReturns(db, '2026-06-01'))).toBe(before);
+		// The return only says that it is waiting; not one figure is different.
+		expect(before.map((period) => period.costDrafts)).toEqual([0]);
+		expect(listReturns(db, '2026-06-01')).toStrictEqual([{ ...before[0], costDrafts: 1 }]);
 		expect(candidates(db).costs).toEqual([]);
 		expect(exportYears(db)).toEqual([]);
 		expect(costsCsv(db, 2026, nl)).not.toContain('Bruna');
