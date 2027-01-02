@@ -5,14 +5,14 @@ import { texts } from '#lib/i18n/index.ts';
 import {
 	candidates,
 	importStatements,
-	likeliest,
 	listBankLines,
 	listImports,
+	proposalsFor,
 	removeImport,
 	statementBalance,
-	suggest,
 	type AccountAnswers,
-	type ImportFile
+	type ImportFile,
+	type LineProposal
 } from '#lib/server/bank.ts';
 import { listAccounts } from '#lib/server/bank-accounts.ts';
 import { getDb } from '#lib/server/db.ts';
@@ -30,11 +30,30 @@ export const load: PageServerLoad = ({ url }) => {
 	const all = listBankLines(db);
 	const show = url.searchParams.get('show') === 'done' ? ('done' as const) : ('open' as const);
 	const open = all.filter((line) => line.kind === null);
-	const from = show === 'open' && open.length > 0 ? candidates(db) : null;
-	const lines = (show === 'open' ? open : all.filter((line) => line.kind !== null)).map((line) => {
-		if (!from) return { ...line, hint: null };
-		return { ...line, hint: likeliest(line, suggest(line, from)) };
-	});
+	const proposals =
+		show === 'open' && open.length > 0
+			? proposalsFor(open, candidates(db))
+			: new Map<number, LineProposal>();
+	const hintOf = (proposal: LineProposal | undefined) => {
+		switch (proposal?.kind) {
+			case 'transfer':
+				return { transfer: true };
+			case 'invoices':
+				return { invoices: proposal.invoices.map((one) => one.number) };
+			case 'invoice':
+				return { invoice: proposal.invoice.number };
+			case 'cost':
+				return { cost: proposal.cost.supplier };
+			case 'vat':
+				return { vat: proposal.period };
+			default:
+				return null;
+		}
+	};
+	const lines = (show === 'open' ? open : all.filter((line) => line.kind !== null)).map((line) => ({
+		...line,
+		hint: hintOf(proposals.get(line.id))
+	}));
 
 	const bookings = readBookings(db);
 	const accounts = listAccounts(db).map((account) => {
@@ -56,6 +75,25 @@ export const load: PageServerLoad = ({ url }) => {
 	)!.closing;
 	const done = url.searchParams.get('done');
 	const number = (name: string) => Math.max(0, Number(url.searchParams.get(name)) || 0);
+	const byId = (id: string | null) => all.find((line) => line.id === parseId(id));
+
+	// What was just said of a line, or taken back. Not any more when it changed since, such as
+	// on a screen that is opened again later.
+	const last = byId(url.searchParams.get('line'));
+	const said =
+		last && done === (last.kind === null ? 'undone' : 'saved') && show === 'open'
+			? {
+					id: last.id,
+					undone: last.kind === null,
+					decidedAt: last.decidedAt,
+					// A cost that was typed for this line is not thrown away without a question.
+					undoable: last.kind !== null && !(last.kind === 'cost' && last.made),
+					// The place it has in the list: in front of the first line that comes after it.
+					before: open.findIndex(
+						(line) => line.date < last.date || (line.date === last.date && line.id <= last.id)
+					)
+				}
+			: null;
 
 	return {
 		show,
@@ -66,8 +104,22 @@ export const load: PageServerLoad = ({ url }) => {
 		onTheWay,
 		total: accounts.reduce((sum, account) => sum + account.balance, onTheWay),
 		imports: listImports(db),
-		done: done === 'saved' || done === 'imported' || done === 'undone' ? done : null,
-		line: parseId(url.searchParams.get('line')),
+		certain: [...proposals.values()].filter((one) => one.certain).length,
+		said,
+		imported: done === 'imported',
+		// What was booked in one go, and the lines that could not be.
+		confirmed:
+			done === 'confirmed'
+				? {
+						booked: number('booked'),
+						refused: url.searchParams
+							.getAll('refused')
+							.flatMap((id) => byId(id) ?? [])
+							// One that was processed on another screen is done.
+							.filter((line) => line.kind === null)
+							.map(({ id, name, date }) => ({ id, name, date }))
+					}
+				: null,
 		result: {
 			added: number('added'),
 			known: number('known'),

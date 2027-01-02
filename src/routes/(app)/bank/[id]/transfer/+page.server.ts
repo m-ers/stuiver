@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { texts } from '#lib/i18n/index.ts';
 import { accountFrom } from '#lib/server/bank-account-form.ts';
 import { addAccount, listAccounts } from '#lib/server/bank-accounts.ts';
+import { listAfter } from '#lib/server/bank-form.ts';
 import { decide, getBankLine, type BankLine } from '#lib/server/bank.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
@@ -33,7 +34,7 @@ export const actions: Actions = {
 		if (!result || !result.ok) {
 			return fail(400, { error: texts(locals.language).bank.notPossible });
 		}
-		redirect(303, `/bank?done=saved&line=${line.id}`);
+		redirect(303, listAfter(line.id));
 	},
 
 	add: async ({ params, request, locals }) => {
@@ -53,6 +54,6 @@ export const actions: Actions = {
 			// Adding it may have said this of the line already.
 			decide(db, line.id, { kind: 'transfer', accountId });
 		})();
-		redirect(303, `/bank?done=saved&line=${line.id}`);
+		redirect(303, listAfter(line.id));
 	}
 };

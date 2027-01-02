@@ -133,6 +133,9 @@
 {#if form?.creditError}
 	<Notice kind="serious"><p>{form.creditError}</p></Notice>
 {/if}
+{#if form?.linkError}
+	<Notice kind="serious"><p>{form.linkError}</p></Notice>
+{/if}
 {#if form?.copyError}
 	<Notice kind="serious"><p>{form.copyError}</p></Notice>
 {/if}
@@ -173,7 +176,7 @@
 				width="short"
 				required
 			/>
-			<button class="button" disabled={busy}>
+			<button class={['button', { quiet: data.onBank.length > 0 }]} disabled={busy}>
 				{way === 'refund' ? t.invoices.saveRefund : t.invoices.savePayment}
 			</button>
 		</form>
@@ -288,6 +291,28 @@
 							<p class="lead figures">{t.invoices.owedBack(money(data.owedBack))}</p>
 							<p class="muted">{t.invoices.owedBackExplained}</p>
 						</div>
+					{/if}
+					{#if data.onBank.length > 0}
+						<!-- Before the form, or the same money would be entered by hand as well. -->
+						<form class="on-bank" method="POST" action="?/link" {@attach enhance(submitting)}>
+							<h2>{t.costs.linkBank}</h2>
+							{#each data.onBank as line (line.id)}
+								<p>
+									{(line.amount > 0 ? t.invoices.onBankReceived : t.invoices.onBankPaid)(
+										date(line.date),
+										money(Math.abs(line.amount)),
+										line.name
+									)}
+								</p>
+								{#if line.shared}
+									<a class="button quiet" href="/bank/{line.id}">{t.bank.view}</a>
+								{:else}
+									<button class="button" name="line" value={line.id} disabled={busy}>
+										{t.costs.link}
+									</button>
+								{/if}
+							{/each}
+						</form>
 					{/if}
 					{#if data.payments.length > 0}
 						<div class="paid-so-far">
@@ -580,8 +605,18 @@
 	.paid-so-far {
 		width: 100%;
 	}
-	.paid-so-far h2 {
+	.paid-so-far h2,
+	.on-bank h2 {
 		font-size: 1rem;
+	}
+	.on-bank {
+		display: grid;
+		justify-items: start;
+		gap: 8px;
+		width: 100%;
+		padding-bottom: 16px;
+		border-bottom: 1px solid var(--rule);
+		overflow-wrap: anywhere;
 	}
 	.payments {
 		padding: 0;

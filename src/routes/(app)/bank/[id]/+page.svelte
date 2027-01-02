@@ -114,7 +114,7 @@
 				{t.bank.undo}
 			</button>
 		{:else}
-			<form method="POST" action="?/undo">
+			<form method="POST" action="/bank/{line.id}?/undo">
 				<input type="hidden" name="seen" value={line.decidedAt} />
 				<button class="button quiet">
 					<Undo2 size={20} aria-hidden="true" />
@@ -133,7 +133,7 @@
 				{#if made < line.payments.length}<p>{t.bank.undoKeepsEarlier}</p>{/if}
 			{/if}
 			{#if line.cost?.hasReceipt}<p>{t.costs.deleteWithReceipt}</p>{/if}
-			<form class="answers" method="POST" action="?/undo">
+			<form class="answers" method="POST" action="/bank/{line.id}?/undo">
 				<input type="hidden" name="seen" value={line.decidedAt} />
 				<button type="button" class="button quiet" onclick={() => (asking = false)}>
 					{t.cancel}
@@ -213,12 +213,13 @@
 									</p>
 								{/if}
 							</div>
+							{const choice = $derived(
+								match.paymentId ? `recorded:${match.paymentId}` : `invoice:${match.invoiceId}`
+							)}
 							<button
-								class="button"
+								class={['button', { quiet: choice !== data.proposed }]}
 								name="choice"
-								value={match.paymentId
-									? `recorded:${match.paymentId}`
-									: `invoice:${match.invoiceId}`}
+								value={choice}
 							>
 								{match.paymentId
 									? t.bank.linkRecorded
@@ -237,9 +238,14 @@
 				<h3>{t.vat.title}</h3>
 				<ul>
 					{#each found.returns as one (periodKey(one))}
+						{const choice = $derived(`vat:${periodKey(one)}`)}
 						<li>
 							<p class="strong">{t.bank.booked.vat(t.vat.periodName(one))}</p>
-							<button class="button" name="choice" value="vat:{periodKey(one)}">
+							<button
+								class={['button', { quiet: choice !== data.proposed }]}
+								name="choice"
+								value={choice}
+							>
 								{incoming ? t.vat.markReceived : t.vat.markPaid}
 							</button>
 						</li>
@@ -248,25 +254,39 @@
 			</section>
 		{/if}
 
+		{#snippet costs(list: typeof found.costs)}
+			<ul>
+				{#each list as cost (cost.costId)}
+					{const choice = $derived(`cost:${cost.costId}`)}
+					<li>
+						<div>
+							<p class="strong">{cost.supplier}</p>
+							<p class="muted small">
+								{day(cost.date)}{cost.description ? ` · ${cost.description}` : ''}
+							</p>
+						</div>
+						<button
+							class={['button', { quiet: choice !== data.proposed }]}
+							name="choice"
+							value={choice}
+						>
+							{t.bank.linkCost}
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{/snippet}
 		{#if found.costs.length > 0}
 			<section class="card">
 				<h3>{incoming ? t.bank.existingCredit : t.bank.existingCost}</h3>
-				<ul>
-					{#each found.costs as cost (cost.costId)}
-						<li>
-							<div>
-								<p class="strong">{cost.supplier}</p>
-								<p class="muted small">
-									{day(cost.date)}{cost.description ? ` · ${cost.description}` : ''}
-								</p>
-							</div>
-							<button class="button" name="choice" value="cost:{cost.costId}">
-								{t.bank.linkCost}
-							</button>
-						</li>
-					{/each}
-				</ul>
+				{@render costs(found.costs)}
 			</section>
+		{/if}
+		{#if found.otherCosts.length > 0}
+			<details class="card">
+				<summary>{t.bank.otherCosts(found.otherCosts.length)}</summary>
+				{@render costs(found.otherCosts)}
+			</details>
 		{/if}
 
 		{#if !found.combination && divisible > 1}
@@ -410,6 +430,14 @@
 		flex: 1 1 14rem;
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	details {
+		padding-block: 0;
+	}
+	summary {
+		padding: 12px 0;
+		font-weight: 600;
+		cursor: pointer;
 	}
 	.strong,
 	label {

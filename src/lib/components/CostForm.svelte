@@ -148,28 +148,34 @@
 	}
 
 	// A known supplier fills in what their last cost had, in fields that were not filled in.
-	// The VAT of an empty form stands at the high rate already, which nobody chose.
-	const untouched = untrack(() => values.category === '' && values.vat === 'high');
+	// The VAT of an empty form stands at the high rate already, which nobody chose, or is
+	// still to be chosen.
+	const firstVat = untrack(() => values.vat);
+	const untouched = untrack(() => values.category === '' && ['', 'high'].includes(values.vat));
 	let categoryByHand = false;
 	let vatByHand = false;
 	let filledCategory = '';
-	let filledVat = false;
+	let knownVat: CostVat | null = null;
 
 	function prefill(name: string) {
 		const known = knownAs(name);
 		if (!categoryByHand && (category === '' || category === filledCategory)) {
 			category = filledCategory = known?.category ?? '';
 		}
-		if (vatByHand || !untouched) return;
 		// Without deduction "no VAT" was not read from a receipt, so it says nothing.
 		const useful =
 			known?.vat &&
 			known.date &&
 			costVatChoices(scheme).includes(known.vat) &&
 			!(known.vat === 'none' && schemeOn(schemes, known.date) !== 'standard');
-		if (useful) vat = known!.vat!;
-		else if (filledVat) vat = withVat ? 'high' : 'none';
-		filledVat = Boolean(useful);
+		knownVat = useful ? known!.vat! : null;
+		fillVat();
+	}
+
+	/** The VAT as long as nobody chose it. Insurers charge none. */
+	function fillVat() {
+		if (vatByHand || !untouched) return;
+		vat = category === 'insurance' ? 'none' : (knownVat ?? (withVat ? firstVat : 'none'));
 	}
 
 	const withVat = $derived(scheme === 'standard');
@@ -210,10 +216,13 @@
 			: t.costs.vatOwedHere(shown);
 	});
 	/** Whether the amount on the receipt holds Dutch VAT; an invoice from abroad has none. */
-	const vatInAmount = $derived(withVat && (vat === 'high' || vat === 'low' || vat === 'mixed'));
+	const vatInAmount = $derived(withVat && ['', 'high', 'low', 'mixed'].includes(vat));
 	const notDeductible = $derived(
 		withVat && category === 'hospitality' && (vat === 'high' || vat === 'low' || vat === 'mixed')
 	);
+
+	/** The 21% on a policy looks like VAT, and is not. */
+	const taxOnInsurance = $derived(category === 'insurance' && vatInAmount && vat !== '');
 
 	/** Depreciation is asked from the amount on that the business bears itself. */
 	const depreciable = $derived.by(() => {
@@ -510,6 +519,9 @@
 					onchange={() => (vatByHand = true)}
 					aria-invalid={errors.vat ? 'true' : undefined}
 				>
+					{#if withVat && values.vat === ''}
+						<option value="" disabled>{t.costs.chooseVat}</option>
+					{/if}
 					{#each costVatChoices(scheme) as kind (kind)}
 						<option value={kind}>{vatLabel(kind)}</option>
 					{/each}
@@ -549,7 +561,10 @@
 					id="{id}-category"
 					name="category"
 					bind:value={category}
-					onchange={() => (categoryByHand = true)}
+					onchange={() => {
+						categoryByHand = true;
+						fillVat();
+					}}
 					aria-invalid={errors.category ? 'true' : undefined}
 					aria-describedby={errors.category ? `${id}-category-error` : undefined}
 				>
@@ -562,6 +577,7 @@
 					<p class="error" id="{id}-category-error">{errors.category}</p>
 				{/if}
 				{#if notDeductible}<p class="muted">{t.costs.vatNotDeductible}</p>{/if}
+				{#if taxOnInsurance}<p class="muted">{t.costs.insuranceTax}</p>{/if}
 			</div>
 
 			{#if depreciable}

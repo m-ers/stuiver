@@ -1,4 +1,4 @@
-import type { IsoDate } from '../dates.ts';
+import { daysBetween, type IsoDate } from '../dates.ts';
 import type { Cents } from '../money.ts';
 import { periodDates, periodDueDate, type Period } from '../vat-period.ts';
 
@@ -28,11 +28,15 @@ export type CostCandidate = {
 	description: string;
 	total: Cents;
 	date: IsoDate;
+	/** The rest is of an invoice of a supplier. Its number: */
+	number?: string;
+	/** The day it was paid, or has to be paid by. */
+	until?: IsoDate;
+	/** Whether it is still to be paid. */
+	open?: boolean;
 };
 
 export type Reason = 'number' | 'amount' | 'name';
-
-const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const LEGAL = new Set([
 	'bv',
@@ -48,19 +52,55 @@ const LEGAL = new Set([
 	'hr',
 	'mw'
 ]);
-const words = (text: string) =>
+/** Words that many businesses have in their name, so they do not say which one it is. */
+const COMMON = new Set([
+	'bakkerij',
+	'com',
+	'groep',
+	'holding',
+	'nederland',
+	'restaurant',
+	'stichting',
+	'studio',
+	'zakelijk',
+	'zonen'
+]);
+const allWords = (text: string) =>
 	text
 		.normalize('NFD')
 		.replace(/\p{M}/gu, '')
 		.toLowerCase()
 		.split(/[^a-z0-9]+/)
-		.filter((word) => word.length > 2 && !LEGAL.has(word));
-
-/** Whether two names share a word that says something. */
-export function namesAlike(a: string, b: string): boolean {
-	const other = new Set(words(b));
-	return words(a).some((word) => other.has(word));
+		.filter((word) => word.length > 1 && !LEGAL.has(word));
+/** The words that tell a name from others. A common word only counts when there is no other. */
+function words(text: string): string[] {
+	const long = allWords(text).filter((word) => word.length > 2);
+	const telling = long.filter((word) => !COMMON.has(word));
+	return telling.length > 0 ? telling : long;
 }
+
+/** Whether the name on the bank shares a word that says something with a name of a contact. */
+export function namesAlike(onBank: string, contact: string): boolean {
+	// Two letters say too little, unless they are the whole name, such as "NS".
+	const [only, ...more] = allWords(contact);
+	if (only?.length === 2 && more.length === 0) return allWords(onBank).includes(only);
+	const other = new Set(words(contact));
+	return words(onBank).some((word) => other.has(word));
+}
+
+/**
+ * Whether two names are the same but for words that one of them leaves out. A shared word is
+ * enough to propose something, not to be certain: shops of one town often have its name.
+ */
+function sameName(onBank: string, contact: string): boolean {
+	if (!namesAlike(onBank, contact)) return false;
+	const [fewer, more] = [words(onBank), words(contact)].sort((a, b) => a.length - b.length);
+	return fewer!.every((word) => more!.includes(word));
+}
+
+/** What looks like the number of an invoice: "factuurnr. 188", "factuur F-188", "2026-0001". */
+const ANY_NUMBER =
+	/\b(?:factuur|fact|inv)[a-z]*[^a-z0-9]*(?:[a-z]{1,3}[^a-z0-9]?)?\d|(?<!\d)20\d\d[ ./_-]?\d{4}(?!\d)/i;
 
 /** Whether the description names an invoice: "2026-0001", "2026 0001" or "20260001". */
 export function mentions(description: string, number: string): boolean {
@@ -69,10 +109,33 @@ export function mentions(description: string, number: string): boolean {
 	return new RegExp(`(?<!\\d)${year}[ ./_-]?${sequence}(?!\\d)`).test(description);
 }
 
-const daysApart = (a: IsoDate, b: IsoDate) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+/** Whether the description names the invoice of a supplier, however its signs were typed. */
+function mentionsSupplierNumber(description: string, number = ''): boolean {
+	const parts = number.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+	// A short number, or one without a digit, can stand in a description by chance.
+	if (parts.join('').length < 4 || !/\d/.test(number)) return false;
+	return new RegExp(`(?<![a-z0-9])${parts.join('[^a-z0-9]?')}(?![a-z0-9])`).test(
+		description.toLowerCase()
+	);
+}
+
+export const daysApart = (a: IsoDate, b: IsoDate) => Math.abs(daysBetween(a, b));
 
 /** A payment entered by hand is taken to be this one when it was entered for about this day. */
 const NEAR = 45;
+/** How many days an invoice or receipt may be dated after the day it was paid. */
+const AHEAD = 3;
+/** How far a receipt may be from the day it was paid, or a payment from the day it was due. */
+const ABOUT = 10;
+
+/** Whether something is dated so long after a movement that the movement did not pay it. */
+const tooLate = (date: IsoDate, movement: Movement) => daysBetween(movement.date, date) > AHEAD;
+
+/** How many days a movement is from the time a cost was paid in. */
+function daysFrom({ date, until = date }: CostCandidate, day: IsoDate): number {
+	if (day >= date && day <= until) return 0;
+	return Math.min(daysApart(date, day), daysApart(until, day));
+}
 
 export function matchInvoices<C extends InvoiceCandidate>(
 	movement: Movement,
@@ -93,21 +156,53 @@ export function matchInvoices<C extends InvoiceCandidate>(
 				(reasons.includes('number') ? 8 : 0) +
 				(reasons.includes('amount') ? 4 : 0) +
 				(reasons.includes('name') ? 2 : 0) +
-				(candidate.paymentId === null ? 0 : 1);
-			return { candidate: { ...candidate, reasons }, score: possible ? score : 0 };
+				// A payment typed for about this day is this one; an older one comes after what is open.
+				(candidate.paymentId === null
+					? 0
+					: daysApart(candidate.date, movement.date) <= ABOUT
+						? 1
+						: -1);
+			// Nobody pays an invoice that is not there yet, unless its number says so.
+			const early =
+				candidate.paymentId === null &&
+				!reasons.includes('number') &&
+				tooLate(candidate.date, movement);
+			return { candidate: { ...candidate, reasons }, score: possible ? score : 0, early };
 		})
 		.filter((one) => one.score > 0)
-		.sort((a, b) => b.score - a.score || b.candidate.date.localeCompare(a.candidate.date))
+		.sort(
+			(a, b) =>
+				Number(a.early) - Number(b.early) ||
+				b.score - a.score ||
+				// Of equal payments the one nearest to this day, of equal invoices the oldest.
+				(a.candidate.paymentId === null
+					? a.candidate.date.localeCompare(b.candidate.date)
+					: daysApart(a.candidate.date, movement.date) - daysApart(b.candidate.date, movement.date))
+		)
 		.map((one) => one.candidate);
 }
 
-/** Costs of exactly this amount, the likeliest first. Money out has the amount of the cost. */
-export function matchCosts(movement: Movement, costs: readonly CostCandidate[]): CostCandidate[] {
-	const score = (cost: CostCandidate) =>
-		(namesAlike(movement.name, cost.supplier) ? 0 : 1000) + daysApart(cost.date, movement.date);
-	return costs
-		.filter((cost) => cost.total === -movement.amount)
-		.sort((a, b) => score(a) - score(b));
+/**
+ * The invoices there is a good reason for: those the description names, or else those with
+ * this amount of a client with a name like this. `numbers` are those of all invoices: a
+ * description that names one that is not among the candidates is not about another one.
+ */
+export function likelyInvoices<C extends InvoiceCandidate>(
+	movement: Movement,
+	candidates: readonly C[],
+	numbers: readonly string[]
+): (C & { reasons: Reason[] })[] {
+	const found = matchInvoices(movement, candidates);
+	const named = found.filter((one) => one.reasons.includes('number'));
+	if (named.length > 0) return named;
+	const alike = found.filter(
+		(one) =>
+			one.reasons.includes('amount') &&
+			one.reasons.includes('name') &&
+			(one.paymentId !== null || !tooLate(one.date, movement))
+	);
+	const text = `${movement.description} ${movement.name}`;
+	return alike.length > 0 && numbers.some((number) => mentions(text, number)) ? [] : alike;
 }
 
 /**
@@ -126,16 +221,98 @@ export function matchReturns<R extends Period & { amount: number }>(
 		);
 }
 
-/** The movements that can have paid a cost, the likeliest first. */
+/** The one invoice a movement surely pays in full, if there is one: no other fits as well. */
+export function certainInvoice<C extends InvoiceCandidate>(
+	movement: Movement,
+	candidates: readonly C[],
+	numbers: readonly string[]
+): (C & { reasons: Reason[] }) | null {
+	const [one, ...more] = likelyInvoices(movement, candidates, numbers);
+	if (!one || more.length > 0 || !one.reasons.includes('amount')) return null;
+	const sure =
+		one.reasons.includes('number') ||
+		(sameName(movement.name, one.clientName) &&
+			// It names another one, such as one of the bookkeeping before this one.
+			!ANY_NUMBER.test(movement.description) &&
+			(one.paymentId === null || daysApart(one.date, movement.date) <= ABOUT));
+	return sure ? one : null;
+}
+
+export type CostMatch = CostCandidate & {
+	reasons: ('number' | 'name')[];
+	/** Whether the name is the same, and does not just share a word. */
+	sameName: boolean;
+	/** How many days the movement is from the time it was to be paid in. */
+	days: number;
+	/** Dated so long after the movement that it cannot be this one. */
+	late: boolean;
+};
+const weight = ({ reasons }: CostMatch) =>
+	(reasons.includes('number') ? 2 : 0) + (reasons.includes('name') ? 1 : 0);
+const isNear = (cost: CostMatch) => !cost.late && cost.days <= ABOUT;
+
+/** Costs of exactly this amount, the likeliest first. Money out has the amount of the cost. */
+export function matchCosts(movement: Movement, costs: readonly CostCandidate[]): CostMatch[] {
+	return costs
+		.filter((cost) => cost.total === -movement.amount)
+		.map((cost): CostMatch => {
+			const reasons: CostMatch['reasons'] = [];
+			if (mentionsSupplierNumber(movement.description, cost.number)) reasons.push('number');
+			if (namesAlike(movement.name, cost.supplier)) reasons.push('name');
+			return {
+				...cost,
+				reasons,
+				sameName: sameName(movement.name, cost.supplier),
+				days: daysFrom(cost, movement.date),
+				late: tooLate(cost.date, movement)
+			};
+		})
+		.sort((a, b) => weight(b) - weight(a) || a.days - b.days || a.date.localeCompare(b.date));
+}
+
+/**
+ * The matches there is a good reason for: the number or the name fits, or it is the only
+ * one of about this day.
+ */
+export function likelyCosts(found: readonly CostMatch[]): CostMatch[] {
+	const named = found.filter((one) => one.reasons.includes('number'));
+	if (named.length > 0) return named;
+	const alike = found.filter((one) => one.reasons.includes('name') && !one.late);
+	if (alike.length > 0) return alike;
+	const near = found.filter(isNear);
+	return near.length === 1 ? near : [];
+}
+
+/** The one cost a movement surely paid, if there is one: no other fits as well. */
+export function certainCost(found: readonly CostMatch[]): CostMatch | null {
+	const named = found.filter((one) => one.reasons.includes('number'));
+	if (named.length > 0) return named.length === 1 ? named[0]! : null;
+	// An older invoice of the supplier that is still to be paid may be meant as well.
+	const fits = found.filter(
+		(one) => one.reasons.includes('name') && !one.late && (isNear(one) || one.open)
+	);
+	const [one] = fits;
+	return one && fits.length === 1 && isNear(one) && one.sameName ? one : null;
+}
+
+/** The movements there is a good reason for to have paid a cost, the likeliest first. */
 export function linesForCost<M extends Movement>(
-	cost: Pick<CostCandidate, 'supplier' | 'total' | 'date'>,
+	cost: CostCandidate,
 	movements: readonly M[]
 ): M[] {
-	const score = (movement: M) =>
-		(namesAlike(movement.name, cost.supplier) ? 0 : 1000) + daysApart(cost.date, movement.date);
-	return movements
-		.filter((movement) => movement.amount === -cost.total)
-		.sort((a, b) => score(a) - score(b));
+	const found = movements.flatMap((movement) =>
+		matchCosts(movement, [cost]).map((match) => ({ movement, match }))
+	);
+	const near = found.filter(({ match }) => isNear(match));
+	return found
+		.filter(
+			({ match }) =>
+				match.reasons.includes('number') ||
+				(match.reasons.includes('name') && !match.late) ||
+				(near.length === 1 && isNear(match))
+		)
+		.sort((a, b) => weight(b.match) - weight(a.match) || a.match.days - b.match.days)
+		.map(({ movement }) => movement);
 }
 
 /** More steps than this and no combination is suggested: the owner then picks. */
@@ -185,12 +362,14 @@ export function matchCombination<C extends InvoiceCandidate>(
 	movement: Movement,
 	candidates: readonly C[]
 ): C[] | null {
+	const text = `${movement.description} ${movement.name}`;
 	const possible = candidates.filter(
 		(one) =>
 			Math.sign(one.amount) === Math.sign(movement.amount) &&
-			(one.paymentId === null || daysApart(one.date, movement.date) <= NEAR)
+			(one.paymentId === null
+				? !tooLate(one.date, movement) || mentions(text, one.number)
+				: daysApart(one.date, movement.date) <= NEAR)
 	);
-	const text = `${movement.description} ${movement.name}`;
 	const named = possible.filter((one) => mentions(text, one.number));
 	const needed = [...new Set(named.map((one) => one.number))];
 	if (needed.length > 1) {

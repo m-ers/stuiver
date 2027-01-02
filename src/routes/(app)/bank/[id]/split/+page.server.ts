@@ -2,8 +2,8 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { namesAlike } from '#lib/bank/match.ts';
 import { texts } from '#lib/i18n/index.ts';
 import { formatAmountInput, formatMoney, parseMoney } from '#lib/money.ts';
-import { partFrom, partKey } from '#lib/server/bank-form.ts';
-import { candidates, decide, getBankLine, suggest, type BankLine } from '#lib/server/bank.ts';
+import { listAfter, partFrom, partKey } from '#lib/server/bank-form.ts';
+import { decide, getBankLine, suggestionsFor, type BankLine } from '#lib/server/bank.ts';
 import { getDb } from '#lib/server/db.ts';
 import { parseId } from '#lib/server/params.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -18,7 +18,7 @@ function openLine(param: string): BankLine {
 export const load: PageServerLoad = ({ params, locals }) => {
 	const line = openLine(params.id);
 	const { locale } = texts(locals.language);
-	const found = suggest(line, candidates(getDb()));
+	const { found } = suggestionsFor(getDb(), line);
 	const suggested = new Map(found.combination?.map((one) => [partKey(one), one]));
 	const rank = (one: (typeof found.otherInvoices)[number]) =>
 		suggested.has(partKey(one)) ? 0 : namesAlike(line.name, one.clientName) ? 1 : 2;
@@ -64,7 +64,7 @@ export const actions: Actions = {
 		}
 		const over = String(form.get('over') ?? '');
 		const result = decide(getDb(), line.id, { kind: 'split', parts, over });
-		if (result.ok) redirect(303, `/bank?done=saved&line=${line.id}`);
+		if (result.ok) redirect(303, listAfter(line.id));
 		switch (result.reason) {
 			case 'more-than-open':
 				return fail(400, {

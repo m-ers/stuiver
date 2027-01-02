@@ -109,7 +109,8 @@ export const nl = {
 	bank: {
 		title: 'Bank',
 		import: 'Bestand inlezen',
-		chooseFiles: 'Bestand van uw bank',
+		reading: 'Inlezen…',
+		drop: 'Laat los om in te lezen',
 		formats: 'CAMT.053 (xml), of csv van ING of Rabobank.',
 		read: 'Inlezen',
 		none: 'Nog niets ingelezen. Download bij uw bank de af- en bijschrijvingen en lees ze hier in.',
@@ -127,6 +128,16 @@ export const nl = {
 			vat: (period: string) => `Past bij de btw over ${period}`,
 			transfer: 'Past bij een overboeking tussen uw rekeningen'
 		},
+		check: (count: number) => `${count} voorstellen controleren`,
+		checkTitle: 'Voorstellen vastleggen',
+		checkExplained: 'Haal het vinkje weg bij wat niet klopt.',
+		noneToCheck: 'Er zijn geen voorstellen meer.',
+		columnProposal: 'Voorstel',
+		bookTicked: (count: number) => `Vastleggen (${count})`,
+		tickOne: 'Vink minstens één regel aan.',
+		confirmed: (count: number) =>
+			count === 1 ? '1 regel is verwerkt.' : `${count} regels zijn verwerkt.`,
+		refused: (lines: string) => `Niet verwerkt, want er is intussen iets gewijzigd: ${lines}.`,
 		imported: (added: number) =>
 			added === 1 ? '1 regel ingelezen.' : `${added} regels ingelezen.`,
 		alreadyKnown: (known: number) =>
@@ -154,6 +165,8 @@ export const nl = {
 		inFile: (file: string, message: string) => `${file}: ${message}`,
 		account: 'Uw rekening',
 		accounts: 'Rekeningen',
+		balance: 'Saldo',
+		differs: 'Verschil met de bank',
 		addAccount: 'Rekening toevoegen',
 		accountName: 'Naam',
 		accountNameHint: 'Bijvoorbeeld Spaarrekening btw.',
@@ -250,6 +263,7 @@ export const nl = {
 		chooseInvoice: 'Kies een factuur',
 		existingCost: 'Betaling van ingevoerde kosten',
 		existingCredit: 'Ingevoerde terugbetaling van kosten',
+		otherCosts: (count: number) => `Andere kosten met dit bedrag (${count})`,
 		newCost: 'Nieuwe kosten',
 		supplierRefund: 'Terugbetaling van een leverancier',
 		linkCost: 'Koppelen',
@@ -277,6 +291,7 @@ export const nl = {
 		},
 		view: 'Bekijken',
 		saved: 'De regel is verwerkt.',
+		leftToDo: (count: number) => `Nog ${count} te verwerken.`,
 		undone: 'Ongedaan gemaakt.',
 		changedMeanwhile: 'Deze regel is intussen gewijzigd. Er is niets opgeslagen.',
 		notPossible: 'Dit kan niet meer. Controleer de factuur of de kosten.',
@@ -998,6 +1013,10 @@ export const nl = {
 		openCreditDraft: 'Concept bekijken',
 		creditFor: (number: string) => `Creditfactuur bij factuur ${number}.`,
 		openAmount: (amount: string) => `Nog te betalen: ${amount}`,
+		onBankReceived: (date: string, amount: string, name: string) =>
+			`Op ${date} is ${amount} bijgeschreven${name && ` van ${name}`}.`,
+		onBankPaid: (date: string, amount: string, name: string) =>
+			`Op ${date} is ${amount} afgeschreven${name && ` naar ${name}`}.`,
 
 		invalid: {
 			client: 'Kies een contact.',
@@ -1051,6 +1070,7 @@ export const nl = {
 		description: 'Omschrijving',
 		category: 'Categorie',
 		chooseCategory: 'Kies een categorie',
+		chooseVat: 'Kies de btw',
 		categories: {
 			purchases: 'Inkoop',
 			office: 'Kantoorartikelen',
@@ -1139,6 +1159,7 @@ export const nl = {
 		vatOwedNotDeducted: (amount: string) =>
 			`Op de factuur staat geen btw. U geeft ${amount} btw aan en kunt die niet aftrekken.`,
 		notReversed: 'Niet verlegd',
+		insuranceTax: 'Assurantiebelasting is geen btw. U kunt die niet aftrekken.',
 		vatNotDeductible: 'De btw op eten en drinken in de horeca is niet aftrekbaar.',
 		receipt: 'Bon',
 		chooseReceipt: 'Foto of pdf kiezen',

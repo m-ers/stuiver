@@ -11,12 +11,13 @@ import { vatOf, type CostDetails } from '../cost.ts';
 import {
 	candidates,
 	decide,
+	decideAll,
 	decideNewCost,
 	getBankLine,
 	importStatements,
-	likeliest,
 	listBankLines,
 	listImports,
+	proposalsFor,
 	removeImport,
 	statementBalance,
 	suggest,
@@ -420,14 +421,42 @@ describe('saying what a movement is', () => {
 			},
 			null
 		);
-		const hints = lines().map((line) => [
-			line.name,
-			likeliest(line, suggest(line, candidates(db)))
-		]);
+		const proposals = proposalsFor(lines(), candidates(db));
+		const hints = lines().map((line) => [line.name, proposals.get(line.id)]);
 		expect(Object.fromEntries(hints)).toMatchObject({
-			'KPN B.V.': { cost: 'KPN Zakelijk' },
-			Belastingdienst: { vat: { year: 2026, unit: 'quarter', n: 1 } }
+			'KPN B.V.': { kind: 'cost', cost: { supplier: 'KPN Zakelijk' } },
+			Belastingdienst: {
+				kind: 'vat',
+				period: { year: 2026, unit: 'quarter', n: 1 },
+				certain: false
+			}
 		});
+	});
+
+	it('proposes a return once, and before a cost that only has the amount', () => {
+		issued();
+		markFiled(db, { year: 2026, unit: 'quarter', n: 1 }, '2026-04-10');
+		const entry = { amount: '21.00', way: 'DBIT', name: 'Belastingdienst' } as const;
+		load({ ...entry, ref: '1', date: '2026-04-20' }, { ...entry, ref: '2', date: '2026-04-28' });
+		createCost(
+			db,
+			{
+				date: '2026-04-20',
+				supplier: 'Bruna',
+				description: '',
+				category: 'office',
+				total: 2100,
+				vat: 'none',
+				vatAmount: 0,
+				deductibleVat: 0,
+				paidWith: 'business'
+			},
+			null
+		);
+		const proposals = proposalsFor(lines(), candidates(db));
+		const kinds = lines().map((line) => [line.date, proposals.get(line.id)?.kind]);
+		expect(Object.fromEntries(kinds)).toMatchObject({ '2026-04-20': 'vat' });
+		expect(kinds.filter(([, kind]) => kind === 'vat')).toHaveLength(1);
 	});
 
 	it('refuses to undo what an old screen shows', () => {
@@ -653,6 +682,93 @@ const earned = () =>
 
 const toSavings: Entry = { amount: '500.00', way: 'DBIT', iban: SAVINGS, date: '2026-04-02' };
 const fromPayment: Entry = { amount: '500.00', way: 'CRDT', iban: OWN, date: '2026-04-03' };
+
+describe('what each line most likely is', () => {
+	const proposed = () =>
+		Object.fromEntries(
+			[...proposalsFor(listBankLines(db), candidates(db))].map(([id, { kind, certain }]) => [
+				getBankLine(db, id)!.name,
+				`${kind}${certain ? '!' : ''}`
+			])
+		);
+
+	it('looks at the lines together, and only at those that are open', () => {
+		issued();
+		createCost(db, phone(), null);
+		load(
+			{ ...income, text: '' },
+			{ ...income, name: 'Bakkerij Smit', amount: '25.00', text: 'taart' },
+			spent,
+			{ ...spent, name: 'Shell' }
+		);
+		expect(proposed()).toEqual({ Jansen: 'invoice!', KPN: 'cost!' });
+		const kpn = lines().find((line) => line.name === 'KPN')!;
+		decide(db, kpn.id, { kind: 'private' });
+		// The only cost of about that day, now that the other line is no payment of it.
+		expect(proposed()).toEqual({ Jansen: 'invoice!', Shell: 'cost' });
+	});
+
+	it('proposes a payment that was typed by hand instead of a second one', () => {
+		const id = issued();
+		addPayment(db, id, { paidOn: '2026-04-01', amount: 12_100 });
+		load(income);
+		const [proposal] = [...proposalsFor(listBankLines(db), candidates(db)).values()];
+		expect(proposal).toMatchObject({ certain: true, invoice: { paymentId: expect.any(Number) } });
+	});
+
+	it('knows a supplier by its invoice number, and a transfer by the other account', () => {
+		saveCompany(db, { ...company, iban: OWN });
+		const bill = { number: 'F26-1180', dueDate: '2026-02-01', paidDate: null };
+		createCost(db, { ...phone('2026-01-02'), supplier: 'Verhuur', invoice: bill }, null);
+		load({ ...spent, name: 'Incasso', text: 'F26 1180' }, { ...toSavings, name: 'Sparen' });
+		expect(proposed()).toEqual({ Incasso: 'cost!' });
+		addAccount(db, SAVINGS, '');
+		loadSavings({ ...toSavings, iban: OWN, name: 'Terug' });
+		undo(db, lineOf(SAVINGS).id, lineOf(SAVINGS).decidedAt!);
+		expect(proposed()).toMatchObject({ Incasso: 'cost!', Terug: 'transfer' });
+	});
+
+	it('puts the proposal first on the page of a line, and costs without a reason apart', () => {
+		const near = createCost(db, phone('2026-04-01'), null);
+		const old = createCost(db, phone('2026-01-01'), null);
+		const other = createCost(db, { ...phone('2026-04-02'), supplier: 'Bruna' }, null);
+		load(spent, { ...spent, name: 'Shell' });
+		const from = candidates(db);
+		const proposals = proposalsFor(lines(), from);
+		const on = (name: string) => {
+			const line = lines().find((one) => one.name === name)!;
+			const { costs, otherCosts } = suggest(line, from, proposals.get(line.id));
+			return [costs, otherCosts].map((list) => list.map((one) => one.costId));
+		};
+		expect(on('KPN')).toEqual([[near], [old, other]]);
+		// Bruna is the only one left of about that day: worth a look.
+		expect(on('Shell')).toEqual([[other], [near, old]]);
+	});
+
+	it('books several in one go, and leaves open what is not possible any more', () => {
+		const id = issued();
+		const costId = createCost(db, phone(), null);
+		load(income, spent, coffee);
+		const byName = (name: string) => lines().find((line) => line.name === name)!.id;
+		// The invoice was paid in part since the screen was opened.
+		addPayment(db, id, { paidOn: '2026-04-01', amount: 100 });
+		const jansen = byName('Jansen');
+		expect(
+			decideAll(
+				db,
+				new Map([
+					[jansen, { kind: 'invoice' as const, invoiceId: id }],
+					[byName('KPN'), { kind: 'cost' as const, costId }],
+					[999, { kind: 'cost' as const, costId }]
+				])
+			)
+		).toEqual({ booked: 1, refused: [jansen, 999] });
+		expect(getBankLine(db, jansen)!.kind).toBeNull();
+		expect(getBankLine(db, byName('KPN'))).toMatchObject({ kind: 'cost', costId });
+		expect(getBankLine(db, byName('Cafe'))!.kind).toBeNull();
+		expect(getInvoice(db, id)!.payments.map((one) => one.amount)).toEqual([100]);
+	});
+});
 
 describe('transfers between own accounts', () => {
 	beforeEach(() => saveCompany(db, { ...company, iban: OWN }));

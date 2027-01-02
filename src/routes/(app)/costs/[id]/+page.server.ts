@@ -75,7 +75,17 @@ export const load: PageServerLoad = ({ params }) => {
 		lines:
 			cost.paidWith === 'business' && cost.bankLineId === undefined
 				? linesForCost(
-						{ supplier: cost.supplier, total: cost.total, date: cost.date },
+						{
+							costId: cost.id,
+							supplier: cost.supplier,
+							description: cost.description,
+							total: cost.total,
+							date: cost.date,
+							...(cost.invoice && {
+								number: cost.invoice.number,
+								until: cost.invoice.paidDate ?? cost.invoice.dueDate
+							})
+						},
 						listBankLines(getDb()).filter((line) => line.kind === null)
 					)
 						.slice(0, 5)

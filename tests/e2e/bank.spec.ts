@@ -32,8 +32,8 @@ const save = (page: Page) => button(page, 'Opslaan').click();
 const line = (page: Page, name: string) => page.getByRole('link', { name: new RegExp(name) });
 
 async function read(page: Page, content: string) {
-	await page.getByLabel('Bestand van uw bank').setInputFiles(file('april.xml', content));
-	await button(page, 'Inlezen').click();
+	// Choosing a file is all it takes.
+	await page.getByLabel('Bestand inlezen').setInputFiles(file('april.xml', content));
 }
 
 test('a new installation with a client and an invoice', async ({ page }) => {
@@ -83,6 +83,7 @@ test('nothing of the bank can be seen without signing in', async ({ page }) => {
 		'/bank/1/cost',
 		'/bank/1/transfer',
 		'/bank/opening',
+		'/bank/confirm',
 		'/bank/accounts/new'
 	]) {
 		await page.goto(path);
@@ -110,6 +111,7 @@ test('a payment of an invoice is confirmed, undone and confirmed again', async (
 	await button(page, 'Betaling vastleggen').click();
 	await expect(page.getByText('De regel is verwerkt.')).toBeVisible();
 	await page.getByRole('link', { name: 'Bekijken' }).click();
+	await expect(page.getByRole('heading', { name: 'Bakkerij Jansen' })).toBeVisible();
 	await button(page, 'Ongedaan maken').click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Ja, ongedaan maken' }).click();
 	await expect(page.getByRole('link', { name: 'Te verwerken (4)' })).toBeVisible();
@@ -126,7 +128,22 @@ test('a new cost is filled in from the line; private money and VAT', async ({ pa
 	await expect(page.getByLabel('Leverancier')).toHaveValue('KPN B.V.');
 	await expect(page.getByLabel('Bedrag inclusief btw')).toHaveValue('36,30');
 	await expect(page.getByLabel('Betaald met')).toHaveCount(0);
-	await page.getByLabel('Categorie').selectOption({ label: 'Telefoon en internet' });
+
+	// The VAT of a supplier that is not known yet is asked, not guessed. Insurers charge none.
+	const vat = page.getByLabel('Btw', { exact: true });
+	const category = page.getByLabel('Categorie');
+	await expect(vat).toHaveValue('');
+	await category.selectOption({ label: 'Verzekeringen' });
+	await expect(vat).toHaveValue('none');
+	await category.selectOption({ label: 'Telefoon en internet' });
+	await expect(vat).toHaveValue('');
+	await save(page);
+	await expect(page.getByText('Kies de btw.')).toBeVisible();
+	await vat.selectOption('high');
+	await category.selectOption({ label: 'Verzekeringen' });
+	await expect(vat).toHaveValue('high');
+	await expect(page.getByText('Assurantiebelasting is geen btw.')).toBeVisible();
+	await category.selectOption({ label: 'Telefoon en internet' });
 	await save(page);
 
 	await line(page, 'S. Studio').click();
@@ -164,7 +181,9 @@ test('the opening balance makes the balance equal to that of the bank', async ({
 	await expect(page.getByLabel('Saldo')).toHaveValue('1000,00');
 	await save(page);
 	// 1000 + 1210 - 36,30 - 500 - 210 = 1463,70.
-	await expect(page.getByText(/1\.463,70/).first()).toBeVisible();
+	await expect(
+		page.getByRole('listitem').filter({ hasText: 'Saldo volgens Stuiver' })
+	).toContainText('1.463,70');
 });
 
 test('removing a file keeps what another file also holds', async ({ page }) => {
@@ -277,6 +296,93 @@ test('more than is open is booked on one invoice only after a yes', async ({ pag
 	await expect(page.getByText('De regel is verwerkt.')).toBeVisible();
 });
 
+test('what is certain is checked on one screen and booked in one go', async ({ page }) => {
+	await signIn(page);
+	await invoice(page, '200');
+	await invoice(page, '300');
+	await page.goto('/bank');
+	await read(
+		page,
+		camt([
+			{ ref: '20', amount: '242.00', way: 'CRDT', name: 'Jansen Holding', text: '2026-0005' },
+			{ ref: '21', amount: '363.00', way: 'CRDT', name: 'Bakkerij Jansen' },
+			{ ref: '22', amount: '25.00', way: 'CRDT', name: 'Bakkerij Smit', text: 'taart' }
+		])
+	);
+	await expect(page.getByText('3 regels ingelezen.')).toBeVisible();
+	await expect(line(page, 'Jansen Holding')).toContainText('Past bij factuur 2026-0005');
+	// Another bakery is not the client.
+	await expect(line(page, 'Bakkerij Smit')).not.toContainText('Past bij');
+
+	const behind = await page.context().newPage();
+	await behind.goto('/bank/confirm');
+	await page.getByRole('link', { name: '2 voorstellen controleren' }).click();
+	const first = page.getByRole('checkbox', { name: /2026-0005/ });
+	const second = page.getByRole('checkbox', { name: /2026-0006/ });
+	await expect(first).toBeChecked();
+	// Enter on a tick books nothing: only the button does.
+	await second.press('Enter');
+	await second.press('Space');
+	await expect(second).not.toBeChecked();
+	await button(page, 'Vastleggen (1)').click();
+	await expect(page.getByText('1 regel is verwerkt.')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Te verwerken (2)' })).toBeVisible();
+	// A second screen that still shows it books it no second time, and does not call it undone.
+	await behind.getByRole('checkbox', { name: /2026-0006/ }).uncheck();
+	await button(behind, 'Vastleggen (1)').click();
+	await expect(behind.getByRole('link', { name: 'Te verwerken (2)' })).toBeVisible();
+	await expect(behind.getByText('Niet verwerkt')).toHaveCount(0);
+	await behind.close();
+	await page.goto('/invoices');
+	await expect(line(page, '2026-0005')).toContainText('Betaald');
+	await expect(line(page, '2026-0006')).not.toContainText('Betaald');
+});
+
+test('an invoice says that its payment is on the bank, and is paid with it', async ({ page }) => {
+	await signIn(page, '/invoices');
+	await line(page, '2026-0006').click();
+	await expect(
+		page.getByText(/Op 2 april 2026 is €\s363,00 bijgeschreven van Bakkerij Jansen\./)
+	).toBeVisible();
+	await button(page, 'Koppelen').click();
+	await expect(page.getByText('Betaald', { exact: true })).toBeVisible();
+	await expect(page.getByText('Koppelen aan de bank')).toHaveCount(0);
+	await page.goto('/bank/confirm');
+	await expect(page.getByText('Er zijn geen voorstellen meer.')).toBeVisible();
+	await expect(button(page, 'Vastleggen (0)')).toHaveCount(0);
+});
+
+test('after a line the list stands at the next one, with a way back', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await signIn(page, '/bank');
+	const shops = Array.from({ length: 15 }, (_, n): Entry => {
+		const day = String(28 - n).padStart(2, '0');
+		return {
+			ref: `s${n}`,
+			date: `2026-04-${day}`,
+			amount: '5.00',
+			way: 'DBIT',
+			name: `Winkel ${day}`
+		};
+	});
+	await read(page, camt(shops));
+	await expect(page.getByText('15 regels ingelezen.')).toBeVisible();
+	await line(page, 'Winkel 18').click();
+	await button(page, 'Privéopname').click();
+	const said = page.getByRole('listitem').filter({ hasText: 'De regel is verwerkt.' });
+	await expect(said).toBeInViewport();
+	await expect(said).toContainText('Nog 15 te verwerken.');
+	const next = (row: typeof said) => row.locator('xpath=following-sibling::li[1]');
+	await expect(next(said)).toContainText('Winkel 17');
+	await expect(next(said)).toBeInViewport();
+
+	await button(page, 'Ongedaan maken').click();
+	const undone = page.getByRole('listitem').filter({ hasText: 'Ongedaan gemaakt.' });
+	await expect(next(undone)).toContainText('Winkel 18');
+	await expect(next(undone)).toBeInViewport();
+	expect(await wider(page)).toBe(0);
+});
+
 test('a file of an unknown account asks whether it is a business account', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await signIn(page, '/bank');
@@ -286,9 +392,24 @@ test('a file of an unknown account asks whether it is a business account', async
 	await read(page, savings);
 	const question = page.getByRole('dialog');
 	await expect(question).toContainText('NL20 INGB 0001 2345 67');
-	await question.getByRole('button', { name: /^Ja/ }).click();
+	await question.getByRole('button', { name: 'Nee, niet inlezen' }).click();
+	await expect(page.getByText('Er is niets ingelezen.')).toBeVisible();
+	// The same file can be chosen again, also after the question was put away.
+	await read(page, savings);
+	await question.press('Escape');
+	// Gone from the page, not just closed: its answer goes along with the next file otherwise.
+	await expect(page.locator('dialog')).toHaveCount(0);
+	await read(page, savings);
+	// Enter after typing a name is a yes.
+	await question.getByLabel('Naam').fill('Spaarrekening');
+	await question.getByLabel('Naam').press('Enter');
 	await expect(page.getByText('1 regel ingelezen.')).toBeVisible();
-	await expect(page.getByText('Totaal', { exact: true })).toBeVisible();
+	// On a phone the accounts are one line, that opens.
+	const total = page.getByText('Totaal', { exact: true });
+	await expect(total).toBeHidden();
+	await page.getByText('Rekeningen', { exact: true }).click();
+	await expect(total).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Spaarrekening', exact: true })).toBeVisible();
 	const overflow = await page.evaluate(
 		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 	);

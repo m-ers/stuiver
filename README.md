@@ -35,10 +35,11 @@ figures. The app is in Dutch; code and comments are in English. MIT licensed._
   en met 3c rekent Stuiver niet uit: vul die zelf in als ze voor je gelden. De btw telt op de
   factuurdatum. Voor particuliere klanten telt de dag van het werk, dus dateer hun factuur op
   die dag.
-- **Bank**: lees een CAMT.053-bestand in, of csv van ING of Rabobank, en bevestig per regel wat
-  het was. Eén betaling mag over meerdere facturen verdeeld worden. Je kunt meerdere zakelijke
-  rekeningen hebben, bijvoorbeeld een spaarrekening voor de btw: overboekingen daartussen
-  tellen niet als omzet of kosten.
+- **Bank**: lees een CAMT.053-bestand in, of csv van ING of Rabobank, en bevestig wat elke regel
+  was. Regels die zeker bij een factuur of bij kosten passen, controleer je in één lijst en leg
+  je samen vast. Eén betaling mag over meerdere facturen verdeeld worden. Je kunt meerdere
+  zakelijke rekeningen hebben, bijvoorbeeld een spaarrekening voor de btw: overboekingen
+  daartussen tellen niet als omzet of kosten.
 - **Contacten**: klanten en leveranciers in één lijst, met wat je nog moet ontvangen en betalen.
 - **Jaaroverzicht**: winst-en-verliesrekening, balans en journaal. Omzet telt op de
   leverdatum, of op de factuurdatum als die niet is ingevuld. De omzet van een regel met een
